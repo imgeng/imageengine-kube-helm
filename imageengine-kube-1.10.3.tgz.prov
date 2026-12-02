@@ -1,0 +1,52 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+annotations:
+  artifacthub.io/changes: |
+    - kind: changed
+      description: "Updated the edge image to 4.13.2: libwurfl 1.14.2.0, the current WURFL device data, and updated dependencies. No configuration changes."
+  artifacthub.io/signKey: |
+    fingerprint: C3A55111ED91FEDE4A82A4B4463266060957C4B3
+    url: https://kube.imageengine.io/pubkey.asc
+apiVersion: v2
+description: ImageEngine - cloud-native image optimization
+home: https://imageengine.io
+icon: https://imageengine.io/favicon.ico
+keywords:
+- - image-optimization
+- - image-cdn
+- - cdn
+- - imageengine
+- - varnish
+- - wurfl
+kubeVersion: '>=1.30.0-0'
+maintainers:
+- - email: support@scientiamobile.com
+  name: ScientiaMobile
+  url: https://www.scientiamobile.com
+name: imageengine-kube
+sources:
+- - https://kube.imageengine.io
+- - https://github.com/imgeng/imageengine-kube-helm
+type: application
+version: 1.10.3
+
+...
+files:
+  imageengine-kube-1.10.3.tgz: sha256:c6385179007a0d45472f8af3ee5a9b6c232ba7e0bf3eeb3af598298e633f7636
+-----BEGIN PGP SIGNATURE-----
+
+wsFcBAEBCgAQBQJrEHmCCRBGMmYGCVfEswAANkUQAIAnlROkoON+srH5NYTTvFuK
+W7WZtEegt5NDZGUG3wK+ZwxRsnplgQAyPhxuNMPO4lCScdoKcmb1WBudfV0OmXT0
+rXWpOOuX3KYXNzJr7MT5lR83e29hClyjA0xZL0nTG6xhx4qHyuiJcgLorPl5zl37
+9ejhwVb33fxuKnLziRQFdnEDBCsjJP9nju3HkDr9UZg4Tga22lAX6ADaPFZvnWKh
+7+PGlCDdACfV2+WX+n1/U01q9iOjrBKe0UqOvwhWo6psv9vZoznSGsC/OcUf4XTa
+/68zLUFxQAtsLTGU4DAppaJfUwt8qsBvIuAH0XqP7XB4hUveyIaxrZRyZBp0YI6T
+Weh0+3Ltb6WOYiul8xKhDCLw+90iteEBpZSqr7w/XUbpRNyJk3xqg1mw36K7acJR
+f37I1iih/CAcC7InbwZ30ZBFQkM+pKuwebFc6ZD5iaz3IzanxAoES+QFkJDvep/H
+u0TY+lt0KyetgkiC3YCTDaMGFckAsr0VJyq4HXTl25qXtcuYSIJ85sZJAxiWjIV8
+urCZIj1uikv8COsL1CetjdVgF8PKnmsEaIlE9+3ICxQL30Tve/hf5yCHNDBj+gPN
+R5GPRWUmNC8D4X3lvLmpAhGfudbZIeSllaG2IxF3XawOrhFwjq2srsBh8tsuQ5VB
+qhm5G7wTNFcTpjHDfAvt
+=+4E/
+-----END PGP SIGNATURE-----
