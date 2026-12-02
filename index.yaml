@@ -4,6 +4,39 @@ entries:
   - annotations:
       artifacthub.io/changes: |
         - kind: changed
+          description: "Updated the edge image to 4.13.2: libwurfl 1.14.2.0, the current WURFL device data, and updated dependencies. No configuration changes."
+      artifacthub.io/signKey: |
+        fingerprint: C3A55111ED91FEDE4A82A4B4463266060957C4B3
+        url: https://kube.imageengine.io/pubkey.asc
+    apiVersion: v2
+    created: "2026-12-02T20:03:22.463680503Z"
+    description: ImageEngine - cloud-native image optimization
+    digest: c6385179007a0d45472f8af3ee5a9b6c232ba7e0bf3eeb3af598298e633f7636
+    home: https://imageengine.io
+    icon: https://imageengine.io/favicon.ico
+    keywords:
+    - image-optimization
+    - image-cdn
+    - cdn
+    - imageengine
+    - varnish
+    - wurfl
+    kubeVersion: '>=1.30.0-0'
+    maintainers:
+    - email: support@scientiamobile.com
+      name: ScientiaMobile
+      url: https://www.scientiamobile.com
+    name: imageengine-kube
+    sources:
+    - https://kube.imageengine.io
+    - https://github.com/imgeng/imageengine-kube-helm
+    type: application
+    urls:
+    - imageengine-kube-1.10.3.tgz
+    version: 1.10.3
+  - annotations:
+      artifacthub.io/changes: |
+        - kind: changed
           description: "Updated the edge image to 4.13.1. The edge now measures the memory outside its Go runtime (WURFL's C heap and the mapped binary) instead of inferring it from RSS, and turns transparent huge pages off for its own process (new edge.env EDGE_TRANSPARENT_HUGEPAGES, default off; system keeps the node's setting). On nodes with THP set to always, 4.12.0 could count memory Go had released as outside Go, lower its Go memory limit until it sat just above the live heap, and spend several CPU cores on garbage collection. New edge metrics imageengine_edge_memlimit_* show the limit's inputs. The image is also rebuilt on a smaller distroless base without OpenSSL, with libwurfl 1.14.1.2 and updated dependencies."
         - kind: changed
           description: "The edge memory check is corrected: a full natural-width store now needs 340 MiB + 2 × (60 MiB + 106 bytes per entry) within 90% of edge.resources.limits.memory, which leaves the garbage collector room for twice the live heap. The old rule (400 MiB + 180 bytes per entry within 85%) passed 2.5M entries at 1Gi, which collects almost continuously once the store fills. helm upgrade now fails for a release with that combination, or any other that no longer fits; the message gives the limit to set or the largest store that fits. 2.5M entries need a 1.5Gi limit and 5M need 2Gi. See docs/SIZING.md, \"Edge memory and the natural-width store\"."
@@ -1541,4 +1574,4 @@ entries:
     urls:
     - imageengine-kube-0.8.0.tgz
     version: 0.8.0
-generated: "2026-11-19T04:20:55.646986177Z"
+generated: "2026-12-02T20:03:22.463913189Z"
