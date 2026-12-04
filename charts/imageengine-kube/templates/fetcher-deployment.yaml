@@ -20,11 +20,20 @@ spec:
       labels:
         app: {{ include "imageengine.name" . }}
         tier: fetcher
+        {{- with .Values.fetcher.podLabels }}
+        {{- if or (hasKey . "app") (hasKey . "tier") }}
+        {{- fail "fetcher.podLabels must not set app or tier: the chart sets them and the Deployment selector depends on them" }}
+        {{- end }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       {{- with .Values.fetcher.podAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
     spec:
+      {{- with include "imageengine.fetcherServiceAccountName" . }}
+      serviceAccountName: {{ . }}
+      {{- end }}
       securityContext:
         runAsUser: 65532
         runAsGroup: 65532
@@ -99,5 +108,13 @@ spec:
             {{- include "imageengine.otelEnv" (dict "ctx" $ "enableVar" "IE_ORIGINFETCHER_OTEL_ENABLED") | nindent 12 }}
             # Env vars below this line are from values.yaml
             {{- include "imageengine.renderEnv" $fetcherEnv | nindent 12 }}
+          {{- with .Values.fetcher.extraVolumeMounts }}
+          volumeMounts:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with .Values.fetcher.extraVolumes }}
+      volumes:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
 {{- end }}
 

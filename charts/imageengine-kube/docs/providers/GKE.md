@@ -81,7 +81,9 @@ Three reasonable choices:
 
 ## Workload Identity
 
-**Workload Identity Federation for GKE** is the current way to give cluster pods access to Google Cloud resources (Cloud DNS for cert-manager / ExternalDNS, Cloud Storage for the fetcher's optional GCS origins, etc.). Bind a Google Service Account to a Kubernetes ServiceAccount via the `iam.gke.io/gcp-service-account` annotation.
+**Workload Identity Federation for GKE** is the current way to give cluster pods access to Google Cloud resources (for example Cloud DNS for cert-manager / ExternalDNS). Bind a Google Service Account to a Kubernetes ServiceAccount via the `iam.gke.io/gcp-service-account` annotation.
+
+**Private Cloud Storage (GCS) origins are not supported.** The fetcher can't authenticate to Cloud Storage, with Workload Identity or otherwise, so it reads GCS only as a plain HTTP(S) origin, such as a bucket that allows public read access. The chart can give the fetcher its own ServiceAccount (`fetcher.serviceAccount`; see [CUSTOMIZATIONS.md](../CUSTOMIZATIONS.md#how-do-i-give-the-fetcher-a-cloud-identity)), but no current fetcher release uses a Google identity.
 
 GKE 1.33.0-gke.2248000+ also offers **managed workload identities** (Google-managed workload identity pool, certificates issued via Certificate Authority Service) — a next-gen path that removes a lot of the manual binding setup. Worth investigating for new deployments.
 
