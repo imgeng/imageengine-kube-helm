@@ -2,7 +2,7 @@ apiVersion: v2
 name: imageengine-kube
 description: ImageEngine - cloud-native image optimization
 type: application
-version: 1.10.3
+version: 1.10.4
 kubeVersion: ">=1.30.0-0"
 home: https://imageengine.io
 sources:
@@ -25,5 +25,7 @@ annotations:
     fingerprint: C3A55111ED91FEDE4A82A4B4463266060957C4B3
     url: https://kube.imageengine.io/pubkey.asc
   artifacthub.io/changes: |
-    - kind: changed
-      description: "Updated the edge image to 4.13.2: libwurfl 1.14.2.0, the current WURFL device data, and updated dependencies. No configuration changes."
+    - kind: added
+      description: "fetcher.serviceAccount (create, name, annotations, automountServiceAccountToken), fetcher.podLabels, fetcher.extraVolumes and fetcher.extraVolumeMounts, for binding a cloud workload identity such as EKS IRSA or Pod Identity to the fetcher. All off or empty by default, so existing installs render unchanged."
+    - kind: fixed
+      description: "Provider docs: the AWS guide explains how the fetcher uses IRSA or Pod Identity for private s3:// origins (needs a fetcher image with IE_ORIGINFETCHER_AWS_USE_DEFAULT_CREDENTIALS). The Azure and GKE guides no longer say the fetcher uses Workload Identity for Azure Storage or Cloud Storage; private Blob Storage and GCS origins are not supported."

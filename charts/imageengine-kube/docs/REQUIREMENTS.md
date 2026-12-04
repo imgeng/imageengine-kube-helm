@@ -48,7 +48,7 @@ The chart references two Kubernetes Secrets by name and **does not create them f
 
 The exact `kubectl create secret` commands are in [GETTING_STARTED.md](GETTING_STARTED.md). The image-pull secret name can be overridden via `secrets.imagePullSecretName` if you'd rather use a name that fits your existing convention.
 
-A third optional secret, `ie-kube-fetcher`, is referenced in [`values.yaml`](https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/values.yaml) as a place to store cloud-storage credentials (AWS / Wasabi keys) for the fetcher when your origins live in private buckets. It's only needed if you uncomment the corresponding env vars.
+A third optional secret, `ie-kube-fetcher`, is referenced in [`values.yaml`](https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/values.yaml) as a place to store cloud-storage credentials (AWS / Wasabi keys) for the fetcher when your origins live in private buckets. It's only needed if you uncomment the corresponding env vars. On EKS, private S3 origins can use an IAM role instead of keys; see [AWS](providers/AWS.md#private-s3-origins-with-irsa-or-pod-identity).
 
 ## Compute footprint
 
