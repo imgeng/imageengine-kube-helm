@@ -74,9 +74,11 @@ The chart's default LoadBalancer Service needs no Ingress controller. If you wan
 
 ## Workload Identity (replacing AAD Pod Identity)
 
-**Azure Workload Identity** (federated workload identity using OIDC) is the current path for giving cluster pods access to Azure resources — Key Vault, Azure DNS, Azure Storage for the fetcher's optional origins, etc. The legacy AAD Pod Identity is **deprecated** and removed from new AKS clusters.
+**Azure Workload Identity** (federated workload identity using OIDC) is the current path for giving cluster pods access to Azure resources such as Key Vault and Azure DNS. The legacy AAD Pod Identity is **deprecated** and removed from new AKS clusters.
 
-Enable Workload Identity on your AKS cluster (`--enable-workload-identity --enable-oidc-issuer`), then federate a Microsoft Entra ID app to a Kubernetes ServiceAccount and add the `azure.workload.identity/client-id` annotation. Used by ExternalDNS, cert-manager, and the fetcher when pulling from private Azure Storage.
+Enable Workload Identity on your AKS cluster (`--enable-workload-identity --enable-oidc-issuer`), then federate a Microsoft Entra ID app to a Kubernetes ServiceAccount and add the `azure.workload.identity/client-id` annotation. Used by ExternalDNS and cert-manager.
+
+**Private Azure Blob Storage origins are not supported yet.** The fetcher can't authenticate to Azure Storage, with Workload Identity or otherwise, so it reads Blob Storage only as a plain HTTP(S) origin, such as a container that allows anonymous read access. The chart can give the fetcher its own ServiceAccount and pod labels (`fetcher.serviceAccount`, `fetcher.podLabels`; see [CUSTOMIZATIONS.md](../CUSTOMIZATIONS.md#how-do-i-give-the-fetcher-a-cloud-identity)), but no current fetcher release uses an Azure identity.
 
 ## DNS
 

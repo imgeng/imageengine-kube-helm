@@ -757,9 +757,36 @@ fetcher:
     maxReplicas: 4
     targetCPUUtilizationPercentage: 80
   podAnnotations: {}
+  # Extra labels on the fetcher pods, added to the chart's own app and tier
+  # labels (which can't be overridden here). For example, AKS Workload
+  # Identity needs azure.workload.identity/use: "true".
+  podLabels: {}
   nodeSelector: {}
   tolerations: []
   affinity: {}
+  # ServiceAccount for the fetcher pods, for cloud workload identity (EKS IRSA
+  # or Pod Identity, AKS Workload Identity, GKE Workload Identity). With the
+  # defaults (create: false, name: "") the pods run as the namespace's default
+  # ServiceAccount, as in earlier chart versions.
+  # See docs/CUSTOMIZATIONS.md, "How do I give the fetcher a cloud identity?".
+  serviceAccount:
+    # Create a ServiceAccount for the fetcher.
+    create: false
+    # With create: true, the name of the ServiceAccount to create (default
+    # "<release fullname>-fetcher"). With create: false, the name of an existing
+    # ServiceAccount for the fetcher pods to use.
+    name: ""
+    # Annotations on the created ServiceAccount, for example
+    # eks.amazonaws.com/role-arn or azure.workload.identity/client-id.
+    annotations: {}
+    # Mount the Kubernetes API token in pods using the created ServiceAccount.
+    # The fetcher doesn't call the Kubernetes API, and cloud identity webhooks
+    # project their own tokens, so it is off.
+    automountServiceAccountToken: false
+  # Extra volumes on the fetcher pod and mounts in the fetcher container, for
+  # example a projected token or a CA bundle.
+  extraVolumes: []
+  extraVolumeMounts: []
   env:
     # default:info (ADR 0009)
     # IE_ORIGINFETCHER_LOGLEVEL
@@ -789,6 +816,10 @@ fetcher:
     # AWS
     # IE_ORIGINFETCHER_AWS_ACCESS_KEY_ID: "<<SECRET: ie-kube-fetcher.AWS_KEY>>"
     # IE_ORIGINFETCHER_AWS_SECRET_ACCESS_KEY: "<<SECRET: ie-kube-fetcher.AWS_SECRET>>"
+    # Opt-in: with no AWS keys set, use the pod's AWS identity (IRSA or EKS Pod
+    # Identity via fetcher.serviceAccount) for s3:// origins. Needs a fetcher
+    # image that supports it; see docs/providers/AWS.md.
+    # IE_ORIGINFETCHER_AWS_USE_DEFAULT_CREDENTIALS: true
     # WASABI
     # IE_ORIGINFETCHER_WASABI_ACCESS_KEY_ID: "<<SECRET: ie-kube-fetcher.WASABI_KEY>>"
     # IE_ORIGINFETCHER_WASABI_SECRET_ACCESS_KEY: "<<SECRET: ie-kube-fetcher.WASABI_SECRET>>"
