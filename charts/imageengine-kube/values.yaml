@@ -448,6 +448,15 @@ edge:
     EDGE_EMITTER_CHANNEL: production/imageengine/frontend/settings
     # EDGE_EMITTER_BAN_KEY: "<<SECRET: ie-kube-emitter.KEY>>"
     EDGE_EMITTER_BAN_CHANNEL: production/imageengine/frontend/purge
+    # Origin config changes: the edge refreshes a changed engine at once instead
+    # of waiting for EDGE_ORIGIN_CONF_REFRESH_INTERVAL.
+    # EDGE_EMITTER_ORIGINCONF_KEY: "<<SECRET: ie-kube-emitter.KEY>>"
+    EDGE_EMITTER_ORIGINCONF_CHANNEL: production/imageengine/origin-conf/changes
+    # Edge WAF (request rules): off | detect | enforce. MAX_MODE caps every rule,
+    # including the always-on ones; DEFAULT_MODE applies to engines without their
+    # own WAF settings. detect records would-be blocks without blocking.
+    EDGE_WAF_MAX_MODE: enforce
+    EDGE_WAF_DEFAULT_MODE: enforce
     # Required if EDGE_ORIGIN_CONF_SOURCE is "file" with an S3 URL
     # AWS_ACCESS_KEY_ID: "<<SECRET: ie-kube-origin-conf.AWS_KEY>>"
     # AWS_SECRET_ACCESS_KEY: "<<SECRET: ie-kube-origin-conf.AWS_SECRET>>"

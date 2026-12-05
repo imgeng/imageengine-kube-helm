@@ -354,6 +354,29 @@ Notes: a malformed target fails edge startup, and a reachable-but-down `tcp` col
 `IE_ORIGINFETCHER_FETCH_LOG_TARGET` (same grammar as `EDGE_ACCESS_LOG_TARGET`, default `stdout`)
 and `IE_ORIGINFETCHER_FETCH_LOG_SCHEMA` (`ecs` | `legacy`, default `ecs`).
 
+## How do I control the edge WAF?
+
+The edge checks every request against built-in rules before anything else
+handles it: path traversal, null bytes, known exploit strings, oversized
+requests, sensitive-file and admin-panel probes, scanner User-Agents, and SQL
+injection, XSS and command-injection patterns. A blocked request gets `403`
+(`414` or `431` for an oversized URI or headers) with an `imgeng-waf` header
+naming the rule, and never reaches Varnish or your origin.
+
+Two settings control it, both `enforce` by default:
+
+```yaml
+edge:
+  env:
+    EDGE_WAF_MAX_MODE: enforce      # off | detect | enforce; caps every rule
+    EDGE_WAF_DEFAULT_MODE: enforce  # mode for engines without their own WAF settings
+```
+
+`detect` records what would have been blocked (in the edge metrics and access
+log) without blocking, which is useful to check a new deployment's traffic.
+`off` disables the WAF. Lowering `EDGE_WAF_MAX_MODE` is the only way to relax
+the always-on rules, so keep it at `enforce` in production.
+
 ## How do I add a sidecar to the edge pod?
 
 `edge.extraContainers` appends containers to every edge pod. A typical use is a metrics adapter that scrapes the edge's admin listener on `http://localhost:9464/metrics` and forwards the series to a system that does not scrape Prometheus. The list is rendered with `tpl`, so strings can reference chart values:
