@@ -116,6 +116,7 @@ spec:
             {{- if not (hasKey $edgeEnv "EDGE_API_KEY") }}
             {{- include "imageengine.derivedEnv" (dict "name" "EDGE_EMITTER_SERVER_KEY" "value" "api-key:$(EDGE_API_KEY)" "env" $edgeEnv) | nindent 12 }}
             {{- include "imageengine.derivedEnv" (dict "name" "EDGE_EMITTER_BAN_KEY" "value" "api-key:$(EDGE_API_KEY)" "env" $edgeEnv) | nindent 12 }}
+            {{- include "imageengine.derivedEnv" (dict "name" "EDGE_EMITTER_ORIGINCONF_KEY" "value" "api-key:$(EDGE_API_KEY)" "env" $edgeEnv) | nindent 12 }}
             {{- end }}
             - name: EDGE_API_URL
               value: {{ .Values.imageengine.imageEngineApiUrl | quote }}
