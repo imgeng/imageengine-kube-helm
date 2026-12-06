@@ -462,6 +462,19 @@ edge:
     # AWS_SECRET_ACCESS_KEY: "<<SECRET: ie-kube-origin-conf.AWS_SECRET>>"
     # EDGE_ORIGIN_CONF_FILE_1: "s3://bucket/path/origin-configs.json"
     # EDGE_ORIGIN_CONF_FILE_2: "s3://bucket/path/origin-configs-fallback.json"
+  # Engine settings (UAS): loaded at start and on every refresh. Changes made
+  # in between arrive over the emitter settings channel (EDGE_EMITTER_CHANNEL).
+  uas:
+    # api: from the ImageEngine API with the install's API key (default).
+    # file: from fileConfigMap below, for air-gapped installs.
+    source: api
+    # How often the edge reloads every engine's settings (Go duration).
+    refreshInterval: 300s
+    # Air-gapped installs: the name of an existing ConfigMap in the release
+    # namespace with the settings JSON under the key uas.json (provided by
+    # ImageEngine). Setting it switches source to file. The edge reads the
+    # mounted file on every refresh, so updating the ConfigMap needs no restart.
+    fileConfigMap: ""
   # Extra containers in every edge pod, such as a metrics adapter that scrapes
   # the edge's admin listener at http://localhost:9464/metrics. Rendered with
   # tpl, so strings may reference chart values, for example

@@ -205,6 +205,14 @@
       "properties": {
         "replicaCount": { "type": "integer", "minimum": 0 },
         "env": { "$ref": "#/definitions/envMap" },
+        "uas": {
+          "type": "object",
+          "properties": {
+            "source": { "type": "string", "enum": ["api", "file"] },
+            "refreshInterval": { "type": "string" },
+            "fileConfigMap": { "type": "string" }
+          }
+        },
         "warmStart": {
           "type": "object",
           "properties": {

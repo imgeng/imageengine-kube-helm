@@ -354,6 +354,32 @@ Notes: a malformed target fails edge startup, and a reachable-but-down `tcp` col
 `IE_ORIGINFETCHER_FETCH_LOG_TARGET` (same grammar as `EDGE_ACCESS_LOG_TARGET`, default `stdout`)
 and `IE_ORIGINFETCHER_FETCH_LOG_SCHEMA` (`ecs` | `legacy`, default `ecs`).
 
+## How does the edge load engine settings?
+
+The edge loads every engine's settings (directives defaults, CORS, WAF settings
+and so on) from the ImageEngine API at start and every 5 minutes, and applies
+changes pushed over the emitter in between:
+
+```yaml
+edge:
+  uas:
+    source: api            # api | file
+    refreshInterval: 300s
+```
+
+For an air-gapped install, create a ConfigMap with the settings file ImageEngine
+provides under the key `uas.json`, and name it:
+
+```yaml
+edge:
+  uas:
+    fileConfigMap: my-engine-settings   # switches source to file
+```
+
+The edge rereads the mounted file on every refresh, so updating the ConfigMap
+takes effect without a restart (after the kubelet syncs it, usually within a
+minute or two).
+
 ## How do I control the edge WAF?
 
 The edge checks every request against built-in rules before anything else
