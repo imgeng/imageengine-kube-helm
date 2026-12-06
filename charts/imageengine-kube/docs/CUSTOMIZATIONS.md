@@ -377,6 +377,10 @@ log) without blocking, which is useful to check a new deployment's traffic.
 `off` disables the WAF. Lowering `EDGE_WAF_MAX_MODE` is the only way to relax
 the always-on rules, so keep it at `enforce` in production.
 
+The built-in rules cost about 2 µs of CPU per request. The optional OWASP Core
+Rule Set pack, enabled per engine, costs far more; see
+[SIZING.md](SIZING.md#edge-waf-cpu) before enabling it on a busy engine.
+
 ## How do I add a sidecar to the edge pod?
 
 `edge.extraContainers` appends containers to every edge pod. A typical use is a metrics adapter that scrapes the edge's admin listener on `http://localhost:9464/metrics` and forwards the series to a system that does not scrape Prometheus. The list is rendered with `tpl`, so strings can reference chart values:
