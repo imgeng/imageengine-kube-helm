@@ -279,7 +279,7 @@ What the chart adds when it's enabled:
 - A headless Service, `<release>-edge-peers`, on the admin port (9464), through which the edges find each other.
 - An edge PodDisruptionBudget (`maxUnavailable: 1`), so a node drain never takes every edge at once. This only protects a release with two or more edges: with `edge.replicaCount: 1` (the default), a drain still evicts the only edge, its snapshot goes with the pod, and the replacement starts cold. With one replica, only rolls and container restarts come back warm.
 - A surge-only rollout (`maxUnavailable: 0`), so a roll always leaves a warm edge for the new one to copy from.
-- An `emptyDir` at `/var/cache/ie-edge` for the edge's own snapshot (`edge.warmStart.localSnapshotSizeLimit`, default 256Mi; the file is about 12 bytes per entry).
+- An `emptyDir` at `/var/cache/ie-edge` for the edge's own snapshot (`edge.warmStart.localSnapshotSizeLimit`, default 256Mi; the file is about 12 bytes per entry). The edge container's root filesystem is read-only, so this is the only place it writes.
 
 Before you enable it:
 
