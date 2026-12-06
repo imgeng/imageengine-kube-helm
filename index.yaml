@@ -3,6 +3,39 @@ entries:
   imageengine-kube:
   - annotations:
       artifacthub.io/changes: |
+        - kind: fixed
+          description: "The object storage cache pod no longer changes the ownership of every file on its volume at each start (fsGroupChangePolicy: OnRootMismatch). Pods with large cache volumes start faster, and cached objects keep their original stored time across restarts."
+      artifacthub.io/signKey: |
+        fingerprint: C3A55111ED91FEDE4A82A4B4463266060957C4B3
+        url: https://kube.imageengine.io/pubkey.asc
+    apiVersion: v2
+    created: "2026-12-06T15:07:57.7073423Z"
+    description: ImageEngine - cloud-native image optimization
+    digest: 7e5788f3fb85dddf9beb8896b889df92e96e297ceab97a1dc976fb37c08138b7
+    home: https://imageengine.io
+    icon: https://imageengine.io/favicon.ico
+    keywords:
+    - image-optimization
+    - image-cdn
+    - cdn
+    - imageengine
+    - varnish
+    - wurfl
+    kubeVersion: '>=1.30.0-0'
+    maintainers:
+    - email: support@scientiamobile.com
+      name: ScientiaMobile
+      url: https://www.scientiamobile.com
+    name: imageengine-kube
+    sources:
+    - https://kube.imageengine.io
+    - https://github.com/imgeng/imageengine-kube-helm
+    type: application
+    urls:
+    - imageengine-kube-1.10.4.tgz
+    version: 1.10.4
+  - annotations:
+      artifacthub.io/changes: |
         - kind: changed
           description: "Updated the edge image to 4.13.2: libwurfl 1.14.2.0, the current WURFL device data, and updated dependencies. No configuration changes."
       artifacthub.io/signKey: |
@@ -1574,4 +1607,4 @@ entries:
     urls:
     - imageengine-kube-0.8.0.tgz
     version: 0.8.0
-generated: "2026-12-02T20:03:22.463913189Z"
+generated: "2026-12-06T15:07:57.707647698Z"
