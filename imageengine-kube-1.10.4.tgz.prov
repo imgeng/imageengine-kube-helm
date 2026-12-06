@@ -1,0 +1,52 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+annotations:
+  artifacthub.io/changes: |
+    - kind: fixed
+      description: "The object storage cache pod no longer changes the ownership of every file on its volume at each start (fsGroupChangePolicy: OnRootMismatch). Pods with large cache volumes start faster, and cached objects keep their original stored time across restarts."
+  artifacthub.io/signKey: |
+    fingerprint: C3A55111ED91FEDE4A82A4B4463266060957C4B3
+    url: https://kube.imageengine.io/pubkey.asc
+apiVersion: v2
+description: ImageEngine - cloud-native image optimization
+home: https://imageengine.io
+icon: https://imageengine.io/favicon.ico
+keywords:
+- - image-optimization
+- - image-cdn
+- - cdn
+- - imageengine
+- - varnish
+- - wurfl
+kubeVersion: '>=1.30.0-0'
+maintainers:
+- - email: support@scientiamobile.com
+  name: ScientiaMobile
+  url: https://www.scientiamobile.com
+name: imageengine-kube
+sources:
+- - https://kube.imageengine.io
+- - https://github.com/imgeng/imageengine-kube-helm
+type: application
+version: 1.10.4
+
+...
+files:
+  imageengine-kube-1.10.4.tgz: sha256:7e5788f3fb85dddf9beb8896b889df92e96e297ceab97a1dc976fb37c08138b7
+-----BEGIN PGP SIGNATURE-----
+
+wsFcBAEBCgAQBQJrFXpICRBGMmYGCVfEswAAZJcQAJMBeuEoQsyjkK7K3we8YjtH
+SMzMFONj8ZtEgO1ZJpMi6q5zjkox1wFZmhwzDaQsX5KvtI4OLwqcdB03q8lRNutQ
+wS+cjXJTnWPbO1c9oBgv52ldWZzdMxHBp2wUZZ2EXJOqG0v/BCXYJs2At13SCoB0
+e3hPVcDFYaR3p57wTMc/mAepvV27PVUmL8qe9Ti8AzEvDOBp/b/jclFGCNa/FphC
+xEws5KdwuAuz/jczT8nu0BsTSqrASoAirYBrV4/I8QP3xsnI6NU1S2fqWb9qvSfJ
+g2Hh9NmZjvOjRPnSX4ZCjRmpiiqlWKInz9vi8NxoOJlEkBogfJHENCfDV8nxWJms
+C/Fyj4t7PlmN42yLGZ2Yeof2yMk1P9By58c1gmW/W+GsRPGN1R0KTY2H/X68BkA9
+/ierJCJa/LQ0GpytiZK+MXf10NXSmEnj9h48nqEGeP5JUbjX+YekBUw8ilDpeUNA
+hZdSFws3hNhrsC3NJpHgGfGsjyjm29Ov+ej8GYZmVyYMq38c4sFVOorcbeVxmAlH
+tisOJXeYfm5jy0fEdrxU3WeB8HwnnbuksABEvZQsvKvpGiT7N0vhdc5z8X621QQ/
+8Uzfb5VCK09Hn9Z/6SS2bbPp+HoOrFqFdg6hgJ/8vZgafkktKmmpqPuXwrMRiE9O
+/VBvqxMyRf1eiusqb+1E
+=y1JA
+-----END PGP SIGNATURE-----
