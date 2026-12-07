@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-C7JXP0C43K"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag() { dataLayer.push(arguments); }
+  gtag('js', new Date());
+
+  gtag('config', 'G-C7JXP0C43K');
+</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How ImageEngine Kube works</title>
+<meta name="description" content="An interactive map of ImageEngine Kube: follow an image request through the edge cache, processor and origin cache, from a cache hit to a JPEG XL for a Pixel phone.">
+<link rel="canonical" href="https://kube.imageengine.io/how-it-works.html">
+<link rel="icon" href="assets/ie-mark-v3.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f0b26);--ink:light-dark(#17123d,#ece9ff);--mute:light-dark(#56507a,#aca6d8);--line:light-dark(#e4e0f6,#2b2554);--card:light-dark(#f6f4ff,#17123a);--accent:#ff6b57;--band:#1b1450;--bink:#fff;--bmute:#c6bff4;--pod:#6b4cf0;--podhi:#a08cff}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Outfit,Inter,system-ui,sans-serif;letter-spacing:-.02em;line-height:1.05;margin:0}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1400px;margin:0 auto}
+.hero{background:var(--band);color:var(--bink)}
+.sitenav{background:var(--band);border-bottom:1px solid rgba(255,255,255,.12);padding-block:14px}
+.sitenav .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 24px}
+.sitenav img{height:32px;width:auto;display:block}
+.sitenav ul{display:flex;flex-wrap:wrap;gap:6px 22px;margin:0;padding:0;list-style:none;font-size:14px}
+.sitenav a{color:var(--bmute);text-decoration:none}
+.sitenav a:hover,.sitenav a[aria-current=page]{color:var(--bink)}
+.sitenav a[aria-current=page]{font-weight:600}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:16px 40px;margin-bottom:22px}
+h1{font-size:clamp(32px,4.4vw,50px);text-wrap:balance;max-width:14em}
+.lede{color:var(--bmute);max-width:36em;margin:10px 0 0;font-size:17px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px;padding:0;list-style:none}
+.chip{font:600 15px/1 Inter,sans-serif;color:var(--bink);background:transparent;border:1.5px solid rgba(255,255,255,.28);border-radius:999px;padding:0 16px;min-height:44px;cursor:pointer}
+.chip:hover{border-color:var(--bink)}
+.chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#1b1450}
+button:focus-visible,.n:focus-visible{outline:3px solid #ffd2cb;outline-offset:3px}
+.stage{display:grid;gap:24px}
+@media(min-width:1280px){.stage{grid-template-columns:minmax(0,1fr) 330px}}
+@media(max-width:1279px){.panel{position:sticky;bottom:8px;z-index:2;max-height:48vh;overflow-y:auto;box-shadow:0 -6px 20px rgba(0,0,0,.35)}}
+@media(max-width:600px){.steps,.hint{display:none}.desc{min-height:0}.panel{padding:14px 16px}.panel h2{font-size:21px}.ctl{margin:0 0 10px}.prog{margin:0 0 8px}.ctlw{order:-1}#pj{display:flex;flex-direction:column}}
+.fig{position:relative;min-height:340px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+svg text{paint-order:stroke;stroke:var(--band);stroke-width:5px;stroke-linejoin:round}
+.zl{font:600 13px Inter,sans-serif;fill:var(--bmute)}
+.thc{font:600 11px Inter,sans-serif;fill:#fff;stroke:none}
+.thb{font:700 8px Inter,sans-serif;fill:#fff;stroke:none}
+.thi{transform-box:fill-box;transform-origin:30% 70%}
+.pop{animation:pop .5s cubic-bezier(.2,.9,.3,1.3)}
+@keyframes pop{from{transform:scale(.4);opacity:0}to{transform:scale(1);opacity:1}}
+.wipe{animation:wipe 1.6s .35s ease-in-out both}
+@keyframes wipe{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+@media (prefers-reduced-motion:reduce){.pop,.wipe{animation:none}}
+.nm{font:600 14px Inter,sans-serif;fill:#fff}
+.sb{font:400 13px Inter,sans-serif;fill:var(--bmute)}
+.e{fill:none;stroke:rgba(255,255,255,.3);stroke-width:2.2;transition:stroke .3s,stroke-width .3s}
+.e.k-ctrl{stroke:rgba(143,211,255,.5);stroke-dasharray:5 6}
+.e.k-app{stroke:rgba(160,140,255,.6);stroke-dasharray:3 5}
+.e.done{stroke:rgba(255,107,87,.5)}
+.e.on{stroke:var(--accent);stroke-width:4}
+.n{cursor:pointer;outline:none}
+.n .ring{fill:none;stroke:var(--accent);stroke-width:3;opacity:0;transition:opacity .25s}
+.n.act .ring{opacity:1}
+.n.sel .ring{opacity:1;stroke:#fff}
+.n:hover .body{filter:brightness(1.15)}
+.gl{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#tok{pointer-events:none}
+.panel{background:#251b68;border:1px solid #3b2e8c;border-radius:16px;padding:20px 22px;align-self:start}
+.panel h2{font-size:26px;margin:2px 0 8px}
+.panel p{margin:0 0 12px}
+.kick{font-size:14px;color:var(--bmute);margin:0}
+.ctl{display:flex;gap:8px;margin:0 0 16px}
+.prog{margin:14px 0 10px}
+.segs{display:flex;gap:4px}
+.segs i{flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.18);overflow:hidden}
+.segs b{display:block;height:100%;width:0;background:var(--accent)}
+.segs .done b,.segs .cur b{width:100%}
+.pl{font-size:13px;color:var(--bmute);margin:6px 0 0!important;display:flex;justify-content:space-between;gap:8px}
+.pl .auto{color:#fff}
+.ctl button,.back{font:600 15px Inter,sans-serif;min-height:44px;border-radius:10px;border:1.5px solid rgba(255,255,255,.28);background:transparent;color:#fff;padding:0 14px;cursor:pointer}
+.ctl .play{background:#fff;color:#1b1450;border-color:#fff;flex:1}
+.ctl button:disabled{opacity:.4;cursor:default}
+.steps{list-style:none;margin:0;padding:0;counter-reset:s;border-top:1px solid #3b2e8c}
+.steps button{all:unset;box-sizing:border-box;display:flex;gap:12px;width:100%;padding:9px 0;cursor:pointer;color:var(--bmute);font-size:15px;border-bottom:1px solid #3b2e8c}
+.steps button::before{counter-increment:s;content:counter(s);font:700 15px Outfit,sans-serif;width:1.4em;flex:none;color:#8d80d9}
+.steps button.cur{color:#fff}
+.steps button.cur::before{color:var(--accent)}
+.steps button:focus-visible{outline:2px solid #ffd2cb}
+.desc{min-height:7.5em}
+.bars{display:grid;gap:8px;margin:0 0 12px}
+.bars:empty{display:none}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;font-size:14px}
+.bar span:nth-child(2){white-space:nowrap;font-weight:600}
+.bar i{grid-column:1/-1;display:block;height:12px;min-width:4px;border-radius:3px;background:#8d80d9}
+.bar.opt i{background:var(--accent)}
+.jn{font-size:13px;color:var(--bmute);margin:0 0 8px}
+.jn:empty{display:none}
+.pts{margin:0 0 14px;padding-left:18px}
+.pts li{margin:0 0 6px}
+.facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margin:0;font-size:15px;border-top:1px solid #3b2e8c;padding-top:12px}
+.facts dt{color:var(--bmute)}
+.facts dd{margin:0}
+.back{margin-bottom:14px;font-size:14px;min-height:40px}
+.tag{display:inline-block;font:600 13px Inter,sans-serif;border-radius:6px;padding:2px 8px;background:#3b2e8c;color:#fff}
+.tag.plan{background:transparent;border:1.5px dashed var(--podhi)}
+.hint{font-size:14px;color:var(--bmute);margin:12px 0 0}
+.sec h2{font-size:clamp(28px,3.4vw,40px);max-width:18em;text-wrap:balance}
+.sec .intro{color:var(--mute);max-width:44em;margin:12px 0 28px;font-size:17px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:28px 36px}
+.cols h3{font-size:22px;margin:0 0 8px}
+.cols p{margin:0 0 8px;color:var(--mute)}
+.cols ul{margin:0;padding-left:18px}
+.cols .prov{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0;padding:0;list-style:none}
+.prov li{font-size:14px;border:1px solid var(--line);border-radius:6px;padding:3px 9px;white-space:nowrap}
+.mk{background:var(--card);border-top:1px solid var(--line)}
+.grid4{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:20px}
+.grp{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+.grp h3{font-size:21px;margin:0 0 4px}
+.grp .hk{font-size:14px;color:var(--mute);margin:0 0 12px}
+.grp ul{list-style:none;margin:0;padding:0}
+.grp li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:15px}
+.st{flex:none;font-size:13px;font-weight:600;border-radius:6px;padding:1px 8px;white-space:nowrap;align-self:center}
+.st.p{border:1.5px dashed color-mix(in srgb,var(--pod) 60%,transparent);color:var(--mute)}
+.st.c{background:color-mix(in srgb,var(--pod) 16%,transparent);color:light-dark(#4126c4,#c9bdff)}
+.try{font:600 15px Inter,sans-serif;min-height:44px;border-radius:10px;border:1.5px solid var(--pod);background:var(--pod);color:#fff;padding:0 16px;cursor:pointer;margin:-12px 0 24px}
+.ov{display:grid;grid-template-columns:minmax(0,1fr) 104px minmax(0,1.5fr) 104px minmax(0,1fr);align-items:stretch;gap:10px;margin:30px 0 40px}
+.ob{background:#251b68;border:1px solid #3b2e8c;border-radius:16px;padding:18px 20px}
+.ob h3{font-size:22px;margin:10px 0 6px}
+.ob p{margin:0;color:var(--bmute);font-size:15px}
+.ob.kube{background:var(--pod);border-color:var(--podhi)}
+.ob.kube p{color:#efeaff}
+.oi{width:40px;height:40px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;background:rgba(255,255,255,.14);border-radius:50%}
+.parts{list-style:none;display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 0;padding:0}
+.parts li{font-size:13px;font-weight:600;background:rgba(255,255,255,.18);border-radius:6px;padding:3px 9px}
+.parts li.soon{background:transparent;border:1.5px dashed rgba(255,255,255,.65)}
+.oa{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:6px;text-align:center;font-size:13px;color:var(--bmute)}
+.arr{width:100%;height:16px;fill:none;stroke:var(--accent);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.fmts{display:flex;flex-wrap:wrap;justify-content:center;gap:4px}
+.fmts b{font-size:13px;background:#fff;color:#1b1450;border-radius:5px;padding:0 6px}
+.pick{font-size:clamp(24px,2.6vw,32px);margin:0 0 16px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px;list-style:none;margin:0;padding:0}
+@media(min-width:1100px){.cards{grid-template-columns:repeat(5,minmax(0,1fr))}}
+.card{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:8px;width:100%;height:100%;background:#251b68;border:1.5px solid #3b2e8c;border-radius:14px;padding:18px;cursor:pointer;color:#fff}
+.card:hover{border-color:var(--accent)}
+.card:focus-visible{outline:3px solid #ffd2cb;outline-offset:3px}
+.card h3{font-size:20px;margin:0}
+.card p{margin:0;color:var(--bmute);font-size:15px;flex:1}
+.card .go{font-weight:600;font-size:14px;color:var(--accent)}
+.card .tag{align-self:start}
+.full{margin:18px 0 0}
+.link{all:unset;cursor:pointer;color:#fff;font-weight:600;text-decoration:underline;text-underline-offset:3px;min-height:44px;display:inline-flex;align-items:center}
+.link:focus-visible{outline:3px solid #ffd2cb}
+.xbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:0 0 18px}
+.xbar .chips{margin:0}
+.home{font:600 15px Inter,sans-serif;min-height:44px;border-radius:10px;border:1.5px solid #fff;background:#fff;color:#1b1450;padding:0 16px;cursor:pointer}
+@media(max-width:600px){.ob{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:14px 16px}.ob h3{margin:0}.ob.side p{display:none}.ob.kube p,.ob .parts{flex-basis:100%}}
+@media(max-width:860px){.ov{grid-template-columns:minmax(0,1fr)}.oa{flex-direction:row;padding:4px 0}.arr{width:44px;transform:rotate(90deg);margin:10px -6px}}
+.note{font-size:14px;color:var(--mute);margin:22px 0 0}
+footer{font-size:14px;color:var(--mute);border-top:1px solid var(--line)}
+footer p{margin:0}
+@media(prefers-reduced-motion:reduce){.e,.n .ring{transition:none}}
+</style>
+</head>
+<body>
+<nav class="band sitenav" aria-label="Site">
+ <div class="wrap">
+  <a href="/"><img src="assets/logo-white.png" alt="ImageEngine Kube home"></a>
+  <ul>
+   <li><a href="/">Home</a></li>
+   <li><a href="how-it-works.html" aria-current="page">How it works</a></li>
+   <li><a href="configurator.html">Configurator</a></li>
+   <li><a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/GETTING_STARTED.md">Docs</a></li>
+   <li><a href="https://github.com/imgeng/imageengine-kube-helm">GitHub</a></li>
+  </ul>
+ </div>
+</nav>
+<header class="band hero">
+ <div class="wrap">
+  <div id="splash">
+   <h1>How ImageEngine Kube works</h1>
+   <p class="lede">One image URL for every device. ImageEngine Kube runs in your cluster and sends each visitor a copy made for their screen and browser: the right size, the best format, a fraction of the bytes.</p>
+   <div class="ov">
+    <div class="ob side"><svg class="oi" viewBox="-17 -17 34 34" aria-hidden="true"><path d="M-11-8h22v13h-22Z M-4 9h8 M0 5v4"/></svg><h3>Your visitors</h3><p>Phones, laptops and apps, all using the same image URLs.</p></div>
+    <div class="oa"><span>One URL</span><svg class="arr" viewBox="0 0 80 16" aria-hidden="true"><path d="M3 8h74M70 2l7 6-7 6M10 2 3 8l7 6"/></svg><span class="fmts"><b>JPEG XL</b><b>AVIF</b><b>WebP</b></span></div>
+    <div class="ob kube"><svg class="oi" viewBox="-17 -17 34 34" aria-hidden="true"><path d="M0-10 10-5 0 0-10-5Z M-10 0 0 5 10 0 M-10 5 0 10 10 5"/></svg><h3>ImageEngine Kube Platform</h3><p>In your Kubernetes cluster. It works out what each device needs, then resizes, encodes and caches the image.</p><ul class="parts"><li>Edge cache</li><li>Processor</li><li>Origin cache</li><li class="soon">Marketplace apps, Q2 2027</li></ul></div>
+    <div class="oa"><span>Originals,</span><svg class="arr" viewBox="0 0 80 16" aria-hidden="true"><path d="M3 8h74M70 2l7 6-7 6M10 2 3 8l7 6"/></svg><span>fetched once</span></div>
+    <div class="ob side"><svg class="oi" viewBox="-17 -17 34 34" aria-hidden="true"><path d="M-9-9h18v7h-18Z M-9 2h18v7h-18Z M-5-5.5v.1 M-5 5.5v.1"/></svg><h3>Your images</h3><p>Stay where they are, on your web server or object storage.</p></div>
+   </div>
+   <h2 class="pick">Pick a scenario to see how ImageEngine works</h2>
+   <ul class="cards" id="cards"></ul>
+   <p class="full"><button class="link" id="full">Or explore the full architecture map</button></p>
+  </div>
+  <div id="explore" hidden>
+   <div class="xbar"><button class="home" id="home">All scenarios</button><ul class="chips" id="chips" aria-label="Scenarios"></ul></div>
+  <div class="stage">
+   <div class="fig" id="fig"><svg id="map" role="group" aria-label="ImageEngine Kube architecture map"></svg></div>
+   <aside class="panel" id="panel" aria-live="polite">
+    <div id="pj">
+     <p class="kick" id="jk"></p>
+     <h2 id="jt"></h2>
+     <p class="desc" id="jd"></p>
+     <div class="bars" id="jb"></div>
+     <p class="jn" id="jn"></p>
+     <div class="ctlw">
+      <div class="prog"><div class="segs" id="segs" aria-hidden="true"></div><p class="pl" id="pl"></p></div>
+      <div class="ctl">
+       <button id="prev" aria-label="Previous step">Back</button>
+       <button id="play" class="play">Play</button>
+       <button id="next" aria-label="Next step">Next</button>
+      </div>
+     </div>
+     <ol class="steps" id="steps"></ol>
+     <p class="hint">Select a station on the map for details.</p>
+    </div>
+    <div id="pc" hidden>
+     <button class="back" id="back">Back to the journey</button>
+     <p class="kick" id="ck"></p>
+     <h2 id="ct"></h2>
+     <p id="cr"></p>
+     <ul class="pts" id="cp"></ul>
+     <dl class="facts" id="cf"></dl>
+    </div>
+   </aside>
+  </div>
+  </div>
+ </div>
+</header>
+
+<section class="band sec">
+ <div class="wrap">
+  <h2>One chart, sized tier by tier</h2>
+  <p class="intro">Every station on the map is a separate workload in your cluster, so caching, storage, fetching and encoding grow independently as your traffic does.</p>
+  <div class="cols">
+   <div>
+    <h3>Runs where you run</h3>
+    <p>One Helm chart with provider presets, on arm64 or x86-64 nodes, including air-gapped clusters configured from files.</p>
+    <ul class="prov"><li>On-premise</li><li>AWS</li><li>Azure</li><li>Google Cloud</li><li>DigitalOcean</li><li>Linode</li></ul>
+    <p style="margin-top:12px">A split topology puts the Edge Cache in each region and shares one backend stack.</p>
+   </div>
+   <div>
+    <h3>Visible at every hop</h3>
+    <ul>
+     <li>Prometheus metrics from every component.</li>
+     <li>OpenTelemetry traces across the pipeline, opt-in.</li>
+     <li>Structured JSON logs and Server-Timing on every response.</li>
+    </ul>
+   </div>
+   <div>
+    <h3>Signed and scanned</h3>
+    <ul>
+     <li>Images signed with cosign, with SBOM and build provenance attached.</li>
+     <li>Releases blocked on fixable critical and high vulnerabilities.</li>
+     <li>Minimal base images and a GPG-signed chart.</li>
+    </ul>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="band sec mk" id="marketplace">
+ <div class="wrap">
+  <h2>Coming in 2027: a marketplace of apps</h2>
+  <p class="intro">Coming in Q2 2027. Apps are containers that run in your cluster and hook into each stage of a request: when the original arrives, after it is stored, and around the transform. Install them from the Marketplace or write your own, and the same pipeline can tag, crop, watermark, convert 3D models or generate new backgrounds. Here are some of the apps it is built for.</p>
+  <p><button class="try" id="try">Play the generative AI example</button></p>
+  <div class="grid4" id="mkt"></div>
+  <p class="note">Roadmap items are plans and may change. Already in ImageEngine Kube today, with no app: hotlink protection and bot-aware admission control at the edge.</p>
+ </div>
+</section>
+
+<footer class="band"><div class="wrap"><p>Prototype for kube.imageengine.io. Component facts follow the ImageEngine architecture docs and Helm chart 1.10.0.</p></div></footer>
+
+<script>
+{
+const C={
+ users:{name:'End users',sub:'Browsers, apps',kind:'ext',g:'screen',zone:'Internet',role:'The people loading your pages, on every kind of device and network.',pts:['Every device gets an image made for it, from the same URL: the right width for its screen, the best format its browser accepts, and a quality suited to its screen density and network.','Browsers that send no client hints still get a correctly sized image: device detection fills the gap.'],facts:[['Receives','Optimized images through your CDN']]},
+ cdn:{name:'Customer CDN',sub:'Optional',kind:'ext',g:'cloud',zone:'Internet',role:'Keep the CDN you already use, or run without one.',pts:['ImageEngine recognises CloudFront, Cloudflare, Fastly, Akamai, Azure and Edgio in front of it and switches to a sizing method that is safe for that CDN’s cache.','Responses carry cache headers your CDN can follow.'],facts:[['Required','No']]},
+ ingress:{name:'Ingress',sub:'Load balancer',kind:'ext',g:'shuffle',zone:'Your infrastructure',role:'Your entry point into the cluster.',pts:['Kubernetes Ingress, a Gateway API HTTPRoute or a cloud load balancer.','PROXY protocol or a trusted-proxy setting passes the real client IP to the Edge Cache.','HTTP/3 terminates here.'],facts:[['Runs in','Your infrastructure']]},
+ edge:{name:'Edge cache',sub:'Decides and caches',kind:'pod',g:'layers',zone:'ImageEngine Kube',role:'The front of the pipeline: decides what each device should get, protects the service, and serves popular images from cache.',pts:['Device detection plus client hints: screen width, pixel density and form factor.','Picks the best format the browser accepts (JPEG XL, AVIF, WebP and more) and a quality for the screen and network.','Applies URL directives and your account settings, and never asks for a copy wider than the original, so oversize requests share one cached image.','Admission control: real visitors keep reserved capacity and bots are shed first under load, with a fair share per client.','Hotlink protection, CORS, and compression for text and SVG.','Caches optimized images in memory and on disk, spread over its shards so added capacity holds more images instead of copies.'],facts:[['Cache','Sharded, memory and disk'],['Talks to','The backend and the control plane']]},
+ backend:{name:'Backend',sub:'Orchestrator',kind:'pod',g:'cube',zone:'ImageEngine Kube',role:'Runs each cache miss from start to finish.',pts:['Validates the account, parses directives and computes cache keys.','Checks Origin Cache, then calls the fetcher and processor as needed.','Sets browser and CDN TTLs with up to 10% jitter, so objects cached together do not expire together.','Can serve the original right away with a short TTL while the optimized image is produced.'],facts:[['Scaling','Optional CPU autoscaling']]},
+ fetcher:{name:'Origin fetcher',sub:'Gets originals',kind:'pod',g:'cube',zone:'ImageEngine Kube',role:'The only component that talks to your origin.',pts:['Downloads originals and stores them in Origin Cache with their metadata.','Computes the origin TTL from your origin’s cache headers, with your minimum.','One fetch per object, however many requests are waiting for it.','Refuses private-network addresses, checked at every redirect hop.'],facts:[['Scaling','Optional CPU autoscaling']]},
+ processor:{name:'Processor',sub:'Crop, Resize,\nConvert, Optimize',kind:'pod',g:'cube',zone:'ImageEngine Kube',role:'Turns originals into the copy each device needs.',pts:['Resizing, cropping, fit and quality from directives and settings.','Encodes JPEG XL, AVIF, WebP, HEIC, JPEG 2000, JPEG XR, animated WebP and PNG, and MP4, plus JPEG and PNG.','Never serves a copy larger than the original.','Writes every optimized image to Origin Cache.'],facts:[['Scaling','Optional CPU autoscaling, apart from fetching']]},
+ osc:{name:'Origin cache',sub:'On-disk cache',kind:'pod',g:'cyl',zone:'ImageEngine Kube',role:'Persistent cache for originals and optimized images.',pts:['Keeps originals and optimized copies with their metadata on persistent volumes.','Spread over shards by consistent hashing, one volume per shard.','A restarted Edge Cache refills from here, not from your origin.','Purges become ban rules, held in memory and snapshotted to disk.'],facts:[['Default','4 shards × 10 GiB, a starting point'],['Size from','Originals plus their variants']]},
+ pv:{name:'Storage',sub:'PVC per shard',kind:'store',g:'cyl',zone:'ImageEngine Kube',role:'Your persistent volumes, in the storage class you choose.',pts:['One PersistentVolumeClaim per Origin Cache shard.','Plan the total from your originals plus their optimized variants, with free-space headroom.','Changing the shard count remaps part of the keys; those refill as cold misses.'],facts:[['Runs in','Your cluster']]},
+ origin:{name:'Origin',sub:'Your images',kind:'ext',g:'server',zone:'Your infrastructure',role:'Where your images live today: a web server or object storage.',pts:['Nothing moves. The fetcher reads from it on a miss.','Originals are kept in Origin Cache, so another size or format of the same image does not go back to your origin.'],facts:[['Contacted by','Origin fetcher only']]},
+ control:{name:'Control panel',sub:'Settings and purges',kind:'ext',g:'radio',zone:'ImageEngine cloud',role:'Account settings, purges and credentials, managed in the ImageEngine Control Panel at control.imageengine.io.',pts:['Settings and purges arrive live over a message broker.','Backends load account and origin configuration from the ImageEngine API.','Air-gapped clusters work too: configuration comes from files you supply instead of the live connection.','Your images, processing and caches stay in your cluster.'],facts:[['Runs in','ImageEngine cloud'],['Air-gapped','Configuration files']]},
+ apps:{name:'Marketplace apps',sub:'Coming Q2 2027',kind:'plan',g:'plus',zone:'Coming Q2 2027',role:'Containers that add your own features to the pipeline, from the Marketplace or written by you. Coming in Q2 2027.',pts:['Apps hook named stages of a request: when the original arrives, after it is stored, and before, during and after the transform.','They run inline or in the background, and can register their own URL directives.','Open source, your own, or from third-party vendors, running in your cluster.','The App: Generative AI scenario shows one example of what an app can do.'],facts:[['Availability','Q2 2027'],['See','Marketplace, below']]}
+};
+const E=[['users','cdn','data'],['cdn','ingress','data'],['ingress','edge','data'],['edge','backend','data'],['backend','osc','data'],['backend','fetcher','data'],['backend','processor','data'],['fetcher','origin','data'],['fetcher','osc','data'],['processor','osc','data'],['osc','pv','data'],['control','edge','ctrl'],['control','backend','ctrl'],['control','osc','ctrl'],['apps','processor','app']];
+const PX='Example figures; actual savings depend on the image.';
+const J=[
+ {id:'edge-hit',blurb:'A popular image is served straight from the Edge Cache, with no backend work.',name:'Already in the Edge Cache',kick:'A popular image, served straight from the edge',steps:[
+  {p:['users','cdn','ingress','edge'],t:'The request reaches the Edge Cache',d:'A browser asks for /hero.jpg. Your CDN misses or passes it on, and your load balancer hands it over.'},
+  {p:['edge'],r:'p',t:'Same decision, already cached',d:'The Edge Cache works out the right copy for this device and finds it in its cache. All copies of an image live on the same shard, so adding shards adds room for more images.'},
+  {p:['edge','ingress','cdn','users'],r:'pppp',t:'Delivered',d:'No backend work at all. The Edge Cache sets the Date header and your minimum browser TTL, and your CDN can cache the response too.'}]},
+ {id:'new-image',blurb:'The first request for an image: fetch it from your origin, optimize it, store it and deliver it.',name:'A brand-new image',kick:'Fetch, optimize, store, deliver',steps:[
+  {p:['users','cdn','ingress','edge','backend'],t:'Nobody has asked for this image yet',d:'The Edge Cache decides the size, format and quality for the device, misses its cache, and passes the request to a backend.'},
+  {p:['backend','osc','backend'],t:'Nothing in Origin Cache',d:'The backend looks for the optimized copy in Origin Cache, then for the original. Both miss.'},
+  {p:['backend','fetcher','origin'],r:'..o',t:'Fetch the original',d:'The origin fetcher downloads the image from your origin. Concurrent requests for the same image share this one fetch.'},
+  {p:['origin','fetcher','osc'],r:'ooo',t:'Keep the original',d:'The original and its metadata go into Origin Cache, with a TTL computed from your origin’s cache headers and your minimum settings. Every later size and format starts from this copy.'},
+  {p:['fetcher','backend','processor','osc'],r:'oopp',t:'Optimize and keep',d:'The processor resizes and encodes for this device, and stores the result in Origin Cache.'},
+  {p:['processor','backend','edge','ingress','cdn','users'],r:'pppppp',t:'Delivered and cached',d:'The backend adds cache headers, the Edge Cache keeps a copy, and the browser gets an image made for its screen.'}]},
+ {id:'purge',blurb:'A purge or settings change reaches every cache in your cluster, live.',name:'Purge or change settings',kick:'Changes reach every cache live',steps:[
+  {p:['control'],t:'You make a change',d:'A purge or a settings change in the ImageEngine Control Panel (control.imageengine.io) is published on ImageEngine’s message broker.'},
+  {p:['control','edge'],t:'Edge Cache',d:'The Edge Cache applies settings and purges as they arrive. A settings change can carry a transition time, so requests move to the new setting gradually instead of emptying the cache at once.'},
+  {p:['control','osc'],t:'Origin Cache',d:'Origin Cache adds a ban rule, held in memory and snapshotted to disk. Banned objects are fetched again on their next request.'},
+  {p:['control','backend'],t:'Backends',d:'Account and origin changes reach the backends, which reload the configuration from the ImageEngine API.'}]},
+ {id:'pixel',blurb:'Chrome on a Pixel asks for a photo and gets a resized JPEG XL, over 99% smaller than the original.',name:'A Pixel gets JPEG XL',kick:'One URL, an image made for this phone',note:PX,steps:[
+  {p:['users','cdn','ingress','edge'],t:'Chrome on a Pixel asks for hero.jpg',d:'The page uses the same image URL for every device. The request reaches the Edge Cache through your CDN and load balancer.'},
+  {p:['edge'],t:'Decide what this phone should get',d:'Device detection sees a phone with a 1080-pixel-wide, high-density screen. Chrome’s Accept header lists JPEG XL, so that is the format; a browser that doesn’t would get AVIF or WebP. Quality is set for the screen density, and your settings and directives are applied.'},
+  {p:['edge','backend'],t:'Ask for exactly that copy',d:'The decision becomes one precise request: 1080 pixels wide, JPEG XL, this quality. It isn’t in the Edge Cache yet, so it goes to a backend.'},
+  {p:['backend','osc','backend'],r:'.OO',t:'The original is already here',d:'The 3000 × 2000 JPEG original, 1.2 MB and only lightly compressed, was fetched from your origin earlier and kept in Origin Cache.',bars:[['Original JPEG, 3000 wide',1200]]},
+  {p:['backend','processor','osc'],r:'OXX',t:'Resize and encode',d:'The processor resizes to 1080 × 720 and encodes JPEG XL: about 8 KB, less than 1% of the original’s size, and it looks the same on this screen. The result is kept in Origin Cache.',bars:[['Original JPEG, 3000 wide',1200],['JPEG XL for this Pixel, 1080 wide',8]]},
+  {p:['processor','backend','edge','ingress','cdn','users'],r:'XXXXXX',t:'Delivered, and cached at the edge',d:'Same URL, under 1% of the bytes. The next Pixel gets it straight from the Edge Cache, while Firefox on a laptop gets its own copy, in AVIF at its own width.',bars:[['Original JPEG, 3000 wide',1200],['JPEG XL for this Pixel, 1080 wide',8]]}]},
+ {id:'generative-ai',soon:1,blurb:'A generative AI app from the Marketplace gives a product photo a background that suits each shopper\u2019s region.',name:'App: Generative AI',kick:'An example app for the ImageEngine Marketplace',note:'An example of the apps anyone can build on the Marketplace, coming in Q2 2027.',steps:[
+  {p:['users','cdn','ingress','edge'],t:'A shopper in Osaka opens a product page',d:'The sofa photo’s URL carries the directive of “Local Scenes”, an example generative AI app, asking for a background that suits the visitor’s region. The region (from your CDN’s geolocation header, for example) becomes part of the cache key, so each region gets its own copy.'},
+  {p:['edge','backend','osc','backend'],r:'..ss',t:'No Japan version yet',d:'The original studio photo is in Origin Cache, but nothing has been generated for Japan.'},
+  {p:['backend','edge','ingress','cdn','users'],r:'sssss',t:'No waiting',d:'Generating an image takes seconds, so the shopper gets the standard optimized photo straight away, with a short TTL. The app runs in the background.'},
+  {p:['backend','processor','apps'],r:'ssj',t:'The app gets its turn',d:'Before resizing, the processor hands the image to the app, running on a GPU node in your cluster. It cuts out the sofa and generates a new setting for Japan: a tatami room with shoji screens in soft morning light.'},
+  {p:['apps','processor','osc'],r:'JJJ',t:'Encoded and stored',d:'The processor resizes and encodes the result as usual, JPEG XL for the Pixel, AVIF for Firefox, and stores it in Origin Cache as the Japan copy.'},
+  {p:['edge','ingress','cdn','users'],r:'JJJt',t:'Every region, its own scene',d:'When the short TTL runs out, shoppers in Japan get the new photo from the cache. In Mexico City the same sofa sits in a sunlit courtyard with talavera tiles; in Norway, in a timber cabin above a fjord. The app runs once per region, not once per request.'}]}
+];
+const MK=[
+ {h:'Security',hk:'Protect and prove your images',it:[['Secure image URLs','p'],['Signed images (C2PA Content Credentials)','p'],['DDoS and WAF protection','p']]},
+ {h:'AI enhancement',hk:'Change or understand the picture',it:[['Smart cropping','p'],['Background editing','p'],['Generative content','p'],['User-generated quality assessment','p'],['Super-resolution upscaling','p'],['Visual object tagging','p']]},
+ {h:'Workflow automation',hk:'Fix images at scale',it:[['User upload normalization','p'],['Third-party image normalization','p'],['Marketplace image optimization','p'],['Image catalog optimization','p'],['Image catalog quality reports','p'],['Image rights assessment','p']]},
+ {h:'3D models',hk:'Beyond raster images',it:[['glTF binary conversion','p'],['Texture compression','p'],['Mesh simplification','p']]}
+];
+const G={cube:'M0-10 9-5v10L0 10-9 5V-5Z M-9-5 0 0 9-5 M0 0v10',layers:'M0-10 10-5 0 0-10-5Z M-10 0 0 5 10 0 M-10 5 0 10 10 5',cyl:'M-9-6a9 3.5 0 0 0 18 0a9 3.5 0 0 0-18 0v12a9 3.5 0 0 0 18 0v-12',screen:'M-11-8h22v13h-22Z M-4 9h8 M0 5v4',cloud:'M-7 7a5 5 0 0 1-1-10 7 7 0 0 1 13-1 5 5 0 0 1 2 11Z',shuffle:'M-10-5h5l9 10h6 M7 2l3 3-3 3 M-10 5h5l2.5-2.8 M2.5-2.2 4-5h6 M7-8l3 3-3 3',server:'M-9-9h18v7h-18Z M-9 2h18v7h-18Z M-5-5.5v.1 M-5 5.5v.1',radio:'M-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0 M-6-6a8.5 8.5 0 0 0 0 12 M6-6a8.5 8.5 0 0 1 0 12 M-10-10a14 14 0 0 0 0 20 M10-10a14 14 0 0 1 0 20',plus:'M0-8v16 M-8 0h16'};
+const ZS={'Internet':'fill="none" stroke="rgba(255,255,255,.2)" stroke-dasharray="4 6"','Your infrastructure':'fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.22)"','ImageEngine cloud':'fill="rgba(143,211,255,.07)" stroke="rgba(143,211,255,.38)"','ImageEngine Kube':'fill="#2a1f70" stroke="#6b4cf0"'};
+const SOFA='<ellipse cx="30" cy="34.5" rx="19" ry="1.6" fill="rgba(0,0,0,.2)"/><rect x="15" y="30" width="2" height="4" fill="#4a2d20"/><rect x="43" y="30" width="2" height="4" fill="#4a2d20"/><rect x="16" y="14" width="28" height="10" rx="2.5" fill="#ef7a62"/><rect x="14" y="22" width="32" height="9" rx="2" fill="#e2604a"/><rect x="11" y="19" width="6" height="12" rx="2" fill="#c94a36"/><rect x="43" y="19" width="6" height="12" rx="2" fill="#c94a36"/>';
+const BG={
+ photo:'<rect width="60" height="40" fill="url(#gsky)"/><circle cx="45" cy="12" r="5" fill="#fff3c4"/><polygon points="0,30 13,14 23,24 34,9 49,25 60,17 60,40 0,40" fill="#5b47c9"/><path d="M0 33Q18 25 34 31T60 29V40H0Z" fill="#2f8f6b"/>',
+ studio:'<rect width="60" height="40" fill="#ecebf3"/><rect y="30" width="60" height="10" fill="#d9d6e6"/>',
+ japan:'<rect width="60" height="40" fill="#efe3c8"/><rect x="3" y="2" width="54" height="26" fill="#fbf7ee"/><path d="M3 2v26M16.5 2v26M30 2v26M43.5 2v26M57 2v26M3 2h54M3 10.7h54M3 19.3h54" stroke="#8a6a45" stroke-width=".9"/><rect y="28" width="60" height="12" fill="#cbb978"/><rect y="28" width="60" height="1.4" fill="#3d5a3a"/><path d="M20 29v11M40 29v11" stroke="#9c8a50" stroke-width=".7"/>',
+ mexico:'<rect width="60" height="40" fill="#fff6ea"/><g fill="#fff" stroke="#2a5bd7" stroke-width=".9">'+[0,1,2,3,4,5].map(i=>`<rect x="${1+i*10}" y="3" width="8" height="8"/><rect x="${1+i*10}" y="13" width="8" height="8"/>`).join('')+'</g><g fill="#2a5bd7">'+[0,1,2,3,4,5].map(i=>`<circle cx="${5+i*10}" cy="7" r="1.8"/><circle cx="${5+i*10}" cy="17" r="1.8"/>`).join('')+'</g><rect y="29" width="60" height="11" fill="#c8643b"/>',
+ norway:'<rect width="60" height="40" fill="#bfe0f5"/><polygon points="0,26 12,8 22,20 32,6 46,22 60,10 60,28 0,28" fill="#3e5f8a"/><rect y="24" width="60" height="6" fill="#5d8fb5"/><rect y="29" width="60" height="11" fill="#8a5a33"/><rect width="4" height="40" fill="#7a4f2c"/><rect x="56" width="4" height="40" fill="#7a4f2c"/><rect width="60" height="3" fill="#7a4f2c"/>'
+};
+const TK={o:{a:'photo',w:78,h:52,c:'Original'},p:{a:'photo',w:52,h:35,c:'Optimized'},O:{a:'photo',w:78,h:52,c:'Original, 1.2 MB'},X:{a:'photo',w:52,h:35,c:'JPEG XL, 8 KB',b:'JXL'},s:{a:'studio',w:78,h:52,c:'Studio photo'},j:{a:'japan',w:78,h:52,c:'New scene: Japan',b:'AI',fx:1},J:{a:'japan',w:78,h:52,c:'Japan copy',b:'AI'},t:{a:'trio',w:166,h:35,c:'Japan, Mexico, Norway',b:'AI'}};
+function pic(x,w,h,inner,pre){return `<rect x="${x+2}" y="16" width="${w}" height="${h}" rx="3" fill="rgba(0,0,0,.35)"/><svg x="${x}" y="14" width="${w}" height="${h}" viewBox="0 0 60 40" preserveAspectRatio="none">${pre||''}${inner}</svg><rect x="${x}" y="14" width="${w}" height="${h}" rx="3" fill="none" stroke="#fff" stroke-width="2"/>`}
+function thumbSvg(k){
+ const t=TK[k];let b='';
+ if(t.a==='trio')b=['japan','mexico','norway'].map((a,i)=>pic(i*57,52,35,BG[a]+SOFA)).join('');
+ else if(t.a==='photo')b=pic(0,t.w,t.h,BG.photo);
+ else if(t.fx)b=pic(0,t.w,t.h,`<g class="wipe">${BG.japan}</g>${SOFA}`,BG.studio);
+ else b=pic(0,t.w,t.h,BG[t.a]+SOFA);
+ const bd=t.b?`<rect x="${t.w-27}" y="17" width="24" height="13" rx="6.5" fill="${t.b==='AI'?'#7c5cff':'#ff6b57'}" stroke="#fff" stroke-width="1.2"/><text class="thb" x="${t.w-15}" y="26.5" text-anchor="middle">${t.b}</text>`:'';
+ const cw=Math.max(t.w,Math.ceil(t.c.length*5.9));
+ return `<rect x="-7" y="-6" width="${cw+14}" height="${t.h+27}" rx="9" fill="#120d3a" fill-opacity=".94" stroke="rgba(255,255,255,.28)"/><text class="thc" x="0" y="9">${t.c}</text>${b}${bd}`;
+}
+function showThumb(k,x,y,node){
+ const g=$('#th');if(!g||!L)return;
+ if(!k||k==='.'||!TK[k]){g.setAttribute('opacity','0');st.thk=null;return}
+ const t=TK[k];
+ if(k!==st.thk){g.innerHTML=`<g class="thi${rm.matches?'':' pop'}">${thumbSvg(k)}</g>`;st.thk=k}
+ const R=L.R,cw=Math.max(t.w+6,t.c.length*5.9)+8,lb=node&&(L.lab[node]==='r'||L.lab[node]==='l');
+ let tx=x+R+12;if(tx+cw>L.W-4)tx=Math.max(10,x-R-6-cw);
+ let ty=(lb?y-R-4:y-12)-(16+t.h);if(ty<10)ty=10;
+ g.setAttribute('transform',`translate(${tx.toFixed(1)},${ty.toFixed(1)})`);g.setAttribute('opacity','1');
+}
+const $=s=>document.querySelector(s);
+const fig=()=>$('#fig'),svg=()=>$('#map');
+const me=(window.__kxi=(window.__kxi||0)+1),live=()=>me===window.__kxi;
+const ro=new ResizeObserver(()=>{if(live())draw();else ro.disconnect()});ro.el=null;
+const rm=matchMedia('(prefers-reduced-motion: reduce)');
+const st={j:0,s:0,playing:false,sel:null,timer:0,raf:0,thk:null};
+let L=null,lastW=0,paths={};
+
+function layout(W){
+ if(W>=760){
+  const R=28,xl=76,xr=180,col=(W-xl-xr)/3,H=676,x=c=>xl+c*col,y=f=>124+f*(H-216);
+  const P={users:[0,0],cdn:[1,0],control:[3,0],ingress:[0,.36],edge:[1,.36],backend:[2,.36],origin:[0,.7],fetcher:[1,.7],osc:[2,.7],processor:[3,.7],pv:[2,1],apps:[3,1]};
+  const pos={};for(const k in P)pos[k]=[x(P[k][0]),y(P[k][1])];
+  return {W,H,R,pos,top:{users:1,cdn:1,control:1},lab:{control:'r',backend:'r',processor:'r',apps:'r',osc:'bl'},omit:{},curve:{'control>osc':[x(3),y(.5)]},zones:[['Internet',['users','cdn']],['ImageEngine cloud',['control']],['Your infrastructure',['ingress','origin']],['ImageEngine Kube',['edge','backend','fetcher','osc','processor','pv','apps']]]};
+ }
+ const R=22,step=136,H=96+6.6*step+90,x=c=>W*c,P={users:[.2,0],cdn:[.8,0],ingress:[.2,1],control:[.8,1],edge:[.2,2],backend:[.5,2.6],fetcher:[.2,3.5],processor:[.8,3.95],osc:[.5,4.6],pv:[.44,5.6],apps:[.8,5.6],origin:[.2,6.6]};
+ const pos={};for(const k in P)pos[k]=[x(P[k][0]),96+P[k][1]*step];
+ return {W,H,R,pos,top:{},lab:{ingress:'r',edge:'r',backend:'r',fetcher:'r',processor:'l',osc:'r'},omit:{'control>osc':1},curve:{},zones:[['Your infrastructure',['ingress']],['ImageEngine cloud',['control']],['ImageEngine Kube',['edge','backend','fetcher','osc','processor','pv','apps']],['Your infrastructure',['origin']]]};
+}
+function labBox(id){
+ const c=C[id],R=L.R,sl=c.sub.split('\n'),ex=(sl.length-1)*16,w=Math.max(c.name.length*8.4,...sl.map(t=>t.length*7.1)),s=L.lab[id]||'b';
+ if(s==='r')return [R+10,-18,R+10+w,20+ex];
+ if(s==='l')return [-R-10-w,-18,-R-10,20+ex];
+ if(s==='bl')return [-8-w,R+4,-8,R+40+ex];
+ return [-w/2,R+4,w/2,R+40+ex];
+}
+function labSvg(id){
+ const c=C[id],R=L.R,s=L.lab[id]||'b';
+ let x=0,y=R+18,a='middle';
+ if(s==='r'){x=R+10;y=-2;a='start'}else if(s==='l'){x=-R-10;y=-2;a='end'}else if(s==='bl'){x=-8;a='end'}
+ return `<text class="nm" x="${x}" y="${y}" text-anchor="${a}">${c.name}</text><text class="sb" x="${x}" y="${y+16}" text-anchor="${a}">${c.sub.split('\n').map((t,i)=>`<tspan x="${x}" dy="${i?16:0}">${t}</tspan>`).join('')}</text>`;
+}
+function lower(r){const a=(.866*r).toFixed(1),b=(.5*r).toFixed(1);return `-${a},0 -${a},${b} 0,${r} ${a},${b} ${a},0`}
+function hex(r){let p=[];for(let i=0;i<6;i++){const a=Math.PI/180*(60*i-90);p.push((r*Math.cos(a)).toFixed(1)+','+(r*Math.sin(a)).toFixed(1))}return p.join(' ')}
+function nodeSvg(id){
+ const c=C[id],R=L.R,[x,y]=L.pos[id],sc=(R/26).toFixed(2);
+ let body,gs='#fff';
+ if(c.kind==='ext'){body=`<circle class="body" r="${R}" fill="#efeaff"/>`;gs='#2a1f7a'}
+ else if(c.kind==='plan')body=`<polygon class="body" points="${hex(R+2)}" fill="#1b1450" stroke="${'#a08cff'}" stroke-width="2" stroke-dasharray="5 4"/>`;
+ else{const f=c.kind==='store'?'#4532b8':'#6b4cf0';body=`<ellipse cx="0" cy="${R+3}" rx="${R*.8}" ry="${R*.18}" fill="rgba(0,0,0,.3)"/><polygon class="body" points="${hex(R+2)}" fill="${f}" stroke="#a08cff" stroke-width="1.5"/><polygon points="${lower(R+2)}" fill="rgba(0,0,0,.16)"/>`}
+ return `<g class="n" data-id="${id}" tabindex="0" role="button" aria-label="${c.name}: ${c.sub.replace('\n',' ')}" transform="translate(${x.toFixed(1)},${y.toFixed(1)})"><circle class="ring" r="${R+8}"/>${body}<path class="gl" d="${G[c.g]}" stroke="${gs}" transform="scale(${sc})"/>${labSvg(id)}</g>`;
+}
+function draw(force){
+ if(!live())return;const f=fig();if(!f)return;if(ro.el!==f){ro.disconnect();ro.observe(f);ro.el=f;force=true}if(!$('#tok'))force=true;
+ const W=f.clientWidth;if(!W||(W===lastW&&!force))return;lastW=W;
+ L=layout(W);f.style.height=L.H+'px';
+ let z='';
+ for(const [name,ms] of L.zones){
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  for(const id of ms){const [x,y]=L.pos[id],b=labBox(id),R=L.R+4;x0=Math.min(x0,x-R,x+b[0]);x1=Math.max(x1,x+R,x+b[2]);y0=Math.min(y0,y-R,y+b[1]);y1=Math.max(y1,y+R,y+b[3])}
+  x0-=14;x1+=14;y0-=34;y1+=12;if(ms.some(id=>L.top[id]))y0-=30;
+  const zw=name.length*7.4+28;if(x1-x0<zw)x1=x0+zw;if(x1>L.W-4){x0-=x1-L.W+4;x1=L.W-4}if(x0<4)x0=4;
+  z+=`<rect x="${x0}" y="${y0}" width="${x1-x0}" height="${y1-y0}" rx="18" ${ZS[name]} stroke-width="1.5"/><text class="zl" x="${x0+14}" y="${y0+20}">${name}</text>`;
+ }
+ let e='';
+ for(const [a,b,k] of E){if(L.omit[a+'>'+b])continue;const [x1,y1]=L.pos[a],[x2,y2]=L.pos[b],q=L.curve[a+'>'+b];e+=`<path class="e k-${k}" data-e="${a}>${b}" d="M${x1.toFixed(1)} ${y1.toFixed(1)}${q?`Q${q[0].toFixed(1)} ${q[1].toFixed(1)} `:'L'}${x2.toFixed(1)} ${y2.toFixed(1)}"/>`}
+ const tok=`<g id="tok" opacity="0"><circle r="12" fill="rgba(255,107,87,.3)"/><circle r="7" fill="#ff6b57" stroke="#fff" stroke-width="2"/></g>`;
+ svg().innerHTML='<defs><linearGradient id="gsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7cc6ff"/><stop offset="1" stop-color="#ffd6a0"/></linearGradient></defs>'+z+e+tok+Object.keys(C).map(nodeSvg).join('')+'<g id="th" opacity="0" pointer-events="none" aria-hidden="true"></g>';st.thk=null;
+ paths={};svg().querySelectorAll('.e').forEach(p=>paths[p.dataset.e]=p);
+ apply(true);
+}
+function hop(a,b){if(paths[a+'>'+b])return{el:paths[a+'>'+b],rev:false};if(paths[b+'>'+a])return{el:paths[b+'>'+a],rev:true};return null}
+function apply(snap){
+ if(!$('#tok')){draw(true);return}
+ const j=J[st.j];
+ svg().querySelectorAll('.e').forEach(p=>p.classList.remove('on','done'));
+ j.steps.forEach((s,i)=>{if(i>st.s)return;for(let k=0;k<s.p.length-1;k++){const h=hop(s.p[k],s.p[k+1]);if(h)h.el.classList.add(i===st.s?'on':'done')}});
+ const cur=j.steps[st.s].p;
+ svg().querySelectorAll('.n').forEach(n=>{n.classList.toggle('act',cur.includes(n.dataset.id)&&st.sel==null);n.classList.toggle('sel',n.dataset.id===st.sel)});
+ if(snap)place(cur[cur.length-1]);
+}
+function place(id){const t=$('#tok');if(!t||!L)return;const [x,y]=L.pos[id];t.setAttribute('transform',`translate(${x},${y})`);t.setAttribute('opacity','1');const s=J[st.j].steps[st.s];showThumb(s.r&&s.r[s.r.length-1],x,y,id)}
+function animate(p,done,r){
+ cancelAnimationFrame(st.raf);
+ const hs=[];for(let k=0;k<p.length-1;k++){const h=hop(p[k],p[k+1]);hs.push(h?{...h,len:h.el.getTotalLength(),to:p[k+1]}:{len:0,to:p[k+1]})}
+ const tot=hs.reduce((a,h)=>a+h.len,0),dur=rm.matches||!tot?0:Math.max(700,tot/0.42),_=(st.adur=p.length===1?0:dur),t0=performance.now(),tok=$('#tok');
+ if(p.length===1||!dur){place(p[p.length-1]);done();return}
+ const f=now=>{
+  if(!live())return;
+  let d=Math.min(1,(now-t0)/dur)*tot;
+  let k=0;for(const h of hs){if(d<=h.len&&h.el){const pt=h.el.getPointAtLength(h.rev?h.len-d:d);tok.setAttribute('transform',`translate(${pt.x},${pt.y})`);showThumb(r&&r[k],pt.x,pt.y,null);break}d-=h.len;k++}
+  if(now-t0<dur)st.raf=requestAnimationFrame(f);else{place(p[p.length-1]);done()}
+ };
+ tok.setAttribute('opacity','1');st.raf=requestAnimationFrame(f);
+}
+function go(i,run){
+ if(!live())return;
+ const j=J[st.j];st.s=Math.max(0,Math.min(j.steps.length-1,i));clearTimeout(st.timer);
+ apply(false);panelJ();
+ const dw=2600+j.steps[st.s].d.length*18;
+ animate(j.steps[st.s].p,()=>{if(!st.playing)return;if(st.s<j.steps.length-1)st.timer=setTimeout(()=>go(st.s+1),dw);else{st.playing=false;panelJ()}},j.steps[st.s].r);
+ if(st.playing&&st.s<j.steps.length-1)fillCur(st.adur+dw);
+}
+function fillCur(T){const b=$('#segs .cur b');if(!b)return;b.style.transition='none';b.style.width='0%';b.offsetWidth;b.style.transition=`width ${T}ms linear`;b.style.width='100%'}
+function setPlaying(v){st.playing=v;clearTimeout(st.timer);if(v){if(st.s>=J[st.j].steps.length-1)go(0);else go(st.s+1)}else panelJ()}
+function chips(){$('#chips').innerHTML=J.map((j,i)=>`<li><button class="chip" data-j="${i}" aria-pressed="${i===st.j}">${j.name}</button></li>`).join('')}
+function panelJ(){
+ const j=J[st.j],s=j.steps[st.s],last=st.s===j.steps.length-1;
+ $('#jk').textContent=j.kick;$('#jt').textContent=s.t;$('#jd').textContent=s.d;$('#jn').textContent=j.note||'';
+ const mx=s.bars?Math.max(...s.bars.map(b=>b[1])):1;
+ $('#jb').innerHTML=(s.bars||[]).map((b,i)=>`<div class="bar${i?' opt':''}"><span>${b[0]}</span><span>${b[1]>=1000?(b[1]/1000).toFixed(1)+' MB':b[1]+' KB'}</span><i style="width:${(b[1]/mx*100).toFixed(1)}%"></i></div>`).join('');
+ $('#segs').innerHTML=j.steps.map((x,i)=>`<i class="${i<st.s?'done':i===st.s?'cur':''}"><b></b></i>`).join('');
+ const auto=st.playing&&!last;
+ $('#pl').innerHTML=`<span>Step ${st.s+1} of ${j.steps.length}</span>${auto?'<span class="auto">Next step plays automatically</span>':''}`;
+ $('#prev').disabled=st.s===0;$('#next').disabled=last;
+ $('#play').textContent=st.playing?'Pause':(last?'Replay':(st.s===0?'Play':'Continue'));
+ $('#steps').innerHTML=j.steps.map((x,i)=>`<li><button data-s="${i}" class="${i===st.s?'cur':''}" ${i===st.s?'aria-current="step"':''}>${x.t}</button></li>`).join('');
+}
+function showComp(id){
+ const c=C[id];if(!c)return;st.sel=id;
+ if(st.playing){st.playing=false;clearTimeout(st.timer)}
+ $('#pj').hidden=true;$('#pc').hidden=false;
+ $('#ck').innerHTML=`<span class="tag${c.kind==='plan'?' plan':''}">${c.zone}</span>`;
+ $('#ct').textContent=c.name;$('#cr').textContent=c.role;
+ $('#cp').innerHTML=c.pts.map(p=>`<li>${p}</li>`).join('');
+ $('#cf').innerHTML=c.facts.map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join('');
+ apply(false);
+ const pr=$('#panel').getBoundingClientRect();if(pr.top>innerHeight-120||pr.bottom<80)$('#panel').scrollIntoView({block:'nearest',behavior:rm.matches?'auto':'smooth'});
+}
+function showJourney(){st.sel=null;$('#pc').hidden=true;$('#pj').hidden=false;try{history.replaceState(null,'','#'+J[st.j].id)}catch(e){}apply(false);panelJ()}
+function showView(x){$('#splash').hidden=x;$('#explore').hidden=!x;if(x)draw(true)}
+function openJ(i,play){showView(true);st.j=i;chips();showJourney();st.playing=play&&!rm.matches;go(0)}
+function showSplash(){st.playing=false;clearTimeout(st.timer);cancelAnimationFrame(st.raf);showView(false)}
+function setHash(h){st.navAt=Date.now();st.navH=h;if(location.hash.slice(1)===h)return;try{location.hash=h}catch(e){}}
+function wantJ(i){openJ(i,true);setHash(J[i].id)}
+function route(){
+ const h=location.hash.slice(1),ji=J.findIndex(j=>j.id===h);
+ if(st.navH!=null&&h!==st.navH&&Date.now()-st.navAt<1500)return;
+ if(C[h]){if($('#explore').hidden){showView(true);chips();go(0)}showComp(h)}
+ else if(ji>=0){if($('#explore').hidden||ji!==st.j||st.sel)openJ(ji,true)}
+ else showSplash();
+}
+function pick(id){showComp(id);setHash(id)}
+
+const acts={home:()=>{st.navAt=Date.now();st.navH='';try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}showSplash();scrollTo({top:0})},
+ full:()=>openJ(0,false),prev:()=>{st.playing=false;go(st.s-1)},next:()=>{st.playing=false;go(st.s+1)},play:()=>setPlaying(!st.playing),back:showJourney,
+ try:()=>{wantJ(J.findIndex(j=>j.id==='generative-ai'));scrollTo({top:0})}};
+document.addEventListener('click',ev=>{
+ if(!live())return;const t=ev.target;if(!(t instanceof Element))return;
+ let b=t.closest('#chips [data-j]');if(b){wantJ(+b.dataset.j);return}
+ b=t.closest('#cards [data-j]');if(b){wantJ(+b.dataset.j);scrollTo({top:0});return}
+ b=t.closest('#steps [data-s]');if(b){st.playing=false;go(+b.dataset.s);return}
+ b=t.closest('#map .n');if(b){pick(b.dataset.id);return}
+ b=t.closest('button[id]');if(b&&acts[b.id])acts[b.id]();
+});
+document.addEventListener('keydown',ev=>{if(!live())return;const n=ev.target instanceof Element&&ev.target.closest('#map .n');if(n&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();pick(n.dataset.id)}});
+addEventListener('hashchange',()=>{if(live())route()});
+addEventListener('keydown',ev=>{if(!live()||!(ev.target instanceof Element))return;if($('#explore').hidden||st.sel||ev.target.closest('input,textarea'))return;if(ev.key==='ArrowRight'){st.playing=false;go(st.s+1)}if(ev.key==='ArrowLeft'){st.playing=false;go(st.s-1)}});
+
+$('#mkt').innerHTML=MK.map(g=>`<div class="grp"><h3>${g.h}</h3><p class="hk">${g.hk}</p><ul>${g.it.map(([n,s])=>`<li><span>${n}</span><span class="st ${s}">Roadmap</span></li>`).join('')}</ul>${g.foot?`<p class="hk" style="margin:10px 0 0">${g.foot}</p>`:''}</div>`).join('');
+
+chips();
+draw(true);panelJ();
+$('#cards').innerHTML=J.map((j,i)=>`<li><button class="card" data-j="${i}">${j.soon?'<span class="tag plan">Coming Q2 2027</span>':''}<h3>${j.name}</h3><p>${j.blurb}</p><span class="go">See it run</span></button></li>`).join('');
+route();
+}
+</script>
+</body>
+</html>
