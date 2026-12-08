@@ -348,12 +348,12 @@ Leave the default `ecs` for new deployments; set `legacy` only if you already ha
 
 **Which responses get a record.** With `ecs`, every response on the customer port gets one, including those the edge answers itself without asking the backend: `405` for a method other than GET, HEAD or OPTIONS, `403` for `/`, `401` for an IP address as the host, `429` for an engine over its quota, `412`, referrer `403`s, CORS preflights and edge WAF blocks. `legacy` keeps ie-varnish-logger's rule and logs only `200` responses the backend served.
 
-**What an `ecs` record contains** (edge 4.14.0 and later). One record, pretty-printed:
+**What an `ecs` record contains** (edge 4.14.0 and later; ECS 9.6.0). One record, pretty-printed:
 
 ```json
 {
   "@timestamp": "2026-12-08T16:00:00.123Z",
-  "ecs": { "version": "8.17.0" },
+  "ecs": { "version": "9.6.0" },
   "log": { "level": "info" },
   "event": { "kind": "event", "dataset": "imageengine.access", "category": ["web"], "type": ["access"],
              "action": "access", "outcome": "success", "duration": 155000000 },
@@ -416,6 +416,27 @@ Leave the default `ecs` for new deployments; set `legacy` only if you already ha
 | `imageengine.waf` | The edge WAF's decision, when a rule matched. |
 | `imageengine.backend_status` | An error name from the backend, when it reports one. |
 | `imageengine.request_headers` | The other request headers, without `Cookie`, `Authorization`, `Host`, `Cache-Control`, `Pragma`, conditional and forwarding headers. |
+| `error.type`, `error.code`, `error.message` | Why a response of 400 or more failed (see below). |
+| `imageengine.failed_stage` | Which tier failed or refused the request (see below). |
+
+**Failures.** Every response of 400 or more names its cause, so you can count failures by reason and by tier without reading headers. For example, an origin that timed out:
+
+```json
+"error": { "type": "origin_timeout", "code": "3", "message": "context deadline exceeded" },
+"imageengine": { "failed_stage": "origin", ... }
+```
+
+| `imageengine.failed_stage` | `error.type` | Meaning |
+| -------------------------- | ------------ | ------- |
+| `origin` | `origin_http_error` | Your origin answered with an error; `error.code` is its status and `error.message` its reason. |
+| `origin` | `origin_timeout`, `origin_dns_error`, `client_error`, `origin_ip_not_valid`, `generic_error` | The fetch from your origin failed: timed out, its name did not resolve, the connection failed, it resolved to an address ImageEngine may not fetch from, or another fetch error. |
+| `edge` | `method_not_allowed`, `root_url`, `invalid_host`, `loop_detected`, `invalid_request`, `referrer_denied`, `over_quota`, `waf` | The edge refused the request: a method other than GET, HEAD or OPTIONS; `/`; an IP address as the host; a request from ImageEngine itself; a request it could not parse; hotlink protection; quota; a WAF rule (`error.code` is the rule). |
+| `edge` | `fair_share`, `global_overload` | Admission control shed the request (one client's share, or the edge as a whole). |
+| `varnish` | `upstream_timeout`, `upstream_unavailable`, `no_shards`, `backend_fetch_failed` | The edge did not get an answer from Varnish in time, could not reach it, had no Varnish shard up, or Varnish could not reach the backend. |
+| `backend`, `fetch`, `process` | `backend_http_error`, `backend_timeout`, `no_origin_status`, `origin_queue_full`, `processor_error`, … | ImageEngine's backend tier failed; `error.code` is the status or fetcher code. |
+| `client` | `client_closed` | The client went away before the response (status `499`, never sent). |
+
+`origin` failures are your origin's; the other stages are ImageEngine's or a refusal by policy.
 
 A record has only the fields it has data for. `@timestamp`, `event.*`, `url.*`, `http.*` and `imageengine.cname` are always there; a response the edge answers itself has none of the backend fields (`imageengine.image`, `.origin`, `.timing` and so on).
 
