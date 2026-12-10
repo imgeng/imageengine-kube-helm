@@ -13,8 +13,8 @@ imagePullPolicy: Always
 # their digests are kept (docs/SECURITY.md, "Mirroring the images"), or set
 # plain tags.
 images:
-  edge: "4.13.2@sha256:b0ceb9fb17c5dd1d275895b4270f339569cf0faafd167ce5344fc55de2b9a86e"
-  varnish: "9.1.0-2@sha256:387038ba648668a93f8b1ba3d57bf22f86e00637af07206adc284787d2d4bf71"
+  edge: "4.14.0@sha256:b016300265a1e4c14f52508d68f562641f0bb99dacc1abd88ad9acdf5b49465a"
+  varnish: "9.1.0-3@sha256:73b28221630218a1468675e0ebef415f7c01194e07caaf891acaadcaa2cf3475"
   backend: "2.16.0@sha256:cd119c34b9ad7870b4264de51f33576dca1be7addfd393af06d229e136624aaf"
   fetcher: "1.32.0@sha256:5dc28e1708e9bc67534fc7348dd3d6e01d9e2511abd82e4eed40239b807d0f2e"
   processor: "3.30.0@sha256:be9f857e8778434e442c902fecb6cd60955380ccc7b64a7c9950c79bfb49cf01"
