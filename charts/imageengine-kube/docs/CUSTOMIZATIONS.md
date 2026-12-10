@@ -346,6 +346,100 @@ The hostless values (`stdout`/`stderr`/`none`) may be written bare or with a tra
 
 Leave the default `ecs` for new deployments; set `legacy` only if you already have pipelines built on the old field names. The two axes compose — e.g. `EDGE_ACCESS_LOG_SCHEMA: ecs` with `EDGE_ACCESS_LOG_TARGET: "tcp://collector:5140?format=ndjson"`.
 
+**Which responses get a record.** With `ecs`, every response on the customer port gets one, including those the edge answers itself without asking the backend: `405` for a method other than GET, HEAD or OPTIONS, `403` for `/`, `401` for an IP address as the host, `429` for an engine over its quota, `412`, referrer `403`s, CORS preflights and edge WAF blocks. `legacy` keeps ie-varnish-logger's rule and logs only `200` responses the backend served.
+
+**What an `ecs` record contains** (edge 4.14.0 and later; ECS 9.6.0). One record, pretty-printed:
+
+```json
+{
+  "@timestamp": "2026-12-08T16:00:00.123Z",
+  "ecs": { "version": "9.6.0" },
+  "log": { "level": "info" },
+  "event": { "kind": "event", "dataset": "imageengine.access", "category": ["web"], "type": ["access"],
+             "action": "access", "outcome": "success", "duration": 155000000 },
+  "service": { "name": "ie-edge", "version": "4.14.0", "environment": "production" },
+  "host": { "name": "imageengine-edge-7c9f" },
+  "url": { "domain": "images.example.com", "path": "/w_400/cat.jpg", "query": "x=1",
+           "original": "/w_400/cat.jpg?x=1", "scheme": "https" },
+  "client": { "ip": "203.0.113.7" },
+  "user_agent": { "original": "Mozilla/5.0 ..." },
+  "http": { "version": "1.1",
+            "request": { "id": "6f1c2e0a-...", "method": "GET", "referrer": "https://www.example.com/", "bytes": 512 },
+            "response": { "status_code": 200, "bytes": 18342, "body": { "bytes": 17911 } } },
+  "trace": { "id": "4bf92f3577b34da6a3ce929d0e0e4736" },
+  "span": { "id": "00f067aa0ba902b7" },
+  "imageengine": {
+    "cname": "images.example.com",
+    "image_source": "processed-cached",
+    "cache": { "frontend_hit": false },
+    "osc": { "cache_result": "MISS" },
+    "image": { "format": "avif", "resolution": "400x300", "bytes": 17911 },
+    "origin": { "host": "origin.example.com", "format": "jpeg", "resolution": "1600x1200", "bytes": 90211,
+                "status_code": 200, "reason": "OK" },
+    "timing": { "fetch_ns": 110000000, "init_ns": 3000000, "process_ns": 42000000 },
+    "wurfl": { "device_id": "apple_iphone_ver16" },
+    "device": { "form_factor": "smartphone" },
+    "response": { "cache_control": "max-age=86400", "content_encoding": "zstd" },
+    "ttl": { "frontend_remaining_s": 82000, "initial_s": 86400 },
+    "uas": { "matched": "naf=png;cpr=70" },
+    "request_headers": { "Accept": "image/avif,image/webp,*/*" }
+  }
+}
+```
+
+| Field | Meaning |
+| ----- | ------- |
+| `@timestamp` | When the request reached the edge (UTC, milliseconds). |
+| `event.duration` | Nanoseconds from then until the last byte of the response was written. |
+| `event.outcome` | `failure` for a 4xx or 5xx response, else `success`, as in Elastic's nginx and Apache modules. |
+| `service.*` | `ie-edge`, the edge version and the `ENVIRONMENT` setting; `service.name` matches the edge's traces and diagnostics. |
+| `host.*`, `cloud.*` | The edge pod and, when known, its cloud provider and region. |
+| `url.*` | The request as the client sent it. |
+| `client.ip` | The client address the edge resolved; see [How do I preserve the client IP?](#how-do-i-preserve-the-client-ip). |
+| `http.version` | The HTTP version of the connection that reached the edge. Behind a load balancer or Gateway that is their hop, not the browser's. |
+| `http.request.id` | The `X-Request-Id` header when something in front of the edge sets one (Envoy Gateway and ingress-nginx do), to join their logs to this one. |
+| `http.request.bytes` | The request as received: request line, headers and body. |
+| `http.response.status_code` | The status the client received. |
+| `http.response.bytes`, `.body.bytes` | The whole response and its body as sent (after compression). Header bytes are counted as HTTP/1.1 writes them, without chunk framing. |
+| `trace.id`, `span.id` | The edge's server span, when tracing is on, to open the request's trace. |
+| `imageengine.cname` | The engine the request was for. |
+| `imageengine.cache.frontend_hit` | Whether Varnish served the response from its cache. |
+| `imageengine.osc.cache_result` | `HIT` or `MISS` in the origin cache, on a Varnish miss only. |
+| `imageengine.image_source` | `processed-cached`, `origin-cached` or `external`. |
+| `imageengine.image.*`, `imageengine.origin.*` | Format, resolution and size of the image served and of the origin image. `origin.status_code` and `origin.reason` are the origin's answer to the fetch behind this image; a code below 100 is a fetch problem, such as a timeout, rather than an HTTP status. |
+| `imageengine.timing.*` | Backend fetch, init and processing time, in nanoseconds. |
+| `imageengine.wurfl.device_id`, `imageengine.device.form_factor` | The WURFL device detected. |
+| `imageengine.response.*` | `Cache-Control` and `Content-Encoding` sent to the client. |
+| `imageengine.ttl.*` | Seconds left on the Varnish object, and its TTL when stored (on a miss). |
+| `imageengine.uas.matched` | The engine settings applied to the request. |
+| `imageengine.cdn.*` | The CDN in front of ImageEngine (`input`), and `discovered: "true"` when the edge detected it from the request rather than from an `Imgeng-Inputcdn` header. |
+| `imageengine.waf` | The edge WAF's decision, when a rule matched. |
+| `imageengine.backend_status` | An error name from the backend, when it reports one. |
+| `imageengine.request_headers` | The other request headers, without `Cookie`, `Authorization`, `Host`, `Cache-Control`, `Pragma`, conditional and forwarding headers. |
+| `error.type`, `error.code`, `error.message` | Why a response of 400 or more failed (see below). |
+| `imageengine.failed_stage` | Which tier failed or refused the request (see below). |
+
+**Failures.** Every response of 400 or more names its cause, so you can count failures by reason and by tier without reading headers. For example, an origin that timed out:
+
+```json
+"error": { "type": "origin_timeout", "code": "3", "message": "context deadline exceeded" },
+"imageengine": { "failed_stage": "origin", ... }
+```
+
+| `imageengine.failed_stage` | `error.type` | Meaning |
+| -------------------------- | ------------ | ------- |
+| `origin` | `origin_http_error` | Your origin answered with an error; `error.code` is its status and `error.message` its reason. |
+| `origin` | `origin_timeout`, `origin_dns_error`, `client_error`, `origin_ip_not_valid`, `generic_error` | The fetch from your origin failed: timed out, its name did not resolve, the connection failed, it resolved to an address ImageEngine may not fetch from, or another fetch error. |
+| `edge` | `method_not_allowed`, `root_url`, `invalid_host`, `loop_detected`, `invalid_request`, `referrer_denied`, `over_quota`, `waf` | The edge refused the request: a method other than GET, HEAD or OPTIONS; `/`; an IP address as the host; a request from ImageEngine itself; a request it could not parse; hotlink protection; quota; a WAF rule (`error.code` is the rule). |
+| `edge` | `fair_share`, `global_overload` | Admission control shed the request (one client's share, or the edge as a whole). |
+| `varnish` | `upstream_timeout`, `upstream_unavailable`, `no_shards`, `backend_fetch_failed` | The edge did not get an answer from Varnish in time, could not reach it, had no Varnish shard up, or Varnish could not reach the backend. |
+| `backend`, `fetch`, `process` | `backend_http_error`, `backend_timeout`, `no_origin_status`, `origin_queue_full`, `processor_error`, … | ImageEngine's backend tier failed; `error.code` is the status or fetcher code. |
+| `client` | `client_closed` | The client went away before the response (status `499`, never sent). |
+
+`origin` failures are your origin's; the other stages are ImageEngine's or a refusal by policy.
+
+A record has only the fields it has data for. `@timestamp`, `event.*`, `url.*`, `http.*` and `imageengine.cname` are always there; a response the edge answers itself has none of the backend fields (`imageengine.image`, `.origin`, `.timing` and so on).
+
 **Set `EDGE_ACCESS_LOG_TARGET: none` for high-traffic load tests and production** unless you are actually ingesting these logs somewhere. Access logs are one line per request, so at scale they add real I/O, CPU, and log-storage cost for no benefit if nothing is reading them. Logs are written asynchronously off a buffered channel — if the sink can't keep up (or a `tcp` collector is slow/unreachable), the `edge_access_log_dropped_total` Prometheus metric climbs, which is another signal to switch to `none`.
 
 Notes: a malformed target fails edge startup, and a reachable-but-down `tcp` collector disables access logging with a warning (there is **no** stdout fallback, so a collector outage never floods the pod logs). This chart no longer bundles a syslog aggregator (ADR 0009) — a `tcp://…?format=syslog` target must point at your own syslog-speaking receiver. `otlp` is reserved for a future native OpenTelemetry Logs exporter.
