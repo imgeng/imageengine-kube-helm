@@ -38,6 +38,16 @@ Each section below covers what the component does, how it behaves under load, an
 
 **Defaults:** 1 replica; 768 MiB memory / 250m CPU requests, 1 GiB memory limit, a 1,000,000-entry natural-width store. Warm Start is **off** by default and is useful across rollouts/evictions with two or more edges. No CPU limit (chart-wide policy).
 
+#### Edge WAF CPU
+
+The edge WAF ([CUSTOMIZATIONS.md](CUSTOMIZATIONS.md#how-do-i-control-the-edge-waf)) checks every request before the edge does anything else, cache hits included, so its cost scales with total request rate.
+
+- **Built-in rules (always on):** about 2 µs of CPU per request on a current x86 core, and usually under 10 µs at p99. The edge holds them to a 20 µs per-request budget and counts any evaluation over it in `imageengine_edge_waf_eval_over_budget_total`. This is negligible for sizing: 1,000 req/s costs about 0.2% of one core.
+- **OWASP Core Rule Set pack (optional, per engine):** far more expensive. Expect roughly 0.35–0.5 ms of CPU per request on a current core and 1–1.5 ms on older or virtualized server cores, plus 150–200 KB of short-lived allocations per request. Budget about 0.5 core per 1,000 req/s for an engine that enables it on current hardware, and up to about 1.5 vCPU on older hardware. Only that engine's requests pay this. Requests the built-in rules block skip it.
+- **Pack ceiling:** the pack inspects at most the first 4 KiB of the URI, 8 KiB of headers and 64 query arguments, so one crafted request costs at most about 10 ms. At most half the edge's cores run the pack at once (`EDGE_WAF_CRS_MAX_CONCURRENCY`, default `GOMAXPROCS/2`); when that many are busy, further requests skip the pack and still get the built-in rules (counted in `imageengine_edge_waf_crs_skipped_total`). Size edges so normal pack traffic stays under that ceiling.
+- **Memory:** the first engine that enables the pack adds about 20 MiB to each edge pod. Under heavy pack traffic the allocation rate raises garbage-collection work, so leave headroom between edge memory use and its limit, and scale edges on measured CPU.
+- **Watch:** `imageengine_edge_waf_eval_duration_seconds` (built-in rules) and `imageengine_edge_waf_crs_eval_duration_seconds` (the pack).
+
 #### Edge memory and the natural-width store
 
 Each edge pod keeps an in-memory LRU of the natural (original) width of every origin image it has seen, so it can stop asking for a resize wider than the original. Its capacity is `edge.env.EDGE_WIDTH_CACHE_SIZE`, in entries; one entry is one distinct origin image. The store only grows: it fills with each new image the pod sees and stays full once it reaches capacity, evicting the least recently used. A pod that runs for days on a large image catalogue therefore ends up at capacity, and its memory limit has to cover a full store. A container restart empties the store; it is a cache, so nothing is lost but the pod's knowledge of widths, which it relearns from traffic. With Edge Warm Start (`edge.warmStart.enabled`, [CUSTOMIZATIONS.md](CUSTOMIZATIONS.md#how-do-i-turn-on-edge-warm-start)) a new or restarted edge copies its peers' store instead, so it reaches their size within seconds of starting: size the store for a full one from day one. Sync adds about 24 MB per edge for its log of recent widths.

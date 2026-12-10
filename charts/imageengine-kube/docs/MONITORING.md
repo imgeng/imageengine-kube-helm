@@ -2,7 +2,7 @@
 
 Every ImageEngine Kube component exposes Prometheus metrics. This guide covers how to scrape them, which ones to watch, and a starting set of dashboard panels and alerts. The metric reference at the end lists everything each component exports.
 
-This guide matches chart 1.10.4 and the images it pins (edge 4.13.2, Varnish 9.1.0-2, backend 2.16.0, fetcher 1.32.0, processor 3.30.0, OSC 3.7.0). Metric names can change between image versions; `curl` a pod's `/metrics` (below) to see exactly what your version exports.
+This guide matches chart 1.11.0 and the images it pins (edge 4.14.0, Varnish 9.1.0-3, backend 2.16.0, fetcher 1.32.0, processor 3.30.0, OSC 3.7.0). Metric names can change between image versions; `curl` a pod's `/metrics` (below) to see exactly what your version exports.
 
 ## Where the metrics are
 
@@ -126,6 +126,7 @@ A hit ratio that drops after a deploy or a Varnish restart and recovers over the
 |---|---|
 | In-flight requests against the admission limit | `max by (pod) (imageengine_edge_inflight_requests / imageengine_edge_concurrency_limit)` |
 | Rejected requests | `sum by (reason, status) (rate(imageengine_edge_reject_total[5m]))` |
+| WAF blocks and would-be blocks, by rule | `sum by (set, rule, action) (rate(imageengine_edge_waf_decisions_total{action=~"block\|would_block"}[5m]))` |
 | Errors talking to Varnish | `sum by (type) (rate(imageengine_edge_proxy_errors_total[5m]))` |
 | Requests per Varnish shard | `sum by (ordinal) (rate(imageengine_edge_varnish_shard_selected_total[5m]))` |
 
@@ -241,18 +242,29 @@ Some counters only appear after their first event (for example `imageengine_edge
 | `edge_proxy_errors_total` | counter | `type` | Errors talking to Varnish: `upstream`, `timeout`, `no_shards`, `client_closed` |
 | `edge_upstream_502_total` | counter | `to`, `reason` | 502s from behind the edge: `customer_origin` or `imageengine_failure` |
 | `edge_admit_total` | counter | `class` | Requests admitted |
-| `edge_reject_total` | counter | `class`, `reason`, `status` | Requests rejected by admission control |
+| `edge_reject_total` | counter | `class`, `reason`, `status` | Requests the edge refused: admission control, and WAF blocks (`reason="waf"`, edge 4.14.0+) |
 | `edge_inflight_requests` | gauge | | Admitted requests in flight |
 | `edge_inflight_protected_requests` | gauge | | In-flight requests using reserved capacity |
 | `edge_concurrency_limit` | gauge | | Configured admission limit |
 | `edge_clients_tracked` | gauge | | Approximate number of tracked clients |
-| `edge_client_ip_resolutions_total` | counter | `result` | How the client IP was chosen (see [TROUBLESHOOTING.md](TROUBLESHOOTING.md)) |
+| `edge_client_ip_resolutions_total` | counter | `result` | How the client IP was chosen (see [TROUBLESHOOTING.md](TROUBLESHOOTING.md)). Since edge 4.14.0 it counts every request past the method check, including rejected ones |
 | `edge_varnish_shard_selected_total` | counter | `ordinal` | Requests routed to each Varnish shard |
 | `edge_varnish_shard_reroute_total` | counter | `ordinal` | Requests rerouted after a connection failure on that shard |
 | `edge_wurfl_lookup_duration_seconds` | histogram | | Device detection time |
 | `edge_access_log_dropped_total` | counter | | Access log entries dropped under backpressure |
 | `edge_kvcache_*` | | | Natural-width cache and Edge Warm Start: `entries`, `capacity`, `lookups_total`, `evictions_total`, `bootstrap_total`, `sync_lag_seconds`, `sync_errors_total` and others |
 | `edge_memlimit_*` | gauge | | Inputs of the edge's Go memory limit (edge 4.13.0+): `cgroup_limit_bytes`, `non_go_bytes`, `c_heap_bytes`, `other_processes_bytes`, `floored`, `thp_disabled`. The limit itself is `go_gc_gomemlimit_bytes` (see [TROUBLESHOOTING.md](TROUBLESHOOTING.md#edge-cpu-high-while-its-memory-looks-fine)) |
+| `edge_waf_decisions_total` | counter | `set`, `rule`, `action`, `mode` | WAF rule matches (edge 4.14.0+). `rule` is the rule ID for the built-in sets (`core-always-block`, `core-recommended`), else the set name (`custom`, `owasp-crs`); `action` is `allow`, `log`, `block` or `would_block` |
+| `edge_waf_eval_duration_seconds` | histogram | | Time one WAF evaluation took, without the OWASP CRS pack |
+| `edge_waf_eval_over_budget_total` | counter | | WAF evaluations slower than 20 µs |
+| `edge_waf_regex_budget_exceeded_total` | counter | | Evaluations in which an engine's custom regex rules used up their 1 ms budget; the rest were skipped |
+| `edge_waf_rule_errors_total` | counter | `reason` | WAF faults: invalid custom rules or settings (skipped), recovered panics (request let through) |
+| `edge_waf_policies` | gauge | | Engines with their own WAF policy |
+| `edge_waf_slow_rules` | gauge | | Custom WAF rules slower than the load-time threshold |
+| `edge_waf_bundle_info` | gauge | `version`, `source` | Version of the built-in rules |
+| `edge_waf_crs_*` | | | The optional OWASP CRS pack: `loaded`, `info` (`crs_version`, `coraza_version`), `eval_duration_seconds`, `truncated_total` (`part`), `skipped_total` (`reason`) |
+| `edge_originconf_messages_total` | counter | `result` | Origin-config change notifications received (`ok`, `invalid`) |
+| `edge_originconf_refresh_total` | counter | `result` | Per-engine origin-config refreshes they triggered (`success`, `failure`, `skipped`, `coalesced`) |
 
 ### Varnish
 

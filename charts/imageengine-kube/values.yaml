@@ -13,8 +13,8 @@ imagePullPolicy: Always
 # their digests are kept (docs/SECURITY.md, "Mirroring the images"), or set
 # plain tags.
 images:
-  edge: "4.13.2@sha256:b0ceb9fb17c5dd1d275895b4270f339569cf0faafd167ce5344fc55de2b9a86e"
-  varnish: "9.1.0-2@sha256:387038ba648668a93f8b1ba3d57bf22f86e00637af07206adc284787d2d4bf71"
+  edge: "4.14.0@sha256:b016300265a1e4c14f52508d68f562641f0bb99dacc1abd88ad9acdf5b49465a"
+  varnish: "9.1.0-3@sha256:73b28221630218a1468675e0ebef415f7c01194e07caaf891acaadcaa2cf3475"
   backend: "2.16.0@sha256:cd119c34b9ad7870b4264de51f33576dca1be7addfd393af06d229e136624aaf"
   fetcher: "1.32.0@sha256:5dc28e1708e9bc67534fc7348dd3d6e01d9e2511abd82e4eed40239b807d0f2e"
   processor: "3.30.0@sha256:be9f857e8778434e442c902fecb6cd60955380ccc7b64a7c9950c79bfb49cf01"
@@ -448,11 +448,33 @@ edge:
     EDGE_EMITTER_CHANNEL: production/imageengine/frontend/settings
     # EDGE_EMITTER_BAN_KEY: "<<SECRET: ie-kube-emitter.KEY>>"
     EDGE_EMITTER_BAN_CHANNEL: production/imageengine/frontend/purge
+    # Origin config changes: the edge refreshes a changed engine at once instead
+    # of waiting for EDGE_ORIGIN_CONF_REFRESH_INTERVAL.
+    # EDGE_EMITTER_ORIGINCONF_KEY: "<<SECRET: ie-kube-emitter.KEY>>"
+    EDGE_EMITTER_ORIGINCONF_CHANNEL: production/imageengine/origin-conf/changes
+    # Edge WAF (request rules): off | detect | enforce. MAX_MODE caps every rule,
+    # including the always-on ones; DEFAULT_MODE applies to engines without their
+    # own WAF settings. detect records would-be blocks without blocking.
+    EDGE_WAF_MAX_MODE: enforce
+    EDGE_WAF_DEFAULT_MODE: enforce
     # Required if EDGE_ORIGIN_CONF_SOURCE is "file" with an S3 URL
     # AWS_ACCESS_KEY_ID: "<<SECRET: ie-kube-origin-conf.AWS_KEY>>"
     # AWS_SECRET_ACCESS_KEY: "<<SECRET: ie-kube-origin-conf.AWS_SECRET>>"
     # EDGE_ORIGIN_CONF_FILE_1: "s3://bucket/path/origin-configs.json"
     # EDGE_ORIGIN_CONF_FILE_2: "s3://bucket/path/origin-configs-fallback.json"
+  # Engine settings (UAS): loaded at start and on every refresh. Changes made
+  # in between arrive over the emitter settings channel (EDGE_EMITTER_CHANNEL).
+  uas:
+    # api: from the ImageEngine API with the install's API key (default).
+    # file: from fileConfigMap below, for air-gapped installs.
+    source: api
+    # How often the edge reloads every engine's settings (Go duration).
+    refreshInterval: 300s
+    # Air-gapped installs: the name of an existing ConfigMap in the release
+    # namespace with the settings JSON under the key uas.json (provided by
+    # ImageEngine). Setting it switches source to file. The edge reads the
+    # mounted file on every refresh, so updating the ConfigMap needs no restart.
+    fileConfigMap: ""
   # Extra containers in every edge pod, such as a metrics adapter that scrapes
   # the edge's admin listener at http://localhost:9464/metrics. Rendered with
   # tpl, so strings may reference chart values, for example
