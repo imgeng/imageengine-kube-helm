@@ -2,7 +2,7 @@ apiVersion: v2
 name: imageengine-kube
 description: ImageEngine - cloud-native image optimization
 type: application
-version: 1.11.0
+version: 1.12.0
 kubeVersion: ">=1.30.0-0"
 home: https://imageengine.io
 sources:
@@ -25,21 +25,13 @@ annotations:
     fingerprint: C3A55111ED91FEDE4A82A4B4463266060957C4B3
     url: https://kube.imageengine.io/pubkey.asc
   artifacthub.io/changes: |
+    - kind: changed
+      description: "Updated the processor image to 3.31.0. It runs on Debian 13 (debian:trixie-slim) instead of Ubuntu 24.04, the processor is the container's main process with no init or supervisor in front of it, and its image libraries are updated (FFmpeg 9.1, libheif 1.23.7, libjxl 0.13.0, libvips 8.18.8, giflib 6.1.3). GIF to MP4 output is 1 byte larger because of FFmpeg's encoder tag; the video itself is unchanged."
     - kind: security
-      description: "Updated the edge image to 4.14.0. Clients can no longer set ImageEngine's internal control headers: before forwarding a request, the edge now drops the client's copies of every X-IE-Origin-* and X-Edge-* header, X-WIT-Sync and the other headers the edge sets itself. A client could otherwise have overridden how an engine fetches from its origin. Headers clients may send by design (X-IE-Browser-Ttl, Imgeng-Origin-Returnable, Imgeng-Preferred-Output-Format, Imgeng-Audit, X-Wit-Debug) are kept."
+      description: "The processor 3.31.0 image has no fixable CRITICAL or HIGH vulnerabilities, including in the image libraries it compiles from source, which image scanners do not see. It carries a CycloneDX SBOM of those libraries at /usr/local/share/imageengine-processor/sbom.cdx.json, and its releases are gated on it. See docs/SECURITY.md, \"The processor's image libraries\"."
+    - kind: fixed
+      description: "Processor 3.31.0: m_productletterbox works on GIF, AVIF, HEIC, JPEG XL and TIFF input instead of failing the request; f_svg on a raster image falls back to automatic format selection; AVIF is no longer chosen for outputs taller than 8704 or wider than 16384 pixels, which the encoder cannot produce; and libvips failures under load no longer surface as empty errors."
     - kind: added
-      description: "Edge WAF, in enforce mode by default. The edge checks every request against built-in rules before anything else handles it (path traversal, null bytes, known exploits, oversized requests, sensitive-file and admin-panel probes, scanner User-Agents, SQL injection, XSS and command injection) and answers a match with 403 (414 or 431 for an oversized URI or headers) and an imgeng-waf header naming the rule. Blocked requests never reach Varnish or your origin. New edge.env settings EDGE_WAF_MAX_MODE and EDGE_WAF_DEFAULT_MODE (off | detect | enforce): set detect to see what would be blocked without blocking it, or off to disable the WAF. Per-engine rules and the optional OWASP Core Rule Set pack come from each engine's settings. See docs/CUSTOMIZATIONS.md, \"How do I control the edge WAF?\", and docs/SIZING.md, \"Edge WAF CPU\"."
-    - kind: added
-      description: "Origin config changes reach the edge at once: the edge subscribes to the origin-config changes channel (edge.env EDGE_EMITTER_ORIGINCONF_CHANNEL, with its key derived from the API key like the other emitter keys) and refreshes a changed engine instead of waiting for the next periodic reload."
-    - kind: added
-      description: "edge.uas: the edge loads engine settings from the ImageEngine API at start and every 5 minutes (edge.uas.source, edge.uas.refreshInterval); edge.uas.fileConfigMap mounts a settings file instead, for air-gapped installs. See docs/CUSTOMIZATIONS.md, \"How does the edge load engine settings?\"."
-    - kind: changed
-      description: "The ecs access log schema (the default) now writes a record for every response, including those the edge answers itself (401, 403, 405, 412, 429, 503, CORS preflights and WAF blocks), so expect more records. Every response of 400 or more names its cause in error.type, error.code, error.message and imageengine.failed_stage, and http.response.status_code is the status the client received. The legacy schema still logs 200s only. See docs/CUSTOMIZATIONS.md, \"How do I control the edge access logs?\"."
-    - kind: changed
-      description: "Updated the Varnish image to 9.1.0-3 (still Varnish 9.1.0). When Varnish cannot reach the backend, the edge now logs the resulting 503 as error.type backend_fetch_failed in the varnish stage instead of as a backend error."
-    - kind: changed
-      description: "The edge container runs with a read-only root filesystem. It only writes to the Edge Warm Start snapshot volume, as current edge releases already do."
-    - kind: changed
-      description: "New edge metrics for the WAF (imageengine_edge_waf_*) and origin-config refreshes (imageengine_edge_originconf_*). WAF blocks also count in imageengine_edge_reject_total{reason=\"waf\"}, and imageengine_edge_client_ip_resolutions_total now counts every request past the method check, including rejected ones, so it rises against earlier releases. See docs/MONITORING.md."
-    - kind: security
-      description: "Known scanner finding in the edge 4.14.0 image: libc6 CVE-2026-136270 (HIGH), from the distroless base image, which had not shipped the fix when 4.14.0 was built. Exploiting it needs an attacker who can set a process's environment and run a setuid program; the edge image has no setuid or setgid files. The next edge release picks up the fixed base."
+      description: "fetcher.serviceAccount (create, name, annotations, automountServiceAccountToken), fetcher.podLabels, fetcher.extraVolumes and fetcher.extraVolumeMounts, for binding a cloud workload identity such as EKS IRSA or Pod Identity to the fetcher. All off or empty by default, so existing installs render unchanged."
+    - kind: fixed
+      description: "Provider docs: the AWS guide explains how the fetcher uses IRSA or Pod Identity for private s3:// origins (needs a fetcher image with IE_ORIGINFETCHER_AWS_USE_DEFAULT_CREDENTIALS). The Azure and GKE guides no longer say the fetcher uses Workload Identity for Azure Storage or Cloud Storage; private Blob Storage and GCS origins are not supported."

@@ -268,6 +268,34 @@
       "properties": {
         "replicaCount": { "type": "integer", "minimum": 0 },
         "env": { "$ref": "#/definitions/envMap" },
+        "podLabels": {
+          "description": "Extra labels on the fetcher pods, added to the chart's app and tier labels (which can't be set here).",
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "serviceAccount": {
+          "type": "object",
+          "description": "ServiceAccount for the fetcher pods, for cloud workload identity. With create false and no name, the pods use the namespace's default ServiceAccount.",
+          "properties": {
+            "create": { "type": "boolean" },
+            "name": { "type": "string" },
+            "annotations": {
+              "type": "object",
+              "additionalProperties": { "type": "string" }
+            },
+            "automountServiceAccountToken": { "type": "boolean" }
+          }
+        },
+        "extraVolumes": {
+          "description": "Extra volumes on the fetcher pod (Kubernetes Volume objects).",
+          "type": "array",
+          "items": { "type": "object" }
+        },
+        "extraVolumeMounts": {
+          "description": "Extra volumeMounts in the fetcher container (Kubernetes VolumeMount objects).",
+          "type": "array",
+          "items": { "type": "object" }
+        },
         "autoscaling": {
           "type": "object",
           "properties": {

@@ -188,10 +188,50 @@ Two common paths:
 
 EKS supports two IAM-for-pods mechanisms:
 
-- **EKS Pod Identity** (`eks.amazonaws.com/pod-identity-association`) — the modern, recommended path for new clusters. Attach an IAM role directly to a Kubernetes ServiceAccount via the EKS API, no annotations or OIDC trust dance required.
-- **IAM Roles for Service Accounts (IRSA)** — the older mechanism, still fully supported. Uses the cluster's OIDC provider and a `role-arn` annotation on the ServiceAccount.
+- **EKS Pod Identity** — the modern, recommended path for new clusters. Associate an IAM role with a namespace and ServiceAccount through the EKS API (`aws eks create-pod-identity-association`); no annotations or OIDC trust dance required. Needs the EKS Pod Identity Agent add-on.
+- **IAM Roles for Service Accounts (IRSA)** — the older mechanism, still fully supported. Uses the cluster's OIDC provider and an `eks.amazonaws.com/role-arn` annotation on the ServiceAccount.
 
-Both work for ExternalDNS, cert-manager, and the fetcher's optional S3-origin credentials. Prefer Pod Identity on greenfield clusters.
+Both work for ExternalDNS and cert-manager. Prefer Pod Identity on greenfield clusters. The fetcher can use either for private `s3://` origins, as described next.
+
+### Private S3 origins with IRSA or Pod Identity
+
+The fetcher reads private `s3://` origins with static keys from the optional `ie-kube-fetcher` Secret (`AWS_KEY`, `AWS_SECRET`; see [REQUIREMENTS.md](../REQUIREMENTS.md)). It can use the pod's AWS identity instead, given all of:
+
+- a fetcher image that supports `IE_ORIGINFETCHER_AWS_USE_DEFAULT_CREDENTIALS`. Older images ignore the variable and use only static keys.
+- `IE_ORIGINFETCHER_AWS_USE_DEFAULT_CREDENTIALS: true` in `fetcher.env`. It is off by default, so the fetcher never picks up a node's instance role on its own.
+- no AWS keys in `ie-kube-fetcher`: when keys are set, they win.
+- a fetcher ServiceAccount the role is bound to (`fetcher.serviceAccount`, see [CUSTOMIZATIONS.md](../CUSTOMIZATIONS.md#how-do-i-give-the-fetcher-a-cloud-identity)).
+
+With IRSA, annotate the ServiceAccount the chart creates:
+
+```yaml
+fetcher:
+  serviceAccount:
+    create: true
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/imageengine-fetcher
+  env:
+    IE_ORIGINFETCHER_AWS_USE_DEFAULT_CREDENTIALS: true
+```
+
+With Pod Identity, give the ServiceAccount a fixed name and associate the role with it:
+
+```yaml
+fetcher:
+  serviceAccount:
+    create: true
+    name: imageengine-fetcher
+  env:
+    IE_ORIGINFETCHER_AWS_USE_DEFAULT_CREDENTIALS: true
+```
+
+```bash
+aws eks create-pod-identity-association --cluster-name <cluster> \
+  --namespace <release-namespace> --service-account imageengine-fetcher \
+  --role-arn arn:aws:iam::111122223333:role/imageengine-fetcher
+```
+
+Every `s3://` origin in the deployment is fetched with this role, so grant it read-only access (`s3:GetObject`) to your origin buckets and nothing else. `wasabi://` origins never use the AWS identity; they keep using the Wasabi keys in `ie-kube-fetcher`. At startup the fetcher logs `credentials_source` for each scheme and, with the AWS identity, the provider that answered (for example `WebIdentityCredentials`).
 
 ## DNS
 

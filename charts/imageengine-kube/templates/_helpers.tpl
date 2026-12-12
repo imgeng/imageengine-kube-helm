@@ -20,6 +20,22 @@
 {{- end -}}
 
 {{/*
+Fetcher ServiceAccount name. With fetcher.serviceAccount.create it is
+fetcher.serviceAccount.name, or "<fullname>-fetcher" when that is empty.
+Without create it is fetcher.serviceAccount.name, which may be empty: the pods
+then run as the namespace's default ServiceAccount and the chart sets no
+serviceAccountName.
+*/}}
+{{- define "imageengine.fetcherServiceAccountName" -}}
+{{- $sa := default (dict) .Values.fetcher.serviceAccount -}}
+{{- if $sa.create -}}
+{{- default (printf "%s-fetcher" (include "imageengine.fullname" .)) $sa.name -}}
+{{- else -}}
+{{- default "" $sa.name -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 OSC sharding client env vars (used by backend, fetcher, processor).
 Points the client at the OSC headless Service's SRV record for Kubernetes shard
 discovery (ADR 0019): it discovers every shard, sizes to replicaCount

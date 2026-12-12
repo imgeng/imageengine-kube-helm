@@ -528,6 +528,32 @@ edge:
 
 A sidecar shares the edge pod's lifecycle, so it scales with `edge.replicaCount` and each copy sees exactly one edge. If the namespace has a ResourceQuota, give the sidecar requests and limits and grow the quota to match.
 
+## How do I give the fetcher a cloud identity?
+
+By default the fetcher pods run as the namespace's `default` ServiceAccount. To bind a cloud workload identity (EKS IRSA or Pod Identity, AKS Workload Identity, GKE Workload Identity) to the fetcher alone, give it its own ServiceAccount:
+
+```yaml
+fetcher:
+  serviceAccount:
+    create: true      # default false
+    name: ""          # default "<release fullname>-fetcher"; with create: false, an existing ServiceAccount to use
+    annotations: {}   # for example eks.amazonaws.com/role-arn
+    automountServiceAccountToken: false   # the fetcher doesn't call the Kubernetes API
+  podLabels: {}       # for example azure.workload.identity/use: "true"
+  extraVolumes: []    # extra pod volumes, for example a projected token or a CA bundle
+  extraVolumeMounts: []
+```
+
+`podLabels` are added to the chart's own `app` and `tier` labels; setting `app` or `tier` there fails the install, because the Deployment selector depends on them. `extraVolumes` and `extraVolumeMounts` are standard Kubernetes `volumes` and `volumeMounts` entries.
+
+What the fetcher does with the identity depends on the origin type:
+
+| Origin | Credentials |
+| --- | --- |
+| `s3://` (Amazon S3) | Static keys from the `ie-kube-fetcher` Secret, or the pod's AWS identity (IRSA or EKS Pod Identity) when you opt in with `IE_ORIGINFETCHER_AWS_USE_DEFAULT_CREDENTIALS`. See [AWS](providers/AWS.md#private-s3-origins-with-irsa-or-pod-identity). |
+| `wasabi://` | Static keys from the `ie-kube-fetcher` Secret only. |
+| Azure Blob Storage, Google Cloud Storage | Not supported as private origins: the fetcher reads them only as plain HTTP(S) origins. |
+
 ## How do I split the frontend and backend across clusters?
 
 By default the chart deploys the whole pipeline (edge → varnish → backend →

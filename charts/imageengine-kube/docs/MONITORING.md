@@ -2,7 +2,7 @@
 
 Every ImageEngine Kube component exposes Prometheus metrics. This guide covers how to scrape them, which ones to watch, and a starting set of dashboard panels and alerts. The metric reference at the end lists everything each component exports.
 
-This guide matches chart 1.11.0 and the images it pins (edge 4.14.0, Varnish 9.1.0-3, backend 2.16.0, fetcher 1.32.0, processor 3.30.0, OSC 3.7.0). Metric names can change between image versions; `curl` a pod's `/metrics` (below) to see exactly what your version exports.
+This guide matches chart 1.12.0 and the images it pins (edge 4.14.0, Varnish 9.1.0-3, backend 2.16.0, fetcher 1.32.0, processor 3.31.0, OSC 3.7.0). Metric names can change between image versions; `curl` a pod's `/metrics` (below) to see exactly what your version exports.
 
 ## Where the metrics are
 
