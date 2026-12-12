@@ -3,6 +3,47 @@ entries:
   imageengine-kube:
   - annotations:
       artifacthub.io/changes: |
+        - kind: changed
+          description: "Updated the processor image to 3.31.0. It runs on Debian 13 (debian:trixie-slim) instead of Ubuntu 24.04, the processor is the container's main process with no init or supervisor in front of it, and its image libraries are updated (FFmpeg 9.1, libheif 1.23.7, libjxl 0.13.0, libvips 8.18.8, giflib 6.1.3). GIF to MP4 output is 1 byte larger because of FFmpeg's encoder tag; the video itself is unchanged."
+        - kind: security
+          description: "The processor 3.31.0 image has no fixable CRITICAL or HIGH vulnerabilities, including in the image libraries it compiles from source, which image scanners do not see. It carries a CycloneDX SBOM of those libraries at /usr/local/share/imageengine-processor/sbom.cdx.json, and its releases are gated on it. See docs/SECURITY.md, \"The processor's image libraries\"."
+        - kind: fixed
+          description: "Processor 3.31.0: m_productletterbox works on GIF, AVIF, HEIC, JPEG XL and TIFF input instead of failing the request; f_svg on a raster image falls back to automatic format selection; AVIF is no longer chosen for outputs taller than 8704 or wider than 16384 pixels, which the encoder cannot produce; and libvips failures under load no longer surface as empty errors."
+        - kind: added
+          description: "fetcher.serviceAccount (create, name, annotations, automountServiceAccountToken), fetcher.podLabels, fetcher.extraVolumes and fetcher.extraVolumeMounts, for binding a cloud workload identity such as EKS IRSA or Pod Identity to the fetcher. All off or empty by default, so existing installs render unchanged."
+        - kind: fixed
+          description: "Provider docs: the AWS guide explains how the fetcher uses IRSA or Pod Identity for private s3:// origins (needs a fetcher image with IE_ORIGINFETCHER_AWS_USE_DEFAULT_CREDENTIALS). The Azure and GKE guides no longer say the fetcher uses Workload Identity for Azure Storage or Cloud Storage; private Blob Storage and GCS origins are not supported."
+      artifacthub.io/signKey: |
+        fingerprint: C3A55111ED91FEDE4A82A4B4463266060957C4B3
+        url: https://kube.imageengine.io/pubkey.asc
+    apiVersion: v2
+    created: "2026-12-12T07:23:09.311124071Z"
+    description: ImageEngine - cloud-native image optimization
+    digest: 7c90db3d00e0fc3afe92e169f2a9f79be87c0d53ce52256266acf2dd36bd569d
+    home: https://imageengine.io
+    icon: https://imageengine.io/favicon.ico
+    keywords:
+    - image-optimization
+    - image-cdn
+    - cdn
+    - imageengine
+    - varnish
+    - wurfl
+    kubeVersion: '>=1.30.0-0'
+    maintainers:
+    - email: support@scientiamobile.com
+      name: ScientiaMobile
+      url: https://www.scientiamobile.com
+    name: imageengine-kube
+    sources:
+    - https://kube.imageengine.io
+    - https://github.com/imgeng/imageengine-kube-helm
+    type: application
+    urls:
+    - imageengine-kube-1.12.0.tgz
+    version: 1.12.0
+  - annotations:
+      artifacthub.io/changes: |
         - kind: security
           description: "Updated the edge image to 4.14.0. Clients can no longer set ImageEngine's internal control headers: before forwarding a request, the edge now drops the client's copies of every X-IE-Origin-* and X-Edge-* header, X-WIT-Sync and the other headers the edge sets itself. A client could otherwise have overridden how an engine fetches from its origin. Headers clients may send by design (X-IE-Browser-Ttl, Imgeng-Origin-Returnable, Imgeng-Preferred-Output-Format, Imgeng-Audit, X-Wit-Debug) are kept."
         - kind: added
@@ -1656,4 +1697,4 @@ entries:
     urls:
     - imageengine-kube-0.8.0.tgz
     version: 0.8.0
-generated: "2026-12-10T02:20:37.391993978Z"
+generated: "2026-12-12T07:23:09.3112888Z"
