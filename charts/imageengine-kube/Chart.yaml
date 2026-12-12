@@ -25,6 +25,12 @@ annotations:
     fingerprint: C3A55111ED91FEDE4A82A4B4463266060957C4B3
     url: https://kube.imageengine.io/pubkey.asc
   artifacthub.io/changes: |
+    - kind: changed
+      description: "Updated the processor image to 3.31.0. It runs on Debian 13 (debian:trixie-slim) instead of Ubuntu 24.04, the processor is the container's main process with no init or supervisor in front of it, and its image libraries are updated (FFmpeg 9.1, libheif 1.23.7, libjxl 0.13.0, libvips 8.18.8, giflib 6.1.3). GIF to MP4 output is 1 byte larger because of FFmpeg's encoder tag; the video itself is unchanged."
+    - kind: security
+      description: "The processor 3.31.0 image has no fixable CRITICAL or HIGH vulnerabilities, including in the image libraries it compiles from source, which image scanners do not see. It carries a CycloneDX SBOM of those libraries at /usr/local/share/imageengine-processor/sbom.cdx.json, and its releases are gated on it. See docs/SECURITY.md, \"The processor's image libraries\"."
+    - kind: fixed
+      description: "Processor 3.31.0: m_productletterbox works on GIF, AVIF, HEIC, JPEG XL and TIFF input instead of failing the request; f_svg on a raster image falls back to automatic format selection; AVIF is no longer chosen for outputs taller than 8704 or wider than 16384 pixels, which the encoder cannot produce; and libvips failures under load no longer surface as empty errors."
     - kind: added
       description: "fetcher.serviceAccount (create, name, annotations, automountServiceAccountToken), fetcher.podLabels, fetcher.extraVolumes and fetcher.extraVolumeMounts, for binding a cloud workload identity such as EKS IRSA or Pod Identity to the fetcher. All off or empty by default, so existing installs render unchanged."
     - kind: fixed

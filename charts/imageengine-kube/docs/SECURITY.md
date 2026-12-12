@@ -94,6 +94,31 @@ docker buildx imagetools inspect "$REF" --format '{{ json .Provenance }}'
 
 Feed the SBOM into your own tooling (Trivy, Grype, Syft) for inventory or policy checks.
 
+### The processor's image libraries
+
+Most of what the processor runs (libvips, FFmpeg, libheif, libjxl, OpenCV and the codecs
+they use) is compiled from source, not installed as OS packages, so tools that inventory
+packages cannot find it on their own. From processor 3.31.0 the image also carries a
+[CycloneDX](https://cyclonedx.org/) SBOM of those libraries, with each one's version, CPE
+and upstream source, at `/usr/local/share/imageengine-processor/sbom.cdx.json`. The SPDX
+SBOM above lists them as well, as packages whose source is that file.
+
+```bash
+REF=docker.scientiamobile.com/iekube/imageengine-processor.server:<tag>
+
+# Each library, its version and what the processor uses it for
+docker run --rm --entrypoint cat "$REF" /usr/local/share/imageengine-processor/sbom.cdx.json \
+  > processor-libs.cdx.json
+jq -r '.components[] | [.name, .version, ((.properties // [])
+  | map(select(.name == "sm:purpose").value) | first // "")] | @tsv' processor-libs.cdx.json
+
+# Match them against known vulnerabilities (by CPE)
+grype sbom:processor-libs.cdx.json
+```
+
+Libraries that are vendored inside another project (for example libjxl's copy of highway)
+show the upstream commit as their version.
+
 ## 3. Vulnerability scanning
 
 Every image is built through a [Trivy](https://trivy.dev/) gate that **fails the build on any
@@ -104,6 +129,11 @@ are welcome to scan them yourself:
 ```bash
 trivy image docker.scientiamobile.com/iekube/imageengine-backend.server:<tag>
 ```
+
+Trivy does not match the processor's source-built libraries, so the processor image passes a
+second gate with the same policy: its library SBOM (above) is matched against NVD with
+[Grype](https://github.com/anchore/grype) and against [OSV](https://osv.dev/), and any
+fixable CRITICAL or HIGH finding fails it.
 
 ## 4. (Optional) Enforce signatures in your cluster
 
