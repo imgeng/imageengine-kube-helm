@@ -2,7 +2,7 @@ apiVersion: v2
 name: imageengine-kube
 description: ImageEngine - cloud-native image optimization
 type: application
-version: 1.12.1
+version: 1.12.2
 kubeVersion: ">=1.30.0-0"
 home: https://imageengine.io
 sources:
@@ -26,4 +26,6 @@ annotations:
     url: https://kube.imageengine.io/pubkey.asc
   artifacthub.io/changes: |
     - kind: security
-      description: "The processor container no longer adds back the CHOWN, SETUID and SETGID capabilities: it runs with every Linux capability dropped, like the backend and fetcher. They were only needed by the init system older processor images started with. Tested with processor 3.31.0 and with 3.30.1, the last image that used that init."
+      description: "Edge 4.14.1, backend 2.16.1, fetcher 1.32.1 and OSC 3.7.1: every image the chart pins now passes the fixable CRITICAL/HIGH scan gate. The edge, backend and fetcher move to Debian 13 distroless bases: the Debian 12 ones no longer get Debian's fixes, and still shipped the libc6 CVE-2026-136270 and libssl3 CVE-2026-84782. OSC also moves to Debian 13. The backend, fetcher and OSC are rebuilt with Go 1.27.5 and golang.org/x/net 0.65.0 for standard library and x/net CVEs."
+    - kind: fixed
+      description: "Fetcher 1.32.1: StatsD counts a fetch blocked by the SSRF check as ip_invalid instead of unknown."
