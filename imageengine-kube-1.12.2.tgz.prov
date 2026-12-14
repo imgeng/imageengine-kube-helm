@@ -1,0 +1,54 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+annotations:
+  artifacthub.io/changes: |
+    - kind: security
+      description: "Edge 4.14.1, backend 2.16.1, fetcher 1.32.1 and OSC 3.7.1: every image the chart pins now passes the fixable CRITICAL/HIGH scan gate. The edge, backend and fetcher move to Debian 13 distroless bases: the Debian 12 ones no longer get Debian's fixes, and still shipped the libc6 CVE-2026-136270 and libssl3 CVE-2026-84782. OSC also moves to Debian 13. The backend, fetcher and OSC are rebuilt with Go 1.27.5 and golang.org/x/net 0.65.0 for standard library and x/net CVEs."
+    - kind: fixed
+      description: "Fetcher 1.32.1: StatsD counts a fetch blocked by the SSRF check as ip_invalid instead of unknown."
+  artifacthub.io/signKey: |
+    fingerprint: C3A55111ED91FEDE4A82A4B4463266060957C4B3
+    url: https://kube.imageengine.io/pubkey.asc
+apiVersion: v2
+description: ImageEngine - cloud-native image optimization
+home: https://imageengine.io
+icon: https://imageengine.io/favicon.ico
+keywords:
+- - image-optimization
+- - image-cdn
+- - cdn
+- - imageengine
+- - varnish
+- - wurfl
+kubeVersion: '>=1.30.0-0'
+maintainers:
+- - email: support@scientiamobile.com
+  name: ScientiaMobile
+  url: https://www.scientiamobile.com
+name: imageengine-kube
+sources:
+- - https://kube.imageengine.io
+- - https://github.com/imgeng/imageengine-kube-helm
+type: application
+version: 1.12.2
+
+...
+files:
+  imageengine-kube-1.12.2.tgz: sha256:db1e7205c74d1be8f5908f532b0131238fbc32f8619e9ce2b53566aea0d4b3a3
+-----BEGIN PGP SIGNATURE-----
+
+wsFcBAEBCgAQBQJrIBwICRBGMmYGCVfEswAAICwQAGR1raVCTNUmXiFK58ESJwOD
+ppb8+/Vo3Wo5O8yd7OMrbM9pCYftG4QrQAu+hGVUmS8vlQ2RdBz8Wdl/yHUJih4Z
+W2iNyzZ10Whkoytt1P82PgQIcQca34TTIXVY2xomck8bx8fzfOqD1L/6/gHPsUyi
+0I64YU8qA3B2px4aUyr6HoXt4yPml0WyhMyP+FM5ncXRemuQ0ISTzS6s1GdKiFEM
+okzn4pFPtH1NUv3fECENRprOclRzeMCy8zPKos67TCZH7S4lWLkJGBkOUf9Dg7QJ
+y4ioP+jjAi2YWhBX/i+SaPrX0tDzpM3193XGsCJMSVfo5P3oo9Zkx+JpnYPoSreg
+xNdoe42D8As4yxDJIsh3qEhKehaVtzOgGRZeDVGmXAbIQ4u0qy4SIfVHLKZeQU4t
+i4Gr9gsVzS6+KZynQ7LrrF9b7yUIIWXJrl9D053zKd5DZAnT1kaCd+7Tu78O7EvL
+7RjsTE+y1sssX1RMEg1chIEulx8qWCojo+nbEmjJQwOptq0Z1cCQQ4q23mvtLegq
+jHnEEb8qmhW8fRKKTFL4utxKQfuzPkwmWbs104y5EfMevqmntvfP8qb8XkDE9DbA
+3BEeo0U4Yd4DtxJC2Vd188nU5oQBlKQ3fs4mNx5ZX/gy8m9IuFVHFNd5ZU2MMdno
+U/5MYc0bEInq4r+56uFK
+=VvPK
+-----END PGP SIGNATURE-----
