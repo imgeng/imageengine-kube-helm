@@ -64,10 +64,6 @@ spec:
             capabilities:
               drop:
               - ALL
-              add:
-              - CHOWN
-              - SETUID
-              - SETGID
           resources:
             {{- toYaml .Values.processor.resources | nindent 12 }}
           ports:
