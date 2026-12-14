@@ -13,12 +13,12 @@ imagePullPolicy: Always
 # their digests are kept (docs/SECURITY.md, "Mirroring the images"), or set
 # plain tags.
 images:
-  edge: "4.14.0@sha256:b016300265a1e4c14f52508d68f562641f0bb99dacc1abd88ad9acdf5b49465a"
+  edge: "4.14.1@sha256:fade0b450d41957310e0bb1c0ebbc42b2c00df82390866732c10ea88ac1a8a59"
   varnish: "9.1.0-3@sha256:73b28221630218a1468675e0ebef415f7c01194e07caaf891acaadcaa2cf3475"
-  backend: "2.16.0@sha256:cd119c34b9ad7870b4264de51f33576dca1be7addfd393af06d229e136624aaf"
-  fetcher: "1.32.0@sha256:5dc28e1708e9bc67534fc7348dd3d6e01d9e2511abd82e4eed40239b807d0f2e"
+  backend: "2.16.1@sha256:a3bcd3e81fbb1598a099c137bcde8edd6414ce426d591715ad2bf821d350cf56"
+  fetcher: "1.32.1@sha256:485cce0ecef64746030e16df5bc16444e0afb0be53fbfa84ecac4feafb527b72"
   processor: "3.31.0@sha256:5ca36acc02689642d14337ab398f3bec65ca7cb593d6d27a09aecd4084b14163"
-  osc: "3.7.0@sha256:e2bfbb36082568e06bf56151cebc82fe39e5ad1dbfb8ea886b74150491202523"
+  osc: "3.7.1@sha256:84380bb8999ec6c07fd463474c5fa8c777b277d033174e5648973fd2987b1e77"
 
 ###################################################
 # Deployment topology (ADR 0021)
