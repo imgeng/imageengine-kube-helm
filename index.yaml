@@ -4,6 +4,41 @@ entries:
   - annotations:
       artifacthub.io/changes: |
         - kind: security
+          description: "Edge 4.14.1, backend 2.16.1, fetcher 1.32.1 and OSC 3.7.1: every image the chart pins now passes the fixable CRITICAL/HIGH scan gate. The edge, backend and fetcher move to Debian 13 distroless bases: the Debian 12 ones no longer get Debian's fixes, and still shipped the libc6 CVE-2026-136270 and libssl3 CVE-2026-84782. OSC also moves to Debian 13. The backend, fetcher and OSC are rebuilt with Go 1.27.5 and golang.org/x/net 0.65.0 for standard library and x/net CVEs."
+        - kind: fixed
+          description: "Fetcher 1.32.1: StatsD counts a fetch blocked by the SSRF check as ip_invalid instead of unknown."
+      artifacthub.io/signKey: |
+        fingerprint: C3A55111ED91FEDE4A82A4B4463266060957C4B3
+        url: https://kube.imageengine.io/pubkey.asc
+    apiVersion: v2
+    created: "2026-12-14T16:40:46.069023324Z"
+    description: ImageEngine - cloud-native image optimization
+    digest: db1e7205c74d1be8f5908f532b0131238fbc32f8619e9ce2b53566aea0d4b3a3
+    home: https://imageengine.io
+    icon: https://imageengine.io/favicon.ico
+    keywords:
+    - image-optimization
+    - image-cdn
+    - cdn
+    - imageengine
+    - varnish
+    - wurfl
+    kubeVersion: '>=1.30.0-0'
+    maintainers:
+    - email: support@scientiamobile.com
+      name: ScientiaMobile
+      url: https://www.scientiamobile.com
+    name: imageengine-kube
+    sources:
+    - https://kube.imageengine.io
+    - https://github.com/imgeng/imageengine-kube-helm
+    type: application
+    urls:
+    - imageengine-kube-1.12.2.tgz
+    version: 1.12.2
+  - annotations:
+      artifacthub.io/changes: |
+        - kind: security
           description: "The processor container no longer adds back the CHOWN, SETUID and SETGID capabilities: it runs with every Linux capability dropped, like the backend and fetcher. They were only needed by the init system older processor images started with. Tested with processor 3.31.0 and with 3.30.1, the last image that used that init."
       artifacthub.io/signKey: |
         fingerprint: C3A55111ED91FEDE4A82A4B4463266060957C4B3
@@ -1730,4 +1765,4 @@ entries:
     urls:
     - imageengine-kube-0.8.0.tgz
     version: 0.8.0
-generated: "2026-12-14T15:57:03.547248918Z"
+generated: "2026-12-14T16:40:46.06912832Z"
