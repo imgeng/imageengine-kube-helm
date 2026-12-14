@@ -1,0 +1,52 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+annotations:
+  artifacthub.io/changes: |
+    - kind: security
+      description: "The processor container no longer adds back the CHOWN, SETUID and SETGID capabilities: it runs with every Linux capability dropped, like the backend and fetcher. They were only needed by the init system older processor images started with. Tested with processor 3.31.0 and with 3.30.1, the last image that used that init."
+  artifacthub.io/signKey: |
+    fingerprint: C3A55111ED91FEDE4A82A4B4463266060957C4B3
+    url: https://kube.imageengine.io/pubkey.asc
+apiVersion: v2
+description: ImageEngine - cloud-native image optimization
+home: https://imageengine.io
+icon: https://imageengine.io/favicon.ico
+keywords:
+- - image-optimization
+- - image-cdn
+- - cdn
+- - imageengine
+- - varnish
+- - wurfl
+kubeVersion: '>=1.30.0-0'
+maintainers:
+- - email: support@scientiamobile.com
+  name: ScientiaMobile
+  url: https://www.scientiamobile.com
+name: imageengine-kube
+sources:
+- - https://kube.imageengine.io
+- - https://github.com/imgeng/imageengine-kube-helm
+type: application
+version: 1.12.1
+
+...
+files:
+  imageengine-kube-1.12.1.tgz: sha256:bb3b6960aef02d3a6e18e9ba1f909daab2000f6106cfa62e44816be92b376d4a
+-----BEGIN PGP SIGNATURE-----
+
+wsFcBAEBCgAQBQJrIBHJCRBGMmYGCVfEswAAumUQAGcNhLd8evzfd/ukd9WhPaRK
+tAd9jV2dVHj2S3mSBxGUBXtKF74EI2SmkQBrfS7hFWfsO4SY/RkXS9MMXZ+bu2rW
+idS6Pu2FDnhGfd2WqFsa2gtCzIAH6o4wPpjnFhK5Qx8RRT+tOoHQ4pwPd2BZVzcF
+YOe9JeKWmc+XSRU2QctXnXt949BWWM57i3b/EF0vreIkZw2H5PmOpbPhPkQ8WCov
+ceKhjdCQ7ZsiLtQ+PY9ohoIQyFlYwPzXqGJF8QnIkkOIHBuHEXrI12IRGsUzT+DZ
+1jDHgDvbkz8PaIDXq4FMkyHd4MppMYZGtod/PodkafefC7gntHRAbU5Kh10FxOfR
+kRdkrlDySiTVVDUeltRhGPhq51LuW7P5seh8T3s+SYF6p+JB9XYIUwnhLF5e0N5U
+CJDzKw8N/RG1Crx76o7EnSBSAnr7CjI3nh9cIKZEUrwt5rclsOuRYhwRexEl66Me
+5HWOiD83SIQLkDe1gfkEe9q3/I5RLOHX4WM5ql63RVn51pQxYYGUZ5TdPII0qbV+
+EiaXV2VNRtkqMq5ZhiyoV6qMpmh2/s2fGdebd8ipTG49nRoNl2QsPrOHicfco44J
+ObfvlmJf4tbcU5hgiA8fEHSKLo0oUWOvOgx8JqyuXt777oG/OlvU3okK1H6alSqM
+kfrPNNjVSuwReYm2eqUE
+=nRzY
+-----END PGP SIGNATURE-----
