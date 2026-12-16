@@ -34,11 +34,11 @@ These examples install everything into a dedicated `imageengine` namespace. Crea
 kubectl create namespace imageengine
 ```
 
-The chart does **not** create the secrets for you. Both must exist in the install namespace before `helm install` runs.
+The chart does **not** create these two secrets for you. Both must exist in the install namespace before `helm install` runs. (The chart generates its own internal secrets, the NATS passwords and the origin-credential key, during the install; see [CONTROLLER.md](CONTROLLER.md#the-generated-secrets).)
 
 ### `ie-kube-api-key` (your ImageEngine API key)
 
-Create the API key in the ImageEngine Control Panel and then:
+Create the API key in the ImageEngine Control Panel and then (only the deployment's Controller receives it):
 
 ```bash
 kubectl create secret generic ie-kube-api-key -n imageengine \
@@ -94,7 +94,7 @@ Watch the pods come up:
 kubectl get pods -n imageengine -w
 ```
 
-You should see all six components (edge, varnish, backend, fetcher, processor, osc) settle into `Running` within a minute or two. The OSC pod is the slowest because it has to bind a PersistentVolume.
+Before the pods start, a short `controller-bootstrap` Job generates the deployment's internal secrets; it is deleted when it succeeds. Then you should see the Controller, NATS and the six components (edge, varnish, backend, fetcher, processor, osc) settle into `Running` within a minute or two. NATS and the OSC are the slowest because they bind PersistentVolumes. The edge, backend and OSC become ready once they have loaded the configuration that the Controller fetched from the ImageEngine Control Panel; see [CONTROLLER.md](CONTROLLER.md).
 
 > Running only part of the pipeline? If you've split the deployment into a
 > frontend-only or backend-only release (`frontend.enabled` / `backendStack.enabled`),
@@ -148,6 +148,7 @@ Why this shape:
 - [REQUIREMENTS.md](REQUIREMENTS.md) — confirm your cluster meets the hard minimums.
 - [SIZING.md](SIZING.md) — pick a sensible footprint for your traffic volume.
 - [CUSTOMIZATIONS.md](CUSTOMIZATIONS.md) — replicas, autoscaling, ingress, Gateway API, TLS, OSC sizing, and so on.
+- [CONTROLLER.md](CONTROLLER.md) — the Controller's interfaces, unmanaged (air-gapped) installs, and backing up its key.
 - Running two or more edges? Turn on [Edge Warm Start](CUSTOMIZATIONS.md#how-do-i-turn-on-edge-warm-start) so deploys, scale-ups and restarts don't cost you cache hits.
 - [TROUBLESHOOTING.md](TROUBLESHOOTING.md) — when something doesn't work.
 

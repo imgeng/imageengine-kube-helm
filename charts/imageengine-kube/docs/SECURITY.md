@@ -22,6 +22,15 @@ All customer-facing images are published to `docker.scientiamobile.com/iekube`:
 | Origin Fetcher | `docker.scientiamobile.com/iekube/imageengine-origin-fetcher.server` |
 | Processor | `docker.scientiamobile.com/iekube/imageengine-processor.server` |
 | Origin Cache (OSC) | `docker.scientiamobile.com/iekube/object-storage-cache.server` |
+| Controller | `docker.scientiamobile.com/iekube/imageengine-controller.server` |
+| NATS | `docker.scientiamobile.com/iekube/nats` |
+| NATS metrics exporter (optional) | `docker.scientiamobile.com/iekube/prometheus-nats-exporter` |
+
+The NATS server and its metrics exporter are the official upstream images
+(`nats` and `natsio/prometheus-nats-exporter`), mirrored unchanged into
+`iekube` and signed with the same key, so the gate and the policies below cover
+them too. Their SBOM and build provenance are upstream's; the ImageEngine
+attestations described below are for the images ImageEngine builds.
 
 The exact images deployed are pinned in the chart's `images:` map in `values.yaml`, **by
 digest**: each value is `<tag>@sha256:<digest>`, so the image is pulled by its digest and the tag

@@ -2,7 +2,7 @@
 
 Every ImageEngine Kube component exposes Prometheus metrics. This guide covers how to scrape them, which ones to watch, and a starting set of dashboard panels and alerts. The metric reference at the end lists everything each component exports.
 
-This guide matches chart 1.12.2 and the images it pins (edge 4.14.1, Varnish 9.1.0-3, backend 2.16.1, fetcher 1.32.1, processor 3.31.0, OSC 3.7.1). Metric names can change between image versions; `curl` a pod's `/metrics` (below) to see exactly what your version exports.
+This guide matches chart 1.13.0 and the images it pins. The Controller and NATS are new in 1.13.0; see [The Controller and NATS](#the-controller-and-nats). Metric names can change between image versions; `curl` a pod's `/metrics` (below) to see exactly what your version exports.
 
 ## Where the metrics are
 
@@ -17,7 +17,7 @@ curl -s localhost:9464/metrics | grep '^imageengine_'
 
 Use `pod/imageengine-kube-varnish-0`, `deploy/imageengine-kube-backend`, `deploy/imageengine-kube-fetcher`, `deploy/imageengine-kube-processor` or `pod/imageengine-kube-osc-0` for the other components (prefix the names with your release name if it isn't `imageengine-kube`).
 
-Every pod carries the labels `app: imageengine-kube` and `tier`, where `tier` is one of `edge`, `varnish`, `backend`, `fetcher`, `processor` or `object-storage`.
+Every pod carries the labels `app: imageengine-kube` and `tier`, where `tier` is one of `edge`, `varnish`, `backend`, `fetcher`, `processor`, `object-storage`, `controller` or `nats`. (The short-lived `controller-bootstrap` Job pod has no `app` label and is never scraped.)
 
 ## Scraping
 
@@ -63,6 +63,10 @@ processor:
   podAnnotations: *metricsAnnotations
 objectStorageCache:
   podAnnotations: *metricsAnnotations
+controller:
+  podAnnotations: *metricsAnnotations
+nats:                       # only with nats.metrics.exporter.enabled
+  podAnnotations: *metricsAnnotations
 ```
 
 These annotations are a convention, not a Kubernetes feature: they do nothing unless your scrape config reads them. Keep the `tier` pod label when relabelling (`__meta_kubernetes_pod_label_tier`) so the queries below work.
@@ -85,6 +89,8 @@ edge:
             matchLabels:
               kubernetes.io/metadata.name: monitoring
 ```
+
+The Controller's and NATS's optional policies (`controller.networkPolicy`, `nats.networkPolicy`, see [CONTROLLER.md](CONTROLLER.md#network-policies)) have a `metricsFrom` list of their own; add your scraper there too.
 
 Apply the same allowance to any NetworkPolicies of your own that cover the other components.
 
@@ -188,6 +194,28 @@ With `edge.warmStart.enabled`, each edge reports how its start-up copy went and 
 
 [TROUBLESHOOTING.md](TROUBLESHOOTING.md) explains what each start-up result means.
 
+### The Controller and NATS
+
+The Controller serves Prometheus metrics on port 9464 like the other
+components; see the Controller's documentation for its metric names. Watch
+that it is up and ready (`up{tier="controller"}`): while it is down, the
+deployment keeps serving with the configuration it has, but receives no
+changes or purges.
+
+NATS has no Prometheus endpoint of its own. Set
+`nats.metrics.exporter.enabled: true` to run the official NATS Prometheus
+exporter beside each NATS node on port 9464 (named `metrics`), so the
+PodMonitor or your scrape annotations pick it up. Its metrics are prefixed
+`gnatsd_` (server, connections, routes) and `jetstream_` (streams, consumers,
+storage). Useful ones:
+
+| What | Query |
+|---|---|
+| NATS up | `up{tier="nats"}` |
+| Client connections | `gnatsd_varz_connections` |
+| JetStream storage used | `jetstream_server_total_store_used_bytes` (or the `gnatsd_varz_jetstream_stats_storage` family, depending on the exporter version) |
+| Cluster routes (with 3 nodes) | `gnatsd_varz_routes` |
+
 ## Example dashboard
 
 A Grafana dashboard with these rows covers most day-to-day questions. Use a `namespace` variable if you run several releases.
@@ -213,6 +241,7 @@ Starting points; tune the thresholds and durations to your traffic.
 | Processor queue full | `rate(imageengine_processor_queue_full_total[5m]) > 0` | 5m |
 | OSC disk filling | `min(imageengine_osc_disk_free_ratio) < 0.1` | 15m |
 | Target missing | `up{namespace="imageengine"} == 0` | 5m |
+| Controller down | `absent(up{namespace="imageengine",tier="controller"} == 1)` | 10m |
 
 ## Metric reference
 

@@ -34,6 +34,13 @@ their Services, the component autoscalers, and the OSC PDB/PriorityClass.
 Component-level tuning stays where it always was (`edge:`, `varnish:`,
 `backend:`, `fetcher:`, `processor:`, `objectStorageCache:`).
 
+Every topology also renders its own **Controller and NATS**
+([CONTROLLER.md](CONTROLLER.md)), including a NATS volume. A frontend-only
+release's edge reads its configuration from that release's NATS, never from
+the backend release's, and the other way round. The releases share no
+configuration path, so either can be upgraded or lost without the other
+losing its configuration.
+
 ## The multi-region split
 
 ```
@@ -163,15 +170,25 @@ internal/private (e.g. override the scheme annotation and/or restrict source
 ranges at the controller) — the chart warns at install time when a backend-only
 Ingress is enabled, but does not rewrite your annotations for you.
 
-## What does *not* change across regions
+## How configuration and purges reach every region
 
-Purge/ban and live-config propagation are **emitter-based and
-topology-independent**. Every frontend (in any region) subscribes to the
-`frontend/settings` and `frontend/purge` channels; OSC subscribes to
-`origin-cache/purge`; the backend subscribes to `origin-conf/changes` — all over
-the shared emitter broker (`imageengine.emitterServer`). A purge issued from the
-control plane reaches every regional frontend automatically. Splitting the
-pipeline requires **no** invalidation rewiring.
+Each release has its own Controller and NATS. How they stay in step depends on
+the Controller's mode:
+
+- **Web-managed** (the default): every release's Controller follows the same
+  ImageEngine Control Panel. Each reads the configuration from the ImageEngine
+  API and receives changes and purges from the shared emitter broker
+  (`imageengine.emitterServer`), then hands them to its own release's
+  components through its own NATS. A purge issued from the Control Panel reaches
+  every regional frontend and the central backend stack automatically.
+  Splitting the pipeline requires **no** invalidation rewiring.
+- **Unmanaged**: each release's Controller holds its own configuration. To
+  configure several releases from one place, register them with a global
+  Controller ([imageengine-controller-global chart](../../imageengine-controller-global/README.md)),
+  which then sends the same configuration and purges to each of them.
+
+A frontend-only Controller discards origin credentials: only a release with a
+backend stack needs them.
 
 ## Running both tiers in one cluster (two releases)
 

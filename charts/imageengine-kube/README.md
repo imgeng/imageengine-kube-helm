@@ -4,11 +4,13 @@ ImageEngine Kube deploys the [ImageEngine](https://imageengine.io) image-optimiz
 
 **New in 1.10: Edge Warm Start.** A cache normally starts empty on every new server, so each deploy, scale-up or restart costs a dip in cache hit rate while it relearns. ImageEngine's edges size every image for the device asking for it, and to do that they learn each image's original dimensions. With Edge Warm Start, a new or restarted edge copies what the running edges already know before it takes traffic, so it serves the same cached variants from its first request; running edges keep sharing what they learn, so adding edges doesn't add cache misses either. In testing, a rolling deploy with Warm Start kept the cache hit rate steady where a deploy without it lost 18 points. It is opt-in in this release and planned to be on by default in a future one: see [How do I turn on Edge Warm Start?](docs/CUSTOMIZATIONS.md#how-do-i-turn-on-edge-warm-start).
 
+**New in 1.13: the ImageEngine Controller.** Every deployment now runs one Controller and its own NATS. The Controller is the only component that talks to the ImageEngine Control Panel and the only one that holds your API key; the edge, backend and cache take their configuration and purges from it, inside the cluster. It can also run **unmanaged**, configured through its own REST API, web UI or MCP endpoint, for air-gapped installs. Upgrading from an earlier version removes some component settings: see [docs/CONTROLLER.md](docs/CONTROLLER.md#moving-from-an-earlier-chart-version).
+
 ImageEngine Kube runs on both **arm64** and **x86-64** nodes. arm64 is recommended wherever your provider offers it, since it gives the best price/performance (see [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md#cpu-architecture)).
 
 The chart is published to the Helm repository at `https://kube.imageengine.io`. Source and issue tracking live at [`imgeng/imageengine-kube-helm`](https://github.com/imgeng/imageengine-kube-helm) on GitHub.
 
-> **Active trial or subscription required.** A single ImageEngine API key is used for both runtime authentication (origin configs, device data, purges) and for pulling the chart's container images from `docker.scientiamobile.com`. You cannot install the chart without one. Sign up for a trial or subscription at [imageengine.io](https://imageengine.io) to get your key.
+> **Active trial or subscription required.** A single ImageEngine API key is used for both runtime authentication (the Controller's access to origin configs, engine settings and purges) and for pulling the chart's container images from `docker.scientiamobile.com`. You cannot install the chart without one. Sign up for a trial or subscription at [imageengine.io](https://imageengine.io) to get your key.
 
 For anything beyond the quick-start below, see the docs linked in [Where to next](#where-to-next) at the bottom of this page.
 
@@ -33,7 +35,7 @@ For anything beyond the quick-start below, see the docs linked in [Where to next
      --docker-password=<your-api-key> \
      --docker-email=<your-email>
    ```
-   You need an **active** ImageEngine Kube trial or subscription to create the API key.
+   You need an **active** ImageEngine Kube trial or subscription to create the API key. The chart generates its own internal secrets (NATS passwords, the origin-credential key) during the install.
 
 3. **Write a minimal `imageengine-values.yaml`** — `provider:` is the only must-have. On a cloud provider this alone exposes the edge via a public LoadBalancer:
    ```yaml
@@ -130,6 +132,7 @@ To pin a specific chart version: `helm upgrade ... --version 1.2.3 -f imageengin
 - [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) — Kubernetes version, CPU architecture (arm64 / x86-64), storage, network, and compute minimums.
 - [docs/SIZING.md](docs/SIZING.md) — recommended footprints for low / medium / high traffic.
 - [docs/CUSTOMIZATIONS.md](docs/CUSTOMIZATIONS.md) — Edge Warm Start, replicas, autoscaling, ingress, Gateway API, TLS, HTTP/3, OSC sizing, Varnish tuning, OpenTelemetry tracing, and the rest.
+- [docs/CONTROLLER.md](docs/CONTROLLER.md) — the Controller and NATS: modes, reaching the REST API / web UI / MCP endpoint, unmanaged (air-gapped) installs, the generated Secrets, and upgrading from earlier versions.
 - [docs/TOPOLOGIES.md](docs/TOPOLOGIES.md) — running the full pipeline (default) vs. splitting it into frontend-only / backend-only tiers across clusters or regions.
 - [docs/MONITORING.md](docs/MONITORING.md) — scraping the Prometheus metrics, what to watch, example dashboard and alerts.
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — common issues and fixes.

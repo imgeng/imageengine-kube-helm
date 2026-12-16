@@ -78,9 +78,15 @@ If you renamed the secret via `secrets.imagePullSecretName`, the secret name in 
 
 ---
 
-## Edge or backend in `CrashLoopBackOff` mentioning auth / API key
+## The Controller cannot authenticate to the ImageEngine API
 
-**Symptom:** Pod restarts repeatedly. `kubectl logs` shows messages about authentication failures, missing API key, or "subscription not active."
+In web-managed mode only the Controller uses the API key; the edge, backend and
+OSC never see it.
+
+**Symptom:** The Controller logs authentication failures, a missing API key or
+"subscription not active", or exits with code 2 and a configuration message.
+The edge, backend and OSC stay not ready on a new install, because they have no
+configuration yet.
 
 **Fix:**
 
@@ -91,13 +97,63 @@ If you renamed the secret via `secrets.imagePullSecretName`, the secret name in 
 2. Confirm the value matches the API key from your ImageEngine Control Panel.
 3. Confirm your ImageEngine Kube subscription or trial is active in the Control Panel — if not, the API rejects the key even if it's syntactically valid.
 
-If the secret is wrong, recreate it:
+If the secret is wrong, recreate it and restart the Controller:
 
 ```bash
 kubectl delete secret ie-kube-api-key -n imageengine
 kubectl create secret generic ie-kube-api-key -n imageengine --from-literal=KEY=<your-api-key>
-kubectl rollout restart deploy -n imageengine -l app=imageengine-kube
+kubectl rollout restart deploy -n imageengine -l app=imageengine-kube,tier=controller
 ```
+
+If the deployment has already loaded its configuration, it keeps serving with
+it while the Controller cannot reach the API.
+
+---
+
+## Pods stuck in `ContainerCreating` or `CreateContainerConfigError` after install
+
+**Symptom:** NATS, the Controller, the edge, the backend or the OSC wait with
+`secret "<release>-imageengine-kube-nats-auth" not found` (or `-credential-keys`)
+in `kubectl describe pod`.
+
+These Secrets are created by the `controller-bootstrap` hook Job
+([CONTROLLER.md](CONTROLLER.md#the-generated-secrets)). The pods start as soon
+as it has run. If they keep waiting:
+
+```bash
+kubectl -n imageengine get jobs,pods -l app.kubernetes.io/component=controller-bootstrap
+kubectl -n imageengine logs job/<release>-imageengine-kube-controller-bootstrap
+```
+
+- Exit code 3 means the Kubernetes API refused it: something (an admission
+  policy, a namespace quota on Secrets) stops its ServiceAccount from creating
+  or updating Secrets. Its Role allows `create`, and `get`/`update` on the two
+  Secrets.
+- `ImagePullBackOff` on the Job pod is the image-pull problem above.
+- With `controller.existingSecrets`, the Job does not create that Secret: it
+  must exist, with the keys listed in CONTROLLER.md.
+- Under `helm template | kubectl apply` or Argo CD, the Job runs with
+  everything else; give it a minute.
+
+---
+
+## Edge, backend or OSC not ready: no configuration
+
+**Symptom:** The edge, backend or OSC stay `Running` but not ready, and log
+that they cannot connect to NATS or are waiting for configuration.
+
+1. Is NATS ready? `kubectl -n imageengine get pods -l tier=nats`. A NATS pod
+   in `Pending` usually waits for its volume (see the OSC PVC section below;
+   the same applies to `nats-data-*` PVCs).
+2. Is the Controller ready? `kubectl -n imageengine get pods -l tier=controller`
+   and its logs. Until it has loaded the configuration once (from the
+   ImageEngine API in web-managed mode, or your seed file), the components
+   have nothing to load.
+3. `Authorization Violation` in a component's log means its NATS password does
+   not match the NATS server's. If you changed `<release>-imageengine-kube-nats-auth`,
+   restart NATS and that component. A password you set yourself must start with
+   a letter; NATS refuses to start with one that begins with a digit or `-`
+   (its log names the variable it could not parse).
 
 ---
 
