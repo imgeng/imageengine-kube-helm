@@ -223,7 +223,7 @@ See [values.yaml](values.yaml); every key is documented there. The most used:
 | `link.service.type` | `ClusterIP` | `LoadBalancer` to publish the link |
 | `link.ingress.enabled` | `false` | Publish the link through an Ingress |
 | `nats.replicas` | `1` | `1` or `3` |
-| `nats.persistence.size` | `2Gi` | The NATS volume |
+| `nats.persistence.size` | `2Gi` | The NATS volume. JetStream may use 80% of it; the purge stream may use half of it and discards its oldest purges beyond that. |
 
 ## Why the templates are copied
 

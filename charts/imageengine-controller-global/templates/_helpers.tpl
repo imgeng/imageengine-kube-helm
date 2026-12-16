@@ -280,6 +280,21 @@ NATS's own files and compaction.
 {{- end -}}
 
 {{/*
+Size limit of the purge stream (IE_CONTROLLER_PURGE_MAX_BYTES): half of the
+NATS volume. NATS reserves it in the JetStream file store, so it is always
+less than imageengine.natsMaxFileStore, and what is left holds the
+configuration. Beyond the limit the Controller's stream discards the oldest
+purges, so a flood of purges cannot fill the store.
+*/}}
+{{- define "imageengine.purgeMaxBytes" -}}
+{{- $bytes := include "imageengine.memoryBytes" .Values.nats.persistence.size -}}
+{{- if not $bytes -}}
+{{- fail (printf "\n\nImageEngine: nats.persistence.size (%v) is not a size this chart can read; use a Kubernetes quantity such as 2Gi." .Values.nats.persistence.size) -}}
+{{- end -}}
+{{- printf "%.0f" (mulf (float64 $bytes) 0.5) -}}
+{{- end -}}
+
+{{/*
 The global Controller's NATS has one user: the Controller, with full access.
 No component connects to it. Routes (nats.replicas: 3) authenticate with the
 same password, as in the imageengine-kube chart.

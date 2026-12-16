@@ -223,7 +223,7 @@ Keep that file as safe as the credentials themselves.
 |---|---|---|
 | `nats.replicas` | `1` | `1` or `3`. Three nodes form a cluster that keeps working when one node is lost. They get a PodDisruptionBudget and, by default, soft anti-affinity across Kubernetes nodes. Set `controller.replicaCount: 2` with it. |
 | `nats.persistence.enabled` | `true` | A PersistentVolumeClaim per node. Without it, NATS keeps its data in an `emptyDir`, and a restarted pod starts empty. Only for tests. |
-| `nats.persistence.size` | `2Gi` | JetStream may use 80% of it. |
+| `nats.persistence.size` | `2Gi` | JetStream may use 80% of it, and the purge stream half of it (see [Purges](#purges)). |
 | `nats.persistence.storageClass` | `""` | The provider preset's class, as for the object storage cache. |
 | `nats.metrics.exporter.enabled` | `false` | A Prometheus exporter sidecar (see [MONITORING.md](MONITORING.md)). |
 
@@ -249,6 +249,13 @@ Keep that file as safe as the credentials themselves.
 
 - The Controller keeps every purge in the `IE_PURGE` stream for **90 days**.
   A component that was away replays the purges it missed from there.
+- The stream may use **half of the NATS volume** (`nats.persistence.size`:
+  1 GiB of the default 2Gi, about 2.6 million purges). Beyond that the oldest
+  purges are discarded, however young, so a flood of purges cannot fill NATS
+  and stop configuration changes. Every running component has long applied a
+  purge that old. To keep more, raise `nats.persistence.size`.
+- A purge is stored only for the caches the release runs: a frontend-only
+  release stores no object purges, a backend-only release no delivery purges.
 - The object storage cache keeps its ban rules, and the stream position it
   has applied, in `osc_ban_rules.json` in its storage path, on its persistent
   volume (`objectStorageCache.persistence`). That is what lets a restarted

@@ -444,6 +444,10 @@ spec:
               value: /etc/imageengine/nats-auth
             - name: IE_CONTROLLER_NATS_REPLICAS
               value: "1"
+            # Half of the NATS volume: beyond it the purge stream discards its
+            # oldest purges, so a flood of purges cannot fill NATS.
+            - name: IE_CONTROLLER_PURGE_MAX_BYTES
+              value: "1073741824"
             - name: IE_CONTROLLER_CREDENTIAL_KEYS_DIR
               value: /etc/imageengine/credential-keys
             - name: IE_CONTROLLER_TOPOLOGY
