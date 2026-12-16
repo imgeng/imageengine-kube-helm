@@ -102,7 +102,7 @@ has stored.
    ```bash
    curl -X POST http://localhost:8080/api/v1/link/join \
      -H 'Content-Type: application/json' \
-     -d '{"address": "https://controller.example.com", "join_key": "<key>"}'
+     -d '{"url": "https://controller.example.com", "join_key": "<key>"}'
    ```
 
    The cluster's Controller exchanges the key for a credential of its own and
@@ -132,7 +132,11 @@ kubectl create secret tls global-controller-link-tls -n ie-global --cert=tls.crt
 ```
 
 A certificate from a private authority works: the join key carries that
-authority's fingerprint.
+authority's fingerprint. For that, the authority's certificate must be in the
+Secret: put it last in the chain in `tls.crt`, or add it as the key `ca.crt`.
+If the Secret holds only the server's own certificate, the join key carries
+that certificate's fingerprint, and keys issued before a renewal stop working
+after it.
 
 **cert-manager.** Let cert-manager write the same Secret. With an Ingress
 (below), annotate it and name the Secret in both places:
@@ -154,9 +158,10 @@ link:
 ```
 
 Without an Ingress, create a cert-manager `Certificate` whose `secretName` is
-`link.tls.secretName`. Renewals do not restart the Controller. Restart it after
-a renewal unless your Controller version reloads the certificate on its own
-(see its release notes).
+`link.tls.secretName`. cert-manager writes the authority as `ca.crt`, which the
+Controller uses for the join keys' fingerprint. A renewal needs no restart: the
+Controller reads the new certificate within about 10 seconds of the mounted
+files changing.
 
 ## Publishing the link
 
@@ -164,7 +169,7 @@ a renewal unless your Controller version reloads the certificate on its own
 |---|---|---|
 | LoadBalancer | `link.service.type: LoadBalancer` | Clusters connect to the load balancer's address on `link.service.port` (443). The Controller's certificate is the one clusters see. Restrict sources with `link.service.loadBalancerSourceRanges`. |
 | Ingress, TLS passthrough | `link.ingress.enabled: true` with passthrough (ingress-nginx: `nginx.ingress.kubernetes.io/ssl-passthrough: "true"`, which the controller must run with `--enable-ssl-passthrough`) | The Controller's certificate is the one clusters see. |
-| Ingress, re-encrypting | `link.ingress.enabled: true` with `nginx.ingress.kubernetes.io/backend-protocol: "HTTPS"` and `link.ingress.tls` | Clusters see the Ingress's certificate; the Ingress connects to the Controller over HTTPS. The feed is a long-lived response: raise the proxy read timeout (ingress-nginx: `nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"`) and turn off response buffering (`nginx.ingress.kubernetes.io/proxy-buffering: "off"`). |
+| Ingress, re-encrypting | `link.ingress.enabled: true` with `nginx.ingress.kubernetes.io/backend-protocol: "HTTPS"` and `link.ingress.tls` | Clusters see the Ingress's certificate, not the Controller's. It must come from a public authority, or from the same authority as the Controller's certificate (the one in the join key); otherwise the join fails. The Ingress connects to the Controller over HTTPS. The feed is a long-lived response: raise the proxy read timeout (ingress-nginx: `nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"`) and turn off response buffering (`nginx.ingress.kubernetes.io/proxy-buffering: "off"`). |
 | Inside the same Kubernetes cluster | default (`ClusterIP`) | `https://<release fullname>-link.<namespace>.svc` |
 
 The link is the only interface to publish. Never publish port 8080.

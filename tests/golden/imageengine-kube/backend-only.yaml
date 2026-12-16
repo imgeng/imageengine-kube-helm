@@ -774,7 +774,7 @@ spec:
               tier: fetcher
       containers:
         - name: fetcher
-          image: "docker.scientiamobile.com/iekube/imageengine-origin-fetcher.server:1.32.1@sha256:485cce0ecef64746030e16df5bc16444e0afb0be53fbfa84ecac4feafb527b72"
+          image: "docker.scientiamobile.com/iekube/imageengine-origin-fetcher.server:1.32.2"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
