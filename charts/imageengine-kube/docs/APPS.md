@@ -451,7 +451,7 @@ changed in each component's `env` map.
 | Processor | `IE_PROCESSOR_JOB_TIMEOUT` | `900s` | See [Time limits](#time-limits) |
 | Processor | `IE_PROCESSOR_HOOK_TIMEOUT_MAX` | `600s` | |
 | Processor | `IE_PROCESSOR_HTTP_WRITE_TIMEOUT` | `16m` (chart) | Not shorter than the job timeout |
-| Processor | `IE_PROCESSOR_HOOK_JXL_DISTANCE` | `0.5` | How visually lossless the JPEG XL sent to an app that reads it is (0 = lossless) |
+| Processor | `IE_PROCESSOR_HOOK_JXL_DISTANCE` | `0` (lossless) | The JPEG XL sent to an app that reads it: `0` is lossless; a value above 0 gives the lossy form, with a smaller file (higher loses more) |
 | Processor | `IE_PROCESSOR_HOOK_MAX_RESPONSE_SIZE_IN_MB` | `200` | The largest answer an app may give |
 | Object storage cache | `OSC_APPMETA_MAX_VALUE_BYTES` | `65536` | The largest value an app may store beside an image |
 | Object storage cache | `OSC_APPMETA_MAX_BYTES` | `262144` | All apps' values for one image |
