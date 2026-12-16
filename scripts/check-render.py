@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""Check the security and wiring invariants of a rendered chart.
+
+Used by scripts/test-charts.sh on every value set:
+
+    check-render.py --chart imageengine-kube --set full render.yaml
+
+The release is "t" in namespace "ie", as test-charts.sh renders it. Prints
+each broken invariant and exits 1 if there is any.
+"""
+
+import argparse
+import sys
+
+import yaml
+
+RELEASE = "t"
+
+# The operator interfaces of the Controller listen on 127.0.0.1:8080. No
+# Service, Ingress or route may lead to that port.
+OPERATOR_PORT = 8080
+# The Controller ports a Service may publish.
+CONTROLLER_PUBLISHABLE = {"internal", "link", 8081, 8443}
+
+# The component pods of the imageengine-kube chart, by tier label, and the
+# NATS role each connects as.
+COMPONENT_ROLES = {"edge": "edge", "backend": "backend", "object-storage": "osc"}
+
+# Release addresses that belong to the frontend or to the backend stack.
+FRONTEND_ADDRESSES = ["-edge", "-varnish"]
+BACKEND_ADDRESSES = ["-backend", "-osc", "-fetcher", "-processor"]
+
+
+def load(path):
+    with open(path) as f:
+        return [d for d in yaml.safe_load_all(f) if d]
+
+
+def pod_spec(doc):
+    kind = doc.get("kind")
+    if kind in ("Deployment", "StatefulSet", "Job", "DaemonSet"):
+        return doc["spec"]["template"]["spec"], doc["spec"]["template"]["metadata"].get("labels", {})
+    return None, None
+
+
+def containers(spec):
+    return (spec.get("initContainers") or []) + (spec.get("containers") or [])
+
+
+def env_of(container):
+    return container.get("env") or []
+
+
+def secret_refs(spec):
+    """(env var name, secret name, key) for every secretKeyRef in the pod."""
+    out = []
+    for c in containers(spec):
+        for e in env_of(c):
+            ref = (e.get("valueFrom") or {}).get("secretKeyRef")
+            if ref:
+                out.append((e["name"], ref.get("name"), ref.get("key")))
+    return out
+
+
+def secret_volumes(spec):
+    return {v["secret"]["secretName"] for v in spec.get("volumes") or [] if "secret" in v}
+
+
+def all_strings(obj):
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            yield from all_strings(k)
+            yield from all_strings(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from all_strings(v)
+
+
+def selects(selector, labels):
+    return bool(selector) and all(labels.get(k) == v for k, v in selector.items())
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--chart", required=True)
+    ap.add_argument("--set", required=True)
+    ap.add_argument("render")
+    args = ap.parse_args()
+
+    docs = load(args.render)
+    problems = []
+
+    def problem(msg):
+        problems.append(msg)
+
+    fullname = "%s-%s" % (RELEASE, args.chart)
+    nats_auth = None
+    controller_pods = []
+    workloads = []
+    for d in docs:
+        spec, labels = pod_spec(d)
+        if spec is None:
+            continue
+        workloads.append((d, spec, labels))
+        if labels.get("tier") == "controller":
+            controller_pods.append((d, spec, labels))
+
+    if not controller_pods:
+        problem("no Controller workload rendered")
+
+    # The Controller: operator listener on loopback, never a container port.
+    for d, spec, labels in controller_pods:
+        for c in containers(spec):
+            for p in c.get("ports") or []:
+                if p.get("containerPort") == OPERATOR_PORT:
+                    problem("%s declares container port %d" % (d["metadata"]["name"], OPERATOR_PORT))
+            for e in env_of(c):
+                if e["name"] == "IE_CONTROLLER_OPERATOR_ADDR" and not str(e.get("value", "")).startswith("127.0.0.1:"):
+                    problem("%s: IE_CONTROLLER_OPERATOR_ADDR is %r, not loopback" % (d["metadata"]["name"], e.get("value")))
+            names = [e["name"] for e in env_of(c)]
+            if c["name"] == "controller" and "IE_CONTROLLER_OPERATOR_ADDR" not in names:
+                problem("%s: IE_CONTROLLER_OPERATOR_ADDR is not set" % d["metadata"]["name"])
+            for e in env_of(c):
+                if "value" in e and e["value"] == "" and e["name"].startswith("IE_CONTROLLER_"):
+                    problem("%s: %s is set but empty (it would replace the binary's default)" % (d["metadata"]["name"], e["name"]))
+
+    # No Service leads to the operator port; a Service selecting the
+    # Controller publishes only its internal or link port.
+    services = {}
+    for d in docs:
+        if d.get("kind") != "Service":
+            continue
+        name = d["metadata"]["name"]
+        services[name] = d
+        sel = d["spec"].get("selector") or {}
+        for p in d["spec"].get("ports") or []:
+            if p.get("port") == OPERATOR_PORT or p.get("targetPort") == OPERATOR_PORT:
+                if any(selects(sel, labels) for _, _, labels in controller_pods):
+                    problem("Service %s publishes port %d of the Controller" % (name, OPERATOR_PORT))
+            if any(selects(sel, labels) for _, _, labels in controller_pods):
+                if p.get("targetPort") not in CONTROLLER_PUBLISHABLE:
+                    problem("Service %s publishes Controller port %r" % (name, p.get("targetPort")))
+
+    # Ingresses and routes: any backend that is a Controller Service must be
+    # the link.
+    controller_services = {
+        n for n, s in services.items()
+        if any(selects(s["spec"].get("selector") or {}, labels) for _, _, labels in controller_pods)
+    }
+    for d in docs:
+        if d.get("kind") == "Ingress":
+            for rule in d["spec"].get("rules") or []:
+                for path in (rule.get("http") or {}).get("paths") or []:
+                    svc = path["backend"]["service"]
+                    if svc["name"] in controller_services and svc["port"].get("name") != "link":
+                        problem("Ingress %s leads to Controller Service %s port %s" % (d["metadata"]["name"], svc["name"], svc["port"]))
+        if d.get("kind") == "HTTPRoute":
+            for rule in d["spec"].get("rules") or []:
+                for ref in rule.get("backendRefs") or []:
+                    if ref.get("name") in controller_services:
+                        problem("HTTPRoute %s leads to Controller Service %s" % (d["metadata"]["name"], ref["name"]))
+
+    for d, spec, labels in workloads:
+        name = d["metadata"]["name"]
+        tier = labels.get("tier")
+        is_controller = tier == "controller"
+        is_bootstrap = labels.get("app.kubernetes.io/component") == "controller-bootstrap"
+
+        # Only the Controller has the API key, the emitter or the API URL.
+        if not is_controller:
+            for env_name, secret, key in secret_refs(spec):
+                if secret == "ie-kube-api-key":
+                    problem("%s gets the API key (%s)" % (name, env_name))
+            for c in containers(spec):
+                for e in env_of(c):
+                    n = e["name"]
+                    if "EMITTER" in n or n.endswith("_API_KEY") or n.endswith("_API_URL") or "COREAPI" in n:
+                        problem("%s has %s; only the Controller may" % (name, n))
+            if "ie-kube-api-key" in secret_volumes(spec):
+                problem("%s mounts the API key" % name)
+
+        # The credential-key Secret: the Controller and the backend only.
+        vols = secret_volumes(spec)
+        for v in vols:
+            if v.endswith("-credential-keys") or v == "my-credential-keys":
+                if tier not in ("controller", "backend"):
+                    problem("%s mounts the credential-key Secret %s" % (name, v))
+        # The whole NATS auth Secret: the Controller only.
+        for v in vols:
+            if v.endswith("-nats-auth") or v == "my-nats-auth":
+                if not is_controller:
+                    problem("%s mounts the whole NATS auth Secret %s" % (name, v))
+
+        # Each component gets only its own NATS password.
+        if tier in COMPONENT_ROLES:
+            role = COMPONENT_ROLES[tier]
+            own = False
+            for env_name, secret, key in secret_refs(spec):
+                if secret and (secret.endswith("-nats-auth") or secret == "my-nats-auth"):
+                    if key != role:
+                        problem("%s gets the NATS password of role %s" % (name, key))
+                    else:
+                        own = True
+            if not own:
+                problem("%s gets no NATS password" % name)
+            # Its NATS and Controller addresses are this release's.
+            for c in containers(spec):
+                for e in env_of(c):
+                    if e["name"].endswith("_NATS_URL") and e.get("value") != "nats://%s-nats:4222" % fullname:
+                        problem("%s: %s is %r, not this release's NATS" % (name, e["name"], e.get("value")))
+                    if e["name"].endswith("_CONTROLLER_URL") and e.get("value") != "http://%s-controller:8081" % fullname:
+                        problem("%s: %s is %r, not this release's Controller" % (name, e["name"], e.get("value")))
+                    if e["name"].endswith("_NATS_USER") and e.get("value") != role:
+                        problem("%s: %s is %r, not %r" % (name, e["name"], e.get("value"), role))
+
+        # NATS: passwords as Secret references only.
+        if tier == "nats":
+            for c in containers(spec):
+                for e in env_of(c):
+                    if e["name"].startswith("NATS_PASSWORD_") and "value" in e:
+                        problem("%s: %s is inline" % (name, e["name"]))
+
+        if is_bootstrap and spec.get("automountServiceAccountToken") is not True:
+            problem("%s: the bootstrap Job needs its service account token" % name)
+
+    # No ConfigMap carries a password.
+    for d in docs:
+        if d.get("kind") == "ConfigMap":
+            for s in all_strings(d.get("data") or {}):
+                for line in s.splitlines():
+                    if "password" in line.lower() and "$NATS_PASSWORD_" not in line and not line.strip().startswith("#"):
+                        problem("ConfigMap %s has a password line: %s" % (d["metadata"]["name"], line.strip()))
+
+    # Each topology uses its own tier's addresses only.
+    if args.chart == "imageengine-kube":
+        tiers = {labels.get("tier") for _, _, labels in workloads}
+        frontend = "edge" in tiers
+        backend = "backend" in tiers
+        for d, spec, labels in workloads:
+            text = "\n".join(all_strings(spec))
+            if frontend and not backend:
+                for suffix in BACKEND_ADDRESSES:
+                    if fullname + suffix in text:
+                        problem("frontend-only: %s refers to %s%s" % (d["metadata"]["name"], fullname, suffix))
+            if backend and not frontend:
+                for suffix in FRONTEND_ADDRESSES:
+                    if fullname + suffix in text:
+                        problem("backend-only: %s refers to %s%s" % (d["metadata"]["name"], fullname, suffix))
+
+    if args.chart == "imageengine-controller-global":
+        for d, spec, labels in controller_pods:
+            names = {e["name"]: e.get("value") for c in containers(spec) for e in env_of(c)}
+            if names.get("IE_CONTROLLER_ROLE") != "global":
+                problem("%s: IE_CONTROLLER_ROLE is not global" % d["metadata"]["name"])
+
+    for p in problems:
+        print("  %s/%s: %s" % (args.chart, args.set, p), file=sys.stderr)
+    sys.exit(1 if problems else 0)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,23 @@
+# Full topology with the optional NetworkPolicies, the PodMonitor, the NATS
+# exporter and tracing on.
+metrics:
+  podMonitor:
+    enabled: true
+otel:
+  enabled: true
+  endpoint: http://otel-collector.observability:4317
+nats:
+  networkPolicy:
+    enabled: true
+    metricsFrom:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: monitoring
+  metrics:
+    exporter:
+      enabled: true
+controller:
+  networkPolicy:
+    enabled: true
+    egress:
+      enabled: true

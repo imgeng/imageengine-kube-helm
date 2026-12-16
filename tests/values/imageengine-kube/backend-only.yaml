@@ -1,0 +1,10 @@
+frontend:
+  enabled: false
+backendStack:
+  enabled: true
+nats:
+  networkPolicy:
+    enabled: true
+controller:
+  networkPolicy:
+    enabled: true

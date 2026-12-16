@@ -1,0 +1,22 @@
+# Unmanaged (air-gapped): a seed file, origin-credential Secrets, the web UI
+# off, MCP read-only, and both generated Secrets supplied by the operator, so
+# no bootstrap Job is rendered.
+controller:
+  mode: unmanaged
+  interfaces:
+    ui:
+      enabled: false
+    mcp:
+      readOnly: true
+  seed:
+    configMap: ie-seed
+  originCredentialSecrets:
+    - origin-a
+    - origin-b
+  existingSecrets:
+    natsAuth: my-nats-auth
+    credentialKeys: my-credential-keys
+  networkPolicy:
+    enabled: true
+    egress:
+      enabled: true

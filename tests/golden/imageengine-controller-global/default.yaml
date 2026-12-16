@@ -1,0 +1,556 @@
+---
+# Source: imageengine-controller-global/templates/nats-configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: t-imageengine-controller-global-nats-config
+  labels:
+    app: imageengine-controller-global
+    tier: nats
+data:
+  nats.conf: |
+    # Rendered by the imageengine-controller-global chart. Passwords come from the
+    # environment, not from this file.
+    server_name: $NATS_SERVER_NAME
+    port: 4222
+    http_port: 8222
+    pid_file: "/var/run/nats/nats.pid"
+    # Configuration values and purges are small; 1 MiB is NATS's default.
+    max_payload: 1048576
+    lame_duck_duration: "30s"
+    lame_duck_grace_period: "10s"
+
+    jetstream {
+      store_dir: "/data"
+      # 80% of nats.persistence.size.
+      max_file_store: 1717986918
+      # The Controller keeps everything on file; this bounds memory storage.
+      max_memory_store: 67108864
+    }
+    authorization {
+      users: [
+        {user: controller, password: $NATS_PASSWORD_CONTROLLER, permissions: {
+          publish: ">"
+          subscribe: ">"
+        }}
+      ]
+    }
+---
+# Source: imageengine-controller-global/templates/link-service.yaml
+# The link listener: the one interface of the global Controller published
+# outside its pod. Registered clusters connect to it over HTTPS; the
+# Controller terminates TLS itself with the certificate in link.tls.secretName
+# (README.md, "TLS for the link"). The operator interfaces (REST API, web UI,
+# MCP) stay on the pod's loopback address; reach them with
+#   kubectl port-forward deploy/t-imageengine-controller-global-controller 8080:8080
+apiVersion: v1
+kind: Service
+metadata:
+  name: t-imageengine-controller-global-link
+  labels:
+    app: imageengine-controller-global
+    tier: controller
+spec:
+  type: ClusterIP
+  ports:
+    - name: link
+      port: 443
+      targetPort: link
+      protocol: TCP
+  selector:
+    app: imageengine-controller-global
+    tier: controller
+    app.kubernetes.io/instance: "t"
+---
+# Source: imageengine-controller-global/templates/nats-service.yaml
+# The global Controller's NATS. Only the Controller connects to this
+# ClusterIP Service on 4222. Nothing outside the cluster needs it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: t-imageengine-controller-global-nats
+  labels:
+    app: imageengine-controller-global
+    tier: nats
+spec:
+  type: ClusterIP
+  ports:
+    - name: client
+      port: 4222
+      targetPort: client
+  selector:
+    app: imageengine-controller-global
+    tier: nats
+    app.kubernetes.io/instance: "t"
+---
+# Source: imageengine-controller-global/templates/nats-service.yaml
+# Headless Service governing the NATS StatefulSet. It gives each node a stable
+# name for the cluster routes (nats.replicas: 3). Not-ready nodes are published
+# so that the nodes of a starting cluster can find each other.
+apiVersion: v1
+kind: Service
+metadata:
+  name: t-imageengine-controller-global-nats-headless
+  labels:
+    app: imageengine-controller-global
+    tier: nats
+spec:
+  type: ClusterIP
+  clusterIP: None
+  publishNotReadyAddresses: true
+  ports:
+    - name: client
+      port: 4222
+      targetPort: client
+    - name: cluster
+      port: 6222
+      targetPort: cluster
+    - name: monitor
+      port: 8222
+      targetPort: monitor
+  selector:
+    app: imageengine-controller-global
+    tier: nats
+    app.kubernetes.io/instance: "t"
+---
+# Source: imageengine-controller-global/templates/controller-deployment.yaml
+# The global Controller (README.md): the same Controller as in every
+# ImageEngine Kube deployment, run with IE_CONTROLLER_ROLE=global. Registered
+# clusters connect to its link listener and take their configuration from it.
+#
+# Listeners:
+#   127.0.0.1:8080  REST API, web UI and MCP endpoint. Loopback only: reach it
+#                   with kubectl port-forward. No Service, Ingress or route
+#                   points at it, and it is not declared as a container port.
+#   :8443           The link for registered clusters (HTTPS, with the
+#                   certificate in link.tls.secretName); published by the
+#                   <release>-link Service and the optional Ingress.
+#   :8081           Internal: health.
+#   :9464           Prometheus metrics.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: t-imageengine-controller-global-controller
+  labels:
+    app: imageengine-controller-global
+    tier: controller
+spec:
+  replicas: 1
+  minReadySeconds: 0
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # Replicas coordinate through a lease in NATS, so a new pod can start
+      # beside the old one.
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: imageengine-controller-global
+      tier: controller
+      app.kubernetes.io/instance: "t"
+  template:
+    metadata:
+      labels:
+        app: imageengine-controller-global
+        tier: controller
+        app.kubernetes.io/instance: "t"
+    spec:
+      # The Controller does not call the Kubernetes API.
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      imagePullSecrets:
+        - name: ie-kube-image-pull
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: imageengine-controller-global
+              tier: controller
+              app.kubernetes.io/instance: "t"
+      containers:
+        - name: controller
+          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.0.0"
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop:
+              - ALL
+          resources:
+            limits:
+              memory: 512Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          ports:
+            # The operator listener (127.0.0.1:8080) is deliberately absent.
+            - containerPort: 8443
+              name: link
+            - containerPort: 8081
+              name: internal
+            - containerPort: 9464
+              name: metrics
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: internal
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          env:
+            - name: IE_CONTROLLER_ROLE
+              value: global
+            # Listeners. The operator listener is pinned to loopback here.
+            - name: IE_CONTROLLER_OPERATOR_ADDR
+              value: "127.0.0.1:8080"
+            - name: IE_CONTROLLER_INTERNAL_ADDR
+              value: ":8081"
+            - name: IE_CONTROLLER_METRICS_ADDR
+              value: ":9464"
+            - name: IE_CONTROLLER_LINK_ADDR
+              value: ":8443"
+            - name: IE_CONTROLLER_LINK_TLS_CERT_FILE
+              value: /etc/imageengine/link-tls/tls.crt
+            - name: IE_CONTROLLER_LINK_TLS_KEY_FILE
+              value: /etc/imageengine/link-tls/tls.key
+            # This release's NATS, as the user "controller".
+            - name: IE_CONTROLLER_NATS_URL
+              value: "nats://t-imageengine-controller-global-nats:4222"
+            - name: IE_CONTROLLER_NATS_AUTH_DIR
+              value: /etc/imageengine/nats-auth
+            - name: IE_CONTROLLER_NATS_REPLICAS
+              value: "1"
+            - name: IE_CONTROLLER_CREDENTIAL_KEYS_DIR
+              value: /etc/imageengine/credential-keys
+            - name: IE_CONTROLLER_MODE
+              value: "unmanaged"
+            # Operator interfaces.
+            - name: IE_CONTROLLER_REST_ENABLED
+              value: "true"
+            - name: IE_CONTROLLER_UI_ENABLED
+              value: "true"
+            - name: IE_CONTROLLER_MCP_ENABLED
+              value: "true"
+            - name: IE_CONTROLLER_MCP_READ_ONLY
+              value: "false"
+            
+            
+            - name: IE_CONTROLLER_SENTRY_ENV
+              value: "production"
+            
+            - name: ENVIRONMENT
+              value: "production"
+            - name: PROVIDER
+              value: "custom"
+            - name: PRODUCT
+              value: "imageengine"
+            - name: HOST_ID
+              value: "k8s-pod"
+            
+            # Env vars below this line are from values.yaml
+            
+          volumeMounts:
+            - name: nats-auth
+              mountPath: /etc/imageengine/nats-auth
+              readOnly: true
+            - name: credential-keys
+              mountPath: /etc/imageengine/credential-keys
+              readOnly: true
+            - name: link-tls
+              mountPath: /etc/imageengine/link-tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        # Until the bootstrap Job has created these Secrets, and the link's
+        # TLS Secret exists, the pod waits in ContainerCreating.
+        - name: nats-auth
+          secret:
+            secretName: t-imageengine-controller-global-nats-auth
+        - name: credential-keys
+          secret:
+            secretName: t-imageengine-controller-global-credential-keys
+        - name: link-tls
+          secret:
+            secretName: t-imageengine-controller-global-link-tls
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+# Source: imageengine-controller-global/templates/nats-statefulset.yaml
+# The global Controller's NATS: the Controller keeps the fleet's
+# configuration in JetStream key-value buckets on this volume. One node by
+# default; nats.replicas: 3 forms a cluster that keeps working when one node
+# is lost.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: t-imageengine-controller-global-nats
+  labels:
+    app: imageengine-controller-global
+    tier: nats
+spec:
+  serviceName: t-imageengine-controller-global-nats-headless
+  replicas: 1
+  # The nodes of a cluster find each other through the headless Service; start
+  # them together so that they can form the cluster.
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app: imageengine-controller-global
+      tier: nats
+      app.kubernetes.io/instance: "t"
+  template:
+    metadata:
+      labels:
+        app: imageengine-controller-global
+        tier: nats
+        app.kubernetes.io/instance: "t"
+      annotations:
+        # Restart NATS when its configuration changes.
+        checksum/config: ab537c81aad52c701bb2e61e4c817924f2a9f6a6c68fb7d6a8f9e378af3a181b
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      imagePullSecrets:
+        - name: ie-kube-image-pull
+      containers:
+        - name: nats
+          image: "docker.scientiamobile.com/iekube/nats:2.15.4"
+          imagePullPolicy: Always
+          args:
+            - --config
+            - /etc/nats-config/nats.conf
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop:
+              - ALL
+          resources:
+            limits:
+              memory: 512Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          ports:
+            - containerPort: 4222
+              name: client
+            - containerPort: 6222
+              name: cluster
+            - containerPort: 8222
+              name: monitor
+          env:
+            - name: NATS_SERVER_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            # Keep the Go heap inside the container's memory limit (90% of it).
+            - name: GOMEMLIMIT
+              value: "483183821"
+            - name: NATS_PASSWORD_CONTROLLER
+              valueFrom:
+                secretKeyRef:
+                  name: t-imageengine-controller-global-nats-auth
+                  key: controller
+          # /healthz answers once the server and JetStream are up. A starting
+          # node of a cluster may first catch up with the others, so the
+          # startup probe allows it up to 15 minutes.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: monitor
+            periodSeconds: 10
+            failureThreshold: 90
+          readinessProbe:
+            httpGet:
+              path: /healthz?js-server-only=true
+              port: monitor
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz?js-enabled-only=true
+              port: monitor
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nats-config
+              readOnly: true
+            - name: pid
+              mountPath: /var/run/nats
+            - name: nats-data
+              mountPath: /data
+      volumes:
+        - name: config
+          configMap:
+            name: t-imageengine-controller-global-nats-config
+        - name: pid
+          emptyDir:
+            sizeLimit: 1Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: nats-data
+        labels:
+          app: imageengine-controller-global
+          tier: nats
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 2Gi
+        storageClassName: standard
+---
+# Source: imageengine-controller-global/templates/controller-bootstrap-job.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: t-imageengine-controller-global-controller-bootstrap
+  labels:
+    app.kubernetes.io/name: imageengine-controller-global
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/component: controller-bootstrap
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-20"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+---
+# Source: imageengine-controller-global/templates/controller-bootstrap-job.yaml
+# The least the bootstrap needs: read and update the two named Secrets (it
+# adds a missing key with an update that carries the resourceVersion), and
+# create Secrets. Kubernetes cannot limit "create" to a name (the name is not
+# known when the request is authorized), so create applies to any Secret in
+# this namespace. The Role is a hook resource and is deleted with the Job's
+# ServiceAccount once the Job has succeeded, so no permission remains.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: t-imageengine-controller-global-controller-bootstrap
+  labels:
+    app.kubernetes.io/name: imageengine-controller-global
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/component: controller-bootstrap
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-20"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames:
+      - t-imageengine-controller-global-nats-auth
+      - t-imageengine-controller-global-credential-keys
+    verbs: ["get", "update"]
+---
+# Source: imageengine-controller-global/templates/controller-bootstrap-job.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: t-imageengine-controller-global-controller-bootstrap
+  labels:
+    app.kubernetes.io/name: imageengine-controller-global
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/component: controller-bootstrap
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-15"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: t-imageengine-controller-global-controller-bootstrap
+subjects:
+  - kind: ServiceAccount
+    name: t-imageengine-controller-global-controller-bootstrap
+    namespace: ie
+---
+# Source: imageengine-controller-global/templates/controller-bootstrap-job.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: t-imageengine-controller-global-controller-bootstrap
+  labels:
+    app.kubernetes.io/name: imageengine-controller-global
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/component: controller-bootstrap
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 6
+  activeDeadlineSeconds: 600
+  # Helm deletes the Job when it succeeds. Applied without Helm, a finished
+  # Job is removed after 10 minutes so that the next apply can create it again.
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      # Deliberately without the chart's app label, so that the chart's
+      # NetworkPolicies and PodMonitor never select this pod.
+      labels:
+        app.kubernetes.io/name: imageengine-controller-global
+        app.kubernetes.io/instance: "t"
+        app.kubernetes.io/component: controller-bootstrap
+    spec:
+      serviceAccountName: t-imageengine-controller-global-controller-bootstrap
+      # The bootstrap calls the Kubernetes API with this token.
+      automountServiceAccountToken: true
+      restartPolicy: OnFailure
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      imagePullSecrets:
+        - name: ie-kube-image-pull
+      containers:
+        - name: bootstrap
+          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.0.0"
+          imagePullPolicy: Always
+          args:
+            - bootstrap
+            - --nats-auth-secret
+            - t-imageengine-controller-global-nats-auth
+            - --credential-keys-secret
+            - t-imageengine-controller-global-credential-keys
+            # Added to the Secrets it creates, to find them later. The command
+            # also labels them app.kubernetes.io/managed-by=ie-controller-bootstrap.
+            - --labels=app.kubernetes.io/name=imageengine-controller-global,app.kubernetes.io/instance=t
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop:
+              - ALL
+          resources:
+            limits:
+              memory: 64Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
