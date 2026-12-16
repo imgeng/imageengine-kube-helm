@@ -92,7 +92,7 @@ endpoint, and nothing else.
 
 | Port | | Reached by |
 |---|---|---|
-| 8081 (`internal`) | Only health (readiness and liveness) and the snapshot that the edge, the backend and the app worker read when NATS is unavailable at their start. Nothing on it changes the Controller; the log level is on the loopback operator listener. | The `<release>-imageengine-kube-controller` ClusterIP Service: this release's edge, backend and app worker, and the kubelet |
+| 8081 (`internal`) | Only health (readiness and liveness) and the snapshot that the edge and the backend read when NATS is unavailable at their start. Nothing on it changes the Controller; the log level is on the loopback operator listener. | The `<release>-imageengine-kube-controller` ClusterIP Service: this release's edge and backend, and the kubelet |
 | 9464 (`metrics`) | Prometheus metrics | Your Prometheus (see [MONITORING.md](MONITORING.md)) |
 
 ## Settings per pod
@@ -105,7 +105,7 @@ The chart sets these; each can be overridden in the component's `env` map.
 | Edge | `EDGE_NATS_URL`, `EDGE_NATS_USER=edge`, `EDGE_NATS_PASSWORD` (the `edge` key only), `EDGE_CONTROLLER_URL` |
 | Backend | `IE_BACKEND_NATS_URL`, `IE_BACKEND_NATS_USER=backend`, `IE_BACKEND_NATS_PASSWORD` (the `backend` key only), `IE_BACKEND_CONTROLLER_URL`, `IE_BACKEND_CREDENTIAL_KEYS_DIR` |
 | Object storage cache | `OSC_NATS_URL`, `OSC_NATS_USER=osc`, `OSC_NATS_PASSWORD` (the `osc` key only) |
-| App worker ([APPS.md](APPS.md)) | `IE_APPWORKER_NATS_URL`, `IE_APPWORKER_NATS_USER=appworker`, `IE_APPWORKER_NATS_PASSWORD` (the `appworker` key only), `IE_APPWORKER_CONTROLLER_URL`, `IE_APPWORKER_METRICS_ADDR` |
+| App worker ([APPS.md](APPS.md)) | `IE_APPWORKER_NATS_URL`, `IE_APPWORKER_NATS_USER=appworker`, `IE_APPWORKER_NATS_PASSWORD` (the `appworker` key only), `IE_APPWORKER_METRICS_ADDR`; the app worker reads the app lists from NATS only, never from the Controller |
 
 Every address is this release's own: `nats://<fullname>-nats:4222` and
 `http://<fullname>-controller:8081`.
@@ -279,7 +279,7 @@ All are off by default.
 | Value | Effect |
 |---|---|
 | `nats.networkPolicy.enabled` | NATS accepts clients only from this release's Controller, edge, backend, object storage cache and app worker; the cluster port only from its own nodes; metrics only from `nats.networkPolicy.metricsFrom`. |
-| `controller.networkPolicy.enabled` | The Controller's internal port only from this release's edge, backend and app worker; metrics only from `controller.networkPolicy.metricsFrom`. |
+| `controller.networkPolicy.enabled` | The Controller's internal port only from this release's edge and backend; metrics only from `controller.networkPolicy.metricsFrom`. |
 | `controller.networkPolicy.egress.enabled` | The Controller may reach DNS, this release's NATS and, with tracing on, the OTLP port. In web-managed mode it may also reach `egress.to` on `egress.ports` (default: anywhere on 443, for the emitter and the ImageEngine API; narrow it to their addresses if your policy needs that). Where a backend runs, it may reach your apps to fetch their manifests: `egress.apps.to` on `egress.apps.ports` (default: any pod in the cluster, on any port; see [APPS.md](APPS.md#network-policies)). Add other destinations under `egress.extra`. |
 
 Kubelet probes and `kubectl port-forward` keep working under these policies.

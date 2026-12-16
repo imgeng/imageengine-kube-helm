@@ -10,7 +10,7 @@ port-forward reaches the pod's loopback address from inside the pod.
 {{- $full := include "imageengine.fullname" . }}
 {{- $components := list }}
 {{- if .Values.frontend.enabled }}{{ $components = append $components "edge" }}{{ end }}
-{{- if .Values.backendStack.enabled }}{{ $components = concat $components (list "backend" "app-worker") }}{{ end }}
+{{- if .Values.backendStack.enabled }}{{ $components = append $components "backend" }}{{ end }}
 {{- if .Values.nats.networkPolicy.enabled }}
 # NATS: clients only from this release's Controller and components, the
 # cluster port only from its own nodes, metrics only from metricsFrom.
@@ -59,10 +59,10 @@ spec:
 {{- if $np.enabled }}
 ---
 # The Controller's internal listener (health and the component snapshot,
-# nothing that changes the Controller) only from this release's edge, backend
-# and app worker; metrics only from metricsFrom. The operator listener (REST
-# API, UI, MCP and the log level) is on the pod's loopback address and
-# unreachable over the network in any case.
+# nothing that changes the Controller) only from this release's edge and
+# backend; metrics only from metricsFrom. The operator listener (REST API,
+# UI, MCP and the log level) is on the pod's loopback address and unreachable
+# over the network in any case.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

@@ -51,6 +51,23 @@ LIVENESS = {"edge": ("/livez", 9464), "backend": ("/api/v1/live", 8000), "app-wo
 # The pods an app's NetworkPolicy selects (docs/APPS.md): each carries app,
 # tier and app.kubernetes.io/instance.
 APP_PEER_TIERS = {"processor", "app-worker", "controller"}
+# The app worker's own settings (the binary's full list): any other
+# IE_APPWORKER_* is one it does not read. It has no tracing and no Controller
+# address: it reads the app lists from NATS only.
+APPWORKER_SETTINGS = {
+    "IE_APPWORKER_NATS_URL", "IE_APPWORKER_NATS_USER", "IE_APPWORKER_NATS_PASSWORD",
+    "IE_APPWORKER_METRICS_ADDR", "IE_APPWORKER_LOGLEVEL", "IE_APPWORKER_CONCURRENCY",
+    "IE_APPWORKER_HOOK_TIMEOUT_MAX", "IE_APPWORKER_RESPONSE_MAX_BYTES",
+    "IE_APPWORKER_METADATA_VALUE_MAX_BYTES", "IE_APPWORKER_METADATA_PATCH_MAX_BYTES",
+    "IE_APPWORKER_SHUTDOWN_TIMEOUT", "IE_APPWORKER_SENTRY_DSN", "IE_APPWORKER_SENTRY_ENV",
+}
+# The object storage cache client's settings, which the app worker takes from
+# the backend.
+OSC_CLIENT_ENV = (
+    "OSCCLIENT_SRV_NAME", "OSCCLIENT_HASH", "IE_OSC_URL", "IE_OSC_TIMEOUT", "IE_OSC_MAX_CONN",
+    "OSCCLIENT_SRV_PORTNAME", "OSCCLIENT_MAINDOMAIN", "OSCCLIENT_ENVCONFIG",
+)
+APPWORKER_SHUTDOWN_DEFAULT = 25.0
 # The backend's direct API (uploads): no authentication, so only its own
 # ClusterIP Service may publish it, and no Ingress or route may lead to it.
 DIRECT_PORTS = {"direct", 9091}
@@ -121,6 +138,20 @@ def removed_env(chart):
 def http_probe(probe):
     get = (probe or {}).get("httpGet") or {}
     return get.get("path"), get.get("port")
+
+
+GO_DURATION_UNITS = {"ns": 1e-9, "us": 1e-6, "\u00b5s": 1e-6, "ms": 1e-3, "s": 1.0, "m": 60.0, "h": 3600.0}
+
+
+def go_duration_seconds(text):
+    """A Go duration ("25s", "1m30s") in seconds, or None."""
+    text = str(text).strip()
+    if text == "0":
+        return 0.0
+    parts = re.findall(r"([0-9]+(?:\.[0-9]+)?)(ns|us|\u00b5s|ms|s|m|h)", text)
+    if not parts or "".join(n + u for n, u in parts) != text:
+        return None
+    return sum(float(n) * GO_DURATION_UNITS[u] for n, u in parts)
 
 
 def selects(selector, labels):
@@ -338,6 +369,47 @@ def main():
                 for k, v in (("app", "imageengine-kube"), ("tier", tier), ("app.kubernetes.io/instance", RELEASE)):
                     if labels.get(k) != v:
                         problem("%s: pod label %s is %r, want %r" % (d["metadata"]["name"], k, labels.get(k), v))
+
+        # The app worker: only settings the binary reads, the backend's cache
+        # client, a grace period longer than its shutdown bound, and no way to
+        # the Controller's internal listener (it has no use for it).
+        backend_env = {}
+        for d, spec, labels in workloads:
+            if labels.get("tier") == "backend":
+                backend_env = {e["name"]: e for c in containers(spec) for e in env_of(c)}
+        for d, spec, labels in workloads:
+            if labels.get("tier") != "app-worker":
+                continue
+            name = d["metadata"]["name"]
+            env = {e["name"]: e for c in containers(spec) for e in env_of(c)}
+            for n in env:
+                if n.startswith("IE_APPWORKER_") and n not in APPWORKER_SETTINGS:
+                    problem("%s: renders %s, which the app worker does not read" % (name, n))
+                if "OTEL" in n or n.endswith("_CONTROLLER_URL"):
+                    problem("%s: renders %s; the app worker has no tracing and no Controller address" % (name, n))
+            for n in OSC_CLIENT_ENV:
+                if n in backend_env and n not in env:
+                    problem("%s: no %s, which the backend has" % (name, n))
+            for n in ("OSCCLIENT_SRV_NAME", "OSCCLIENT_HASH"):
+                if n in backend_env and env.get(n) != backend_env[n]:
+                    problem("%s: %s is %r, the backend's is %r" % (name, n, env.get(n), backend_env[n]))
+            raw = (env.get("IE_APPWORKER_SHUTDOWN_TIMEOUT") or {}).get("value")
+            bound = go_duration_seconds(raw) if raw else APPWORKER_SHUTDOWN_DEFAULT
+            grace = spec.get("terminationGracePeriodSeconds")
+            if bound is None:
+                problem("%s: IE_APPWORKER_SHUTDOWN_TIMEOUT %r does not parse" % (name, raw))
+            elif not isinstance(grace, int) or grace <= bound:
+                problem("%s: terminationGracePeriodSeconds is %r, not longer than the %gs shutdown bound" % (name, grace, bound))
+            for c in spec.get("containers") or []:
+                if http_probe(c.get("startupProbe")) != LIVENESS["app-worker"]:
+                    problem("%s: startup probe is %r, want %r" % (name, http_probe(c.get("startupProbe")), LIVENESS["app-worker"]))
+        for d in docs:
+            if d.get("kind") != "NetworkPolicy" or d["metadata"]["name"] != "%s-controller" % fullname:
+                continue
+            for rule in (d["spec"].get("ingress") or []):
+                for peer in rule.get("from") or []:
+                    if ((peer.get("podSelector") or {}).get("matchLabels") or {}).get("tier") == "app-worker":
+                        problem("%s admits the app worker to the Controller" % d["metadata"]["name"])
 
         # The backend's direct API and admin port.
         backend_labels = [labels for _, _, labels in workloads if labels.get("tier") == "backend"]

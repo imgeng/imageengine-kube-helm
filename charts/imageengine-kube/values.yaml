@@ -487,9 +487,9 @@ controller:
   tolerations: []
   affinity: {}
   # Optional NetworkPolicies (off by default):
-  #   enabled: only this release's edge, backend and app worker may reach the
-  #            internal listener (8081), and only the peers in metricsFrom the
-  #            metrics port. kubectl port-forward is not affected.
+  #   enabled: only this release's edge and backend may reach the internal
+  #            listener (8081), and only the peers in metricsFrom the metrics
+  #            port. kubectl port-forward is not affected.
   #   egress.enabled: the Controller may connect only to DNS, this release's
   #            NATS, your OTLP collector (with otel.enabled), in web-managed
   #            mode `egress.to` on `egress.ports`, and where a backend runs
@@ -967,12 +967,26 @@ appWorker:
   nodeSelector: {}
   tolerations: []
   affinity: {}
-  # Extra app worker env vars; any setting of the worker may be set here.
-  # The chart sets IE_APPWORKER_NATS_URL, IE_APPWORKER_NATS_USER (appworker),
-  # IE_APPWORKER_NATS_PASSWORD (the appworker key of the NATS auth Secret
-  # only), IE_APPWORKER_CONTROLLER_URL, IE_APPWORKER_METRICS_ADDR
-  # (0.0.0.0:9464), the object storage cache client (OSCCLIENT_*) and
-  # IE_PROCESSOR_URL; IE_APPWORKER_SENTRY_DSN comes from sentry.BACKEND_DSN.
+  # Extra app worker env vars; any setting of the worker may be set here
+  # (docs/APPS.md, "Settings"). The chart sets IE_APPWORKER_NATS_URL,
+  # IE_APPWORKER_NATS_USER (appworker), IE_APPWORKER_NATS_PASSWORD (the
+  # appworker key of the NATS auth Secret only), IE_APPWORKER_METRICS_ADDR
+  # (0.0.0.0:9464), OSCCLIENT_SRV_NAME, OSCCLIENT_HASH, IE_PROCESSOR_URL and
+  # the identity (ENVIRONMENT, HOST_ID, ...); IE_APPWORKER_SENTRY_DSN comes
+  # from sentry.BACKEND_DSN and IE_APPWORKER_SENTRY_ENV from
+  # imageengine.environment. The cache client's settings in backend.env
+  # (IE_OSC_URL, IE_OSC_TIMEOUT, IE_OSC_MAX_CONN, OSCCLIENT_SRV_PORTNAME,
+  # OSCCLIENT_MAINDOMAIN, OSCCLIENT_ENVCONFIG) are copied here unless set here.
+  # The pod's terminationGracePeriodSeconds is IE_APPWORKER_SHUTDOWN_TIMEOUT
+  # (default 25s) plus 15 s.
+  # default:info
+  # IE_APPWORKER_LOGLEVEL:
+  # Jobs one pod runs at once. default:8
+  # IE_APPWORKER_CONCURRENCY:
+  # The longest an app's call may take. default:600s
+  # IE_APPWORKER_HOOK_TIMEOUT_MAX:
+  # The Processor's timeout, also the limit of one conversion. default:60s
+  # IE_PROCESSOR_TIMEOUT:
   env: {}
 
 ###################################################

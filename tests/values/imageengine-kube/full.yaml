@@ -28,6 +28,11 @@ appWorker:
   replicaCount: 2
   env:
     IE_APPWORKER_LOGLEVEL: debug
+    IE_APPWORKER_SHUTDOWN_TIMEOUT: 1m30s
+backend:
+  env:
+    # The app worker takes the backend's cache client settings.
+    IE_OSC_TIMEOUT: 5s
 processor:
   env:
     IE_PROCESSOR_JOB_TIMEOUT: 20m

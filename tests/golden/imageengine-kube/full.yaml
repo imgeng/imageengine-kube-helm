@@ -66,10 +66,10 @@ spec:
 ---
 # Source: imageengine-kube/templates/controller-networkpolicy.yaml
 # The Controller's internal listener (health and the component snapshot,
-# nothing that changes the Controller) only from this release's edge, backend
-# and app worker; metrics only from metricsFrom. The operator listener (REST
-# API, UI, MCP and the log level) is on the pod's loopback address and
-# unreachable over the network in any case.
+# nothing that changes the Controller) only from this release's edge and
+# backend; metrics only from metricsFrom. The operator listener (REST API,
+# UI, MCP and the log level) is on the pod's loopback address and unreachable
+# over the network in any case.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -96,11 +96,6 @@ spec:
             matchLabels:
               app: imageengine-kube
               tier: backend
-              app.kubernetes.io/instance: "t"
-        - podSelector:
-            matchLabels:
-              app: imageengine-kube
-              tier: app-worker
               app.kubernetes.io/instance: "t"
       ports:
         - port: 8081
@@ -614,6 +609,7 @@ spec:
     spec:
       # The worker does not call the Kubernetes API.
       automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 105
       securityContext:
         runAsUser: 65532
         runAsGroup: 65532
@@ -652,8 +648,10 @@ spec:
           ports:
             - containerPort: 9464
               name: metrics
-          # Readiness waits for NATS and the app lists; liveness never
-          # depends on NATS, so waiting for it does not restart the pod.
+          # Readiness: 503 until the app lists have loaded from NATS, then
+          # 200 (also before the job stream's consumers are bound). Liveness
+          # is 200 whenever the process serves HTTP and never depends on NATS,
+          # so waiting for it does not restart the pod.
           readinessProbe:
             httpGet:
               path: /api/v1/health
@@ -675,9 +673,9 @@ spec:
             failureThreshold: 3
           env:
             # The app lists and the job stream: this release's NATS, as the
-            # appworker role (its own key of the NATS auth Secret only), and
-            # the Controller's internal listener for a snapshot of the app
-            # lists when NATS is down at start.
+            # appworker role (its own key of the NATS auth Secret only). The
+            # worker has no other source for them: it needs NATS for the
+            # stream anyway.
             
             - name: IE_APPWORKER_NATS_URL
               value: "nats://t-imageengine-kube-nats:4222"
@@ -689,14 +687,14 @@ spec:
                   name: t-imageengine-kube-nats-auth
                   key: appworker
             
-            - name: IE_APPWORKER_CONTROLLER_URL
-              value: "http://t-imageengine-kube-controller:8081"
-            
             - name: IE_APPWORKER_METRICS_ADDR
               value: "0.0.0.0:9464"
             # The object storage cache (the origin image, and where an app's
-            # answer is written) and the Processor (conversions for apps), as
-            # the backend reaches them.
+            # answer is written) and the Processor (conversions for apps),
+            # under the backend's names. The cache client is the backend's
+            # (its settings in backend.env are copied, see above); the
+            # Processor's IE_PROCESSOR_TIMEOUT (60s, also the limit of a
+            # convert call) and IE_PROCESSOR_MAX_CONN are the worker's own.
             - name: OSCCLIENT_SRV_NAME
               value: "t-imageengine-kube-osc-headless.ie.svc.cluster.local"
             - name: OSCCLIENT_HASH
@@ -704,7 +702,9 @@ spec:
             
             - name: IE_PROCESSOR_URL
               value: "http://t-imageengine-kube-processor:80"
-            # It ships in the backend image, so it reports to the backend's DSN.
+            # It ships in the backend image, so it reports to the backend's
+            # DSN. Unset (sentry.BACKEND_DSN empty), the worker's default,
+            # "none", keeps Sentry off.
             
             
             - name: ENVIRONMENT
@@ -718,17 +718,15 @@ spec:
             
             - name: IE_APPWORKER_SENTRY_ENV
               value: "testing"
-            
-            - name: IE_APPWORKER_OTEL_ENABLED
-              value: "true"
-            - name: OTEL_EXPORTER_OTLP_ENDPOINT
-              value: "http://otel-collector.observability:4317"
-            - name: OTEL_RESOURCE_ATTRIBUTES
-              value: "deployment.environment=testing"
-            # Env vars below this line are from values.yaml
+            # Env vars below this line are from values.yaml (appWorker.env, and
+            # the cache client's settings from backend.env)
             
             - name: IE_APPWORKER_LOGLEVEL
               value: "debug"
+            - name: IE_APPWORKER_SHUTDOWN_TIMEOUT
+              value: "1m30s"
+            - name: IE_OSC_TIMEOUT
+              value: "5s"
 ---
 # Source: imageengine-kube/templates/backend-deployment.yaml
 # ImageEngine Kube Backend Deployment
@@ -899,6 +897,8 @@ spec:
               value: "false"
             - name: IE_ORIGINFETCHER_MAX_CONN
               value: "5000"
+            - name: IE_OSC_TIMEOUT
+              value: "5s"
           volumeMounts:
             - name: credential-keys
               mountPath: /etc/imageengine/credential-keys

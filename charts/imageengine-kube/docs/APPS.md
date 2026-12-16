@@ -336,15 +336,15 @@ The chart adds no default-deny policy. If your cluster runs one, allow:
 | App worker | This release's NATS (`<release>-nats`) | 4222 |
 | App worker | The object storage cache pods | 8000 |
 | App worker | The Processor pods | 8000 |
-| App worker | This release's Controller (`<release>-controller`) | 8081 |
 | App worker | Your apps' Services | The apps' ports |
 | Controller | Your apps' Services, to fetch a manifest | The apps' ports |
 | Your services | The backend's direct API | 9091 |
 
 The chart's own optional policies already account for the app worker and the apps:
 
-- `nats.networkPolicy.enabled` and `controller.networkPolicy.enabled` let the app worker
-  reach NATS and the Controller's internal port.
+- `nats.networkPolicy.enabled` lets the app worker reach NATS. The worker reads the app
+  lists only from NATS, never from the Controller, so `controller.networkPolicy.enabled`
+  does not admit it.
 - `controller.networkPolicy.egress.enabled` lets the Controller reach
   `controller.networkPolicy.egress.apps.to` on `.ports`: by default any pod in the
   cluster on any port, and nothing outside it. Narrow it to your apps:
@@ -419,8 +419,9 @@ The app worker is scraped like every other pod (`tier="app-worker"`; see
 
 | Metric | Labels | |
 |---|---|---|
-| `imageengine_appworker_jobs_total` | `engine`, `app_id`, `outcome` | Jobs by outcome: `done`, `stale`, `refused`, `invalid_response`, `retried`, `dropped` |
-| `imageengine_appworker_job_duration_seconds` | `app_id` | Time of one call |
+| `imageengine_appworker_jobs_total` | `engine`, `app_id`, `outcome` | Deliveries of jobs by outcome: `done`, `stale`, `refused`, `invalid_response`, `retried`, `dropped`, `cancelled`, `not_applicable` |
+| `imageengine_appworker_job_duration_seconds` | `app_id` | Time of one delivery of a job |
+| `imageengine_appworker_events_total` | `result` | Storage events read: `published`, `retried`, `dropped`, `invalid` |
 | `imageengine_processor_hook_calls_total` | `app_id`, `stage`, `outcome` | The Processor's calls of apps: `ok`, `cached`, `not_applicable`, `skipped` |
 | `imageengine_processor_hook_duration_seconds` | `app_id`, `stage` | |
 | `imageengine_backend_app_events_total` | `engine`, `result` | Stored images announced to the app worker: `published`, `refused`, `error` |
@@ -454,7 +455,21 @@ changed in each component's `env` map.
 | Object storage cache | `OSC_APPMETA_MAX_VALUE_BYTES` | `65536` | The largest value an app may store beside an image |
 | Object storage cache | `OSC_APPMETA_MAX_BYTES` | `262144` | All apps' values for one image |
 | Controller | `IE_CONTROLLER_APP_JOBS_MAX_BYTES` | `67108864` (64 MiB, chart) | The app job stream in NATS |
-| App worker | `IE_APPWORKER_NATS_URL`, `_NATS_USER`, `_NATS_PASSWORD`, `_CONTROLLER_URL`, `_METRICS_ADDR`, `OSCCLIENT_*`, `IE_PROCESSOR_URL` | | Set by the chart; anything else under `appWorker.env` |
+| App worker | `IE_APPWORKER_NATS_URL`, `IE_APPWORKER_NATS_USER`, `IE_APPWORKER_NATS_PASSWORD` | This release's NATS, user `appworker` | Set by the chart (the password is the `appworker` key of the NATS auth Secret) |
+| App worker | `IE_APPWORKER_METRICS_ADDR` | `0.0.0.0:9464` | Set by the chart. `/metrics`, `/api/v1/health` (readiness: 503 until the app lists have loaded from NATS) and `/api/v1/live` (liveness) |
+| App worker | `IE_APPWORKER_LOGLEVEL` | `info` | |
+| App worker | `IE_APPWORKER_CONCURRENCY` | `8` | Jobs one pod runs at once |
+| App worker | `IE_APPWORKER_HOOK_TIMEOUT_MAX` | `600s` | The longest an app's call may take, whatever its manifest asks |
+| App worker | `IE_APPWORKER_RESPONSE_MAX_BYTES` | `1048576` (1 MiB) | The largest answer an app may give |
+| App worker | `IE_APPWORKER_METADATA_VALUE_MAX_BYTES` | `65536` | The largest value an app may store beside an image |
+| App worker | `IE_APPWORKER_METADATA_PATCH_MAX_BYTES` | `262144` | All of one answer's values |
+| App worker | `IE_APPWORKER_SHUTDOWN_TIMEOUT` | `25s` | How long running jobs get to finish on shutdown; the chart sets the pod's `terminationGracePeriodSeconds` to this plus 15 s |
+| App worker | `IE_APPWORKER_SENTRY_DSN`, `IE_APPWORKER_SENTRY_ENV` | `none` (off), `development` | From `sentry.BACKEND_DSN` and `imageengine.environment` when set |
+| App worker | `OSCCLIENT_SRV_NAME`, `OSCCLIENT_HASH` | This release's object storage cache | Set by the chart, as for the backend |
+| App worker | `IE_OSC_URL`, `IE_OSC_TIMEOUT`, `IE_OSC_MAX_CONN`, `OSCCLIENT_SRV_PORTNAME`, `OSCCLIENT_MAINDOMAIN`, `OSCCLIENT_ENVCONFIG` | The backend's defaults | Copied from `backend.env` when set there, unless `appWorker.env` sets them |
+| App worker | `IE_PROCESSOR_URL` | This release's Processor | Set by the chart |
+| App worker | `IE_PROCESSOR_TIMEOUT`, `IE_PROCESSOR_MAX_CONN` | `60s` | The timeout is also the limit of one conversion for an app; set them under `appWorker.env` |
+| App worker | `ENVIRONMENT`, `HOST_ID`, `REGION` | | Set by the chart, as for the backend |
 
 The app job stream holds work waiting for an app: when it is full, new work is
 refused and nothing queued is lost. It shares the NATS volume with the configuration

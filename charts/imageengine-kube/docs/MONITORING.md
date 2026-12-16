@@ -377,8 +377,9 @@ Exported from `varnishstat` by an exporter inside the Varnish container.
 
 | Metric | Type | Labels | Description |
 |---|---|---|---|
-| `appworker_jobs_total` | counter | `engine`, `app_id`, `outcome` | App worker jobs: `done`, `stale`, `refused`, `invalid_response`, `retried`, `dropped` |
-| `appworker_job_duration_seconds` | histogram | `app_id` | Time of one call of an app by the worker |
+| `appworker_jobs_total` | counter | `engine`, `app_id`, `outcome` | Deliveries of app jobs: `done`, `stale`, `refused`, `invalid_response`, `retried`, `dropped` (out of deliveries), `cancelled` (the app is no longer enabled), `not_applicable` |
+| `appworker_job_duration_seconds` | histogram | `app_id` | Time of one delivery of a job, from reading the image to its outcome |
+| `appworker_events_total` | counter | `result` | Storage events the worker read: `published`, `retried`, `dropped`, `invalid` |
 | `processor_hook_calls_total` | counter | `app_id`, `stage`, `outcome` | The Processor's calls of apps: `ok`, `cached`, `not_applicable`, `skipped` |
 | `processor_hook_duration_seconds` | histogram | `app_id`, `stage` | Time of one call of an app by the Processor |
 | `backend_app_events_total` | counter | `engine`, `result` | Stored images announced to the app worker: `published`, `refused`, `error` |
