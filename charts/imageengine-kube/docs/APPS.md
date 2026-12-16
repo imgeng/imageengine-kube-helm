@@ -65,6 +65,10 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
+        # Kubernetes refuses the pod when the image names its user (USER nonroot)
+        # instead of numbering it. Give the number your image runs as.
+        runAsUser: 65532
+        runAsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
       containers:
