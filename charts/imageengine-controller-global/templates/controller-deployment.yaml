@@ -1,0 +1,229 @@
+# The global Controller (README.md): the same Controller as in every
+# ImageEngine Kube deployment, run with IE_CONTROLLER_ROLE=global. Registered
+# clusters connect to its link listener and take their configuration from it.
+#
+# Listeners:
+#   127.0.0.1:8080  REST API, web UI and MCP endpoint. Loopback only: reach it
+#                   with kubectl port-forward. No Service, Ingress or route
+#                   points at it, and it is not declared as a container port.
+#   :8443           The link for registered clusters (HTTPS, with the
+#                   certificate in link.tls.secretName); published by the
+#                   <release>-link Service and the optional Ingress.
+#   :8081           Internal: health.
+#   :9464           Prometheus metrics.
+{{- $ctrl := .Values.controller }}
+{{- $mode := $ctrl.mode | default "unmanaged" }}
+{{- $env := default (dict) $ctrl.env }}
+{{- $ifaces := default (dict) $ctrl.interfaces }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "imageengine.fullname" . }}-controller
+  labels:
+    app: {{ include "imageengine.name" . }}
+    tier: controller
+spec:
+  replicas: {{ $ctrl.replicaCount }}
+  minReadySeconds: {{ $ctrl.minReadySeconds | default 0 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # Replicas coordinate through a lease in NATS, so a new pod can start
+      # beside the old one.
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "controller") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "controller") | nindent 8 }}
+      {{- with $ctrl.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      # The Controller does not call the Kubernetes API.
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with $ctrl.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      imagePullSecrets:
+        - name: {{ .Values.secrets.imagePullSecretName }}
+      {{- with $ctrl.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $ctrl.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $ctrl.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $ctrl.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- else }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "controller") | nindent 14 }}
+      {{- end }}
+      containers:
+        - name: controller
+          image: "{{ $ctrl.image.repository }}:{{ .Values.images.controller }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop:
+              - ALL
+          resources:
+            {{- toYaml $ctrl.resources | nindent 12 }}
+          ports:
+            # The operator listener (127.0.0.1:8080) is deliberately absent.
+            - containerPort: 8443
+              name: link
+            - containerPort: 8081
+              name: internal
+            - containerPort: 9464
+              name: metrics
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: internal
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          env:
+            - name: IE_CONTROLLER_ROLE
+              value: global
+            # Listeners. The operator listener is pinned to loopback here.
+            - name: IE_CONTROLLER_OPERATOR_ADDR
+              value: "127.0.0.1:8080"
+            - name: IE_CONTROLLER_INTERNAL_ADDR
+              value: ":8081"
+            - name: IE_CONTROLLER_METRICS_ADDR
+              value: ":9464"
+            - name: IE_CONTROLLER_LINK_ADDR
+              value: ":8443"
+            - name: IE_CONTROLLER_LINK_TLS_CERT_FILE
+              value: /etc/imageengine/link-tls/tls.crt
+            - name: IE_CONTROLLER_LINK_TLS_KEY_FILE
+              value: /etc/imageengine/link-tls/tls.key
+            # This release's NATS, as the user "controller".
+            - name: IE_CONTROLLER_NATS_URL
+              value: {{ include "imageengine.natsUrl" . | quote }}
+            - name: IE_CONTROLLER_NATS_AUTH_DIR
+              value: /etc/imageengine/nats-auth
+            - name: IE_CONTROLLER_NATS_REPLICAS
+              value: {{ .Values.nats.replicas | quote }}
+            - name: IE_CONTROLLER_CREDENTIAL_KEYS_DIR
+              value: /etc/imageengine/credential-keys
+            - name: IE_CONTROLLER_MODE
+              value: {{ $mode | quote }}
+            # Operator interfaces.
+            - name: IE_CONTROLLER_REST_ENABLED
+              value: {{ dig "rest" "enabled" true $ifaces | quote }}
+            - name: IE_CONTROLLER_UI_ENABLED
+              value: {{ dig "ui" "enabled" true $ifaces | quote }}
+            - name: IE_CONTROLLER_MCP_ENABLED
+              value: {{ dig "mcp" "enabled" true $ifaces | quote }}
+            - name: IE_CONTROLLER_MCP_READ_ONLY
+              value: {{ dig "mcp" "readOnly" false $ifaces | quote }}
+            {{- if eq $mode "web-managed" }}
+            # Web-managed: the emitter and the ImageEngine API, with the
+            # installation's API key.
+            {{- include "imageengine.secretEnv" (dict "name" "IE_CONTROLLER_API_KEY" "secret" "ie-kube-api-key" "key" "KEY" "env" $env) | nindent 12 }}
+            {{- /* $(IE_CONTROLLER_API_KEY) resolves only against a var defined
+                   EARLIER in this list. An operator-supplied API key renders
+                   further down with controller.env, so skip the derived key
+                   then instead of emitting an unresolvable reference. */}}
+            {{- if not (hasKey $env "IE_CONTROLLER_API_KEY") }}
+            {{- include "imageengine.derivedEnv" (dict "name" "IE_CONTROLLER_EMITTER_KEY" "value" "api-key:$(IE_CONTROLLER_API_KEY)" "env" $env) | nindent 12 }}
+            {{- end }}
+            {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_CONTROLLER_EMITTER_SERVER" "value" .Values.imageengine.emitterServer "env" $env) | nindent 12 }}
+            {{- $ch := default (dict) (dig "emitter" "channels" (dict) $ctrl) }}
+            {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_CONTROLLER_EMITTER_SETTINGS_CHANNEL" "value" $ch.settings "env" $env) | nindent 12 }}
+            {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_CONTROLLER_EMITTER_ORIGINCONF_CHANNEL" "value" $ch.originConf "env" $env) | nindent 12 }}
+            {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_CONTROLLER_EMITTER_DELIVERY_PURGE_CHANNEL" "value" $ch.deliveryPurge "env" $env) | nindent 12 }}
+            {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_CONTROLLER_EMITTER_OBJECT_PURGE_CHANNEL" "value" $ch.objectPurge "env" $env) | nindent 12 }}
+            {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_CONTROLLER_API_URL" "value" .Values.imageengine.imageEngineApiUrl "env" $env) | nindent 12 }}
+            {{- include "imageengine.derivedEnv" (dict "name" "IE_CONTROLLER_RELOAD_INTERVAL" "value" ($ctrl.reloadInterval | default "300s") "env" $env) | nindent 12 }}
+            {{- end }}
+            {{- if and (dig "seed" "configMap" "" $ctrl) (not (hasKey $env "IE_CONTROLLER_SEED_FILE")) }}
+            # Read at first start, when the store is empty.
+            - name: IE_CONTROLLER_SEED_FILE
+              value: "/etc/imageengine/seed/{{ dig "seed" "key" "seed.json" $ctrl }}"
+            {{- end }}
+            {{- if $ctrl.originCredentialSecrets }}
+            - name: IE_CONTROLLER_ORIGIN_CREDENTIAL_SECRETS_DIR
+              value: /etc/imageengine/origin-credential-secrets
+            {{- end }}
+            {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_CONTROLLER_SENTRY_DSN" "value" .Values.sentry.CONTROLLER_DSN "env" $env) | nindent 12 }}
+            {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_CONTROLLER_SENTRY_ENV" "value" (include "imageengine.appEnv" $) "env" $env) | nindent 12 }}
+            {{- include "imageengine.identityEnv" $ | nindent 12 }}
+            {{- include "imageengine.otelEnv" (dict "ctx" $ "enableVar" "IE_CONTROLLER_OTEL_ENABLED") | nindent 12 }}
+            # Env vars below this line are from values.yaml
+            {{- include "imageengine.renderEnv" $env | nindent 12 }}
+          volumeMounts:
+            - name: nats-auth
+              mountPath: /etc/imageengine/nats-auth
+              readOnly: true
+            - name: credential-keys
+              mountPath: /etc/imageengine/credential-keys
+              readOnly: true
+            - name: link-tls
+              mountPath: /etc/imageengine/link-tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            {{- if dig "seed" "configMap" "" $ctrl }}
+            - name: seed
+              mountPath: /etc/imageengine/seed
+              readOnly: true
+            {{- end }}
+            {{- range $ctrl.originCredentialSecrets }}
+            - name: ocs-{{ . }}
+              mountPath: /etc/imageengine/origin-credential-secrets/{{ . }}
+              readOnly: true
+            {{- end }}
+      volumes:
+        # Until the bootstrap Job has created these Secrets, and the link's
+        # TLS Secret exists, the pod waits in ContainerCreating.
+        - name: nats-auth
+          secret:
+            secretName: {{ include "imageengine.natsAuthSecret" . }}
+        - name: credential-keys
+          secret:
+            secretName: {{ include "imageengine.credentialKeysSecret" . }}
+        - name: link-tls
+          secret:
+            secretName: {{ include "imageengine.linkTlsSecret" . }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        {{- with dig "seed" "configMap" "" $ctrl }}
+        - name: seed
+          configMap:
+            name: {{ . }}
+        {{- end }}
+        {{- range $ctrl.originCredentialSecrets }}
+        - name: ocs-{{ . }}
+          secret:
+            secretName: {{ . }}
+        {{- end }}
