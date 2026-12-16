@@ -65,6 +65,7 @@ kubectl -n imageengine port-forward deploy/<release>-imageengine-kube-controller
 | Web UI | `http://localhost:8080/` |
 | REST API | `http://localhost:8080/api/v1/` |
 | MCP endpoint | `http://localhost:8080/mcp` |
+| Log level | `http://localhost:8080/api/v1/loglevel` (`GET`, or `POST ?level=debug`) |
 
 Anyone who can port-forward to the Controller pod can change the whole
 deployment's configuration. Control this with Kubernetes RBAC on the
@@ -84,13 +85,14 @@ controller:
       readOnly: true        # MCP without any operation that changes something
 ```
 
-With all three off, the Controller does not open the operator listener at all.
+With all three off, the operator listener still answers the log-level
+endpoint, and nothing else.
 
 ## The Controller's other listeners
 
 | Port | | Reached by |
 |---|---|---|
-| 8081 (`internal`) | Health, and the snapshot that the edge and the backend read when NATS is unavailable at their start | The `<release>-imageengine-kube-controller` ClusterIP Service: this release's edge and backend, and the kubelet |
+| 8081 (`internal`) | Only health (readiness and liveness) and the snapshot that the edge and the backend read when NATS is unavailable at their start. Nothing on it changes the Controller; the log level is on the loopback operator listener. | The `<release>-imageengine-kube-controller` ClusterIP Service: this release's edge and backend, and the kubelet |
 | 9464 (`metrics`) | Prometheus metrics | Your Prometheus (see [MONITORING.md](MONITORING.md)) |
 
 ## Settings per pod
@@ -99,7 +101,7 @@ The chart sets these; each can be overridden in the component's `env` map.
 
 | Pod | Variables |
 |---|---|
-| Controller | `IE_CONTROLLER_OPERATOR_ADDR=127.0.0.1:8080`, `_INTERNAL_ADDR=:8081`, `_METRICS_ADDR=:9464`, `_NATS_URL`, `_NATS_AUTH_DIR`, `_NATS_REPLICAS`, `_CREDENTIAL_KEYS_DIR`, `_TOPOLOGY`, `_MODE`, `_REST_ENABLED`, `_UI_ENABLED`, `_MCP_ENABLED`, `_MCP_READ_ONLY`; in web-managed mode `_API_KEY` (from `ie-kube-api-key`), `_EMITTER_KEY`, `_EMITTER_SERVER`, the four `_EMITTER_*_CHANNEL`s, `_API_URL`, `_RELOAD_INTERVAL`; `_MAIN_DOMAIN` from `backend.env.COREDATA_MAIN_DOMAIN`; `_SEED_FILE` and `_ORIGIN_CREDENTIAL_SECRETS_DIR` when used |
+| Controller | `IE_CONTROLLER_OPERATOR_ADDR=127.0.0.1:8080`, `_INTERNAL_ADDR=:8081`, `_METRICS_ADDR=:9464`, `_NATS_URL`, `_NATS_AUTH_DIR`, `_NATS_REPLICAS`, `_CREDENTIAL_KEYS_DIR`, `_TOPOLOGY`, `_MODE`, `_REST_ENABLED`, `_UI_ENABLED`, `_MCP_ENABLED`, `_MCP_READ_ONLY`; `_RELOAD_INTERVAL`; in web-managed mode `_API_KEY` (from `ie-kube-api-key`), `_EMITTER_KEY`, `_EMITTER_SERVER`, the four `_EMITTER_*_CHANNEL`s, `_API_URL`; `_MAIN_DOMAIN` from `backend.env.COREDATA_MAIN_DOMAIN`; `_SEED_FILE` and `_ORIGIN_CREDENTIAL_SECRETS_DIR` when used |
 | Edge | `EDGE_NATS_URL`, `EDGE_NATS_USER=edge`, `EDGE_NATS_PASSWORD` (the `edge` key only), `EDGE_CONTROLLER_URL` |
 | Backend | `IE_BACKEND_NATS_URL`, `IE_BACKEND_NATS_USER=backend`, `IE_BACKEND_NATS_PASSWORD` (the `backend` key only), `IE_BACKEND_CONTROLLER_URL`, `IE_BACKEND_CREDENTIAL_KEYS_DIR` |
 | Object storage cache | `OSC_NATS_URL`, `OSC_NATS_USER=osc`, `OSC_NATS_PASSWORD` (the `osc` key only) |
@@ -162,9 +164,10 @@ command with a ServiceAccount and Role that are deleted when it succeeds.
   you are removing the deployment for good, together with the NATS volumes.
 - They carry the labels `app.kubernetes.io/instance=<release>` and
   `app.kubernetes.io/managed-by=ie-controller-bootstrap`.
-- Passwords are 32 random characters. A password you set yourself must start
-  with a letter, because NATS reads a value that starts with a digit or `-` as
-  a number or a date.
+- Passwords are 32 random letters and digits, the first always a letter. A
+  password you set yourself must also start with a letter, and is safest
+  alphanumeric: NATS reads a value that starts with a digit or `-` as a
+  number or a date, and does not start.
 
 **To manage them yourself**, create both with the keys above and name them:
 
@@ -191,11 +194,24 @@ Keep that file as safe as the credentials themselves.
 
 ### Rotating
 
-- **The credential key.** Add a new key (`k2`) to the Secret and restart the
-  Controller and the backend. The Controller re-encrypts every stored
-  credential with the new key. Remove the old key only after that has
-  finished (see the Controller's documentation); until then the backend
-  still needs it.
+- **The credential key.** Add a new key (`k2`; the highest number is the
+  current key) to `<fullname>-credential-keys`. Change nothing else, and
+  restart nothing:
+  1. The kubelet updates the mounted Secret in the running Controller and
+     backend pods within about a minute.
+  2. The Controller re-reads its keys every `controller.reloadInterval`
+     (default 5 minutes; in web-managed mode after each full reload), and
+     at a restart, and then re-encrypts every stored credential under the
+     new key.
+  3. The backend reads a key it does not know yet from its mounted directory
+     when a record names it, so it needs no restart.
+
+  The new key must be mounted in the backend pods before the Controller
+  re-encrypts: a backend that does not have it yet cannot use the
+  re-encrypted credentials until it does. So don't restart the Controller to
+  hurry the rotation in the first minute after you changed the Secret.
+  Remove the old key only after the re-encryption has finished (see the
+  Controller's documentation); until then the backend still needs it.
 - **A NATS password.** Change the key's value in `<fullname>-nats-auth`, then
   restart NATS, the Controller and the component that uses that role. With
   `nats.replicas: 3` the `controller` password also authenticates the NATS
@@ -228,6 +244,20 @@ Keep that file as safe as the credentials themselves.
   ClusterIP Service. Traffic between the components and NATS is not
   encrypted. Where your policy requires encryption inside the cluster, use
   your service mesh.
+
+### Purges
+
+- The Controller keeps every purge in the `IE_PURGE` stream for **90 days**.
+  A component that was away replays the purges it missed from there.
+- The object storage cache keeps its ban rules, and the stream position it
+  has applied, in `osc_ban_rules.json` in its storage path, on its persistent
+  volume (`objectStorageCache.persistence`). That is what lets a restarted
+  shard replay exactly the purges it missed. A shard without that file (a new
+  shard, the first start after upgrading from chart 1.12, or a shard without
+  persistence) replays the purges stored since it started, minus 10 minutes.
+- Raising `OSC_MAX_TTL` above 90 days (its default is `2160h`, 90 days) keeps
+  objects longer, but does not extend purge replay: a shard that is away for
+  longer than 90 days misses the purges older than that.
 
 ## Network policies
 
@@ -275,7 +305,13 @@ than its old default, and lists each one.
 | `EDGE_EMITTER_*_KEY`, `ORIGINCONF_EMITTER_CHANNEL_KEY`, `OSC_EMITTER_CHANNEL_KEY` | `IE_CONTROLLER_EMITTER_KEY` under `controller.env` (one key for every channel), or `IE_CONTROLLER_EMITTER_{SETTINGS,ORIGINCONF,DELIVERY_PURGE,OBJECT_PURGE}_KEY` for one key per channel. |
 | `EDGE_UAS_SOURCE`, `EDGE_UAS_FILE_1/2`, `edge.uas.source`, `edge.uas.fileConfigMap`, `EDGE_ORIGIN_CONF_SOURCE`, `EDGE_ORIGIN_CONF_FILE_1/2`, `IE_BACKEND_ORIGINCONFFILE_USE_API`, `IE_BACKEND_ORIGINCONFFILE_1/2` | Files are read by the Controller: `IE_CONTROLLER_SETTINGS_SOURCE: file` with `IE_CONTROLLER_SETTINGS_FILE_1`, and `IE_CONTROLLER_ORIGIN_CONF_SOURCE: file` with `IE_CONTROLLER_ORIGIN_CONF_FILE_1`, under `controller.env` (a local path, or `s3://bucket/key`). Or run unmanaged with a seed file. |
 | `EDGE_UAS_REFRESH_INTERVAL`, `edge.uas.refreshInterval`, `EDGE_ORIGIN_CONF_REFRESH_INTERVAL`, `COREDATA_REFRESH_INTERVAL` | `controller.reloadInterval`. |
-| `IE_BACKEND_COREAPI_CLIENT_SECRET`, `CORE_API_HOST`, `ORIGINCONF_EMITTER_SERVER_ENABLE`, `OSC_EMITTER_RESULT_CHANNEL(_KEY)` | Gone; remove them. |
+| `EDGE_COREAPI_CLIENT_ID`, `EDGE_COREAPI_CLIENT_SECRET`, `EDGE_COREAPI_HOST`, `IE_BACKEND_COREAPI_CLIENT_ID`, `IE_BACKEND_COREAPI_CLIENT_SECRET`, `CORE_API_HOST` | Only the Controller reads CoreAPI settings: `IE_CONTROLLER_COREAPI_HOST`, `_CLIENT_ID` and `_CLIENT_SECRET` under `controller.env`. |
+| `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` of the edge, `IE_BACKEND_AWS_ACCESS_KEY_ID`, `IE_BACKEND_AWS_SECRET_ACCESS_KEY` | They read configuration files from S3, which only the Controller does now: give it `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` under `controller.env`, or a pod role. |
+| `EDGE_API_TIMEOUT`, `EDGE_API_MAX_RETRIES`, `EDGE_COREAPI_SCOPE`, `IE_BACKEND_IMAGEENGINE_API_TIMEOUT`, `COREDATA_CACHESIZE`, `ORIGINCONF_EMITTER_SERVER_ENABLE`, `OSC_EMITTER_RESULT_CHANNEL(_KEY)`, and `HOST` of the object storage cache | Gone; remove them. |
+| The edge's old names for all of the above: `IEE_UAS_*`, `IEE_ORIGINCONF*`, `IE_ORIGIN_CONF_*`, `IE_API_*`, `IEE_EMITTER_*` | Gone; remove them. |
+
+`COREDATA_MAIN_DOMAIN` stays on the backend; the Controller also reads it
+(`IE_CONTROLLER_MAIN_DOMAIN`).
 
 What else changes on upgrade:
 
@@ -286,11 +322,47 @@ What else changes on upgrade:
 - **Outbound traffic.** Only the Controller connects to the emitter and the
   ImageEngine API. Egress rules that allowed the edge, the backend or the
   object storage cache to reach them can be narrowed to the Controller.
-- **Component images.** This chart version needs edge, backend and object
-  storage cache images that read their configuration from NATS; it pins such
-  versions. An older component image run with this chart gets no
-  configuration.
-- The upgrade runs the bootstrap Job first. The edge, the backend and the
-  object storage cache become ready once they have loaded the configuration
-  from NATS, which the Controller fills from the ImageEngine API on its first
-  start.
+- **Component images.** This chart version needs edge 5, backend 3 and
+  object storage cache 4, the first versions that read their configuration
+  and purges from NATS; it pins them. An older component image run with this
+  chart gets no configuration and no purges. These versions exit at start
+  without their NATS address and password, which the chart always sets.
+- **Liveness probes.** The edge and the backend gain liveness probes on
+  endpoints that never depend on NATS (`/livez` on the edge's port 9464,
+  `/api/v1/live` on the backend's port 8000). Their readiness probes stay on
+  `/health` and `/api/v1/health`, which answer 503 until the configuration
+  has arrived; nothing restarts a pod that is waiting for it.
+
+### What you see during the upgrade
+
+The upgrade from 1.12 is one `helm upgrade` and needs no step of yours, and
+the deployment keeps serving throughout:
+
+1. The bootstrap Job creates the two Secrets.
+2. NATS and the Controller start. The Controller creates the buckets and
+   loads the configuration from the ImageEngine API (or your seed file).
+3. Meanwhile the edge and the backend roll out **surge-only**
+   (`maxUnavailable: 0`): Kubernetes starts one new pod and removes an old
+   one only when the new one is ready. The new pods stay `Running` but
+   `0/1` ready until NATS has the configuration, which takes as long as
+   steps 1 and 2 (typically a minute or two; longer if the NATS volume is
+   slow to provision). The old pods keep serving traffic with their old
+   configuration meanwhile. Then the roll goes on, one pod at a time.
+4. The object storage cache (a StatefulSet) restarts one shard at a time,
+   as on any upgrade. It serves without NATS, so it does not wait for the
+   Controller; it catches up on purges once NATS is reachable.
+5. Varnish is not affected by the Controller and rolls as on any upgrade.
+
+Things that are normal during those minutes: the new edge and backend pods
+not ready; their logs saying they are waiting for configuration or cannot
+reach NATS yet; `helm upgrade --wait` taking longer than before (raise
+`--timeout` from its 5-minute default if NATS volumes are slow in your
+cluster); Argo CD showing the edge and backend Deployments as Progressing.
+A new pod that stays not ready for more than about 10 minutes has a problem:
+see [TROUBLESHOOTING.md](TROUBLESHOOTING.md#edge-backend-or-osc-not-ready-no-configuration).
+The Deployment's progress deadline (10 minutes) then marks it as failed, but
+the old pods keep serving.
+
+Surge-only means each roll needs room for one extra edge pod and one extra
+backend pod in any ResourceQuota on the namespace (see
+[TROUBLESHOOTING.md](TROUBLESHOOTING.md#an-edge-roll-stalls-with-one-new-pod-missing)).

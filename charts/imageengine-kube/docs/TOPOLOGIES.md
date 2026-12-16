@@ -104,7 +104,10 @@ generates Varnish's backend VCL. Behavior worth knowing:
 - **Health probing.** Varnish probes each resolved backend at
   `GET /api/v1/health` (expects `200`, plain HTTP). Behind an LB it probes the
   **LB endpoints**, not individual backend pods, so the LB must forward
-  `/api/v1/health` to a healthy backend. If the whole backend is unreachable,
+  `/api/v1/health` to a healthy backend. A backend pod answers it with `503`
+  until it has its origin configuration from the backend cluster's Controller
+  (see [CONTROLLER.md](CONTROLLER.md)), and Kubernetes keeps it out of the
+  Service until then. If the whole backend is unreachable,
   the frontend fails **closed** and returns `503` — a down backend is a `503`,
   not a silent success. (In the ImageEngine architecture repo this is documented
   in `docs/operations/frontend-status-codes.md`.)

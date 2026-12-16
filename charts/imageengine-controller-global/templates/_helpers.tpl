@@ -163,7 +163,7 @@ resolved at template time — the correct replacement for the values.yaml YAML
 anchors that used to freeze these. Skipped when the component's own env map
 already defines the key, so an explicit per-component override still wins with no
 duplicate key.
-Usage: {{ include "imageengine.derivedEnv" (dict "name" "EDGE_EMITTER_SERVER" "value" $.Values.imageengine.emitterServer "env" $.Values.edge.env) | nindent 12 }}
+Usage: {{ include "imageengine.derivedEnv" (dict "name" "IE_CONTROLLER_EMITTER_SERVER" "value" $.Values.imageengine.emitterServer "env" $.Values.controller.env) | nindent 12 }}
 */}}
 {{- define "imageengine.derivedEnv" -}}
 {{- if not (hasKey (default (dict) .env) .name) }}
@@ -189,7 +189,7 @@ Emit a built-in env var sourced from one of the chart's own Secrets. Skipped whe
 the component's env map already defines the key, so an operator who keeps the
 value in a differently-named Secret (or supplies it some other way) gets their
 definition instead of a duplicate name.
-Usage: {{ include "imageengine.secretEnv" (dict "name" "EDGE_API_KEY" "secret" "ie-kube-api-key" "key" "KEY" "env" $.Values.edge.env) | nindent 12 }}
+Usage: {{ include "imageengine.secretEnv" (dict "name" "IE_CONTROLLER_API_KEY" "secret" "ie-kube-api-key" "key" "KEY" "env" $.Values.controller.env) | nindent 12 }}
 */}}
 {{- define "imageengine.secretEnv" -}}
 {{- if not (hasKey (default (dict) .env) .name) }}

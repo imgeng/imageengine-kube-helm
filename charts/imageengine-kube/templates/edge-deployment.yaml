@@ -12,13 +12,12 @@ spec:
   strategy:
     type: RollingUpdate
     rollingUpdate:
-      {{- if .Values.edge.warmStart.enabled }}
-      # Surge only: a roll always leaves a live, warm peer for the new pod to
-      # bootstrap its natural-width store from (Edge Warm Start).
+      # Surge only: an old pod is removed only once its replacement is ready.
+      # A new edge is not ready until it has its configuration from NATS (on
+      # an upgrade from a chart before 1.13.0, until NATS and the Controller
+      # are up), so the old pods keep serving meanwhile; and with Edge Warm
+      # Start a roll always leaves a live, warm peer to bootstrap from.
       maxUnavailable: 0
-      {{- else }}
-      maxUnavailable: 1
-      {{- end }}
       maxSurge: 1
   selector:
     matchLabels:
@@ -86,16 +85,35 @@ spec:
               name: http
             - containerPort: 9464
               name: metrics
+          # Both endpoints live on the edge admin listener (EDGE_METRICS_ADDR,
+          # default :9464) so the customer-facing port is free to proxy
+          # /health to customer origins.
+          # Readiness: 503 until the configuration has arrived from NATS (or
+          # the Controller), which can take long; once ready it stays ready
+          # through NATS outages. Never use /health for liveness or startup:
+          # waiting for configuration must not restart the pod.
           readinessProbe:
             httpGet:
-              # /health lives on the edge admin listener (EDGE_METRICS_ADDR,
-              # default :9464) so the customer-facing port is free to proxy
-              # /health to customer origins. Coupled to wit-frontend:
-              # the legacy /status endpoint was removed in the same release.
               path: /health
               port: 9464
             initialDelaySeconds: 5
             periodSeconds: 10
+          # Liveness: /livez answers 200 whenever the process serves HTTP, and
+          # never depends on NATS. The admin listener starts after WURFL has
+          # loaded, so the startup probe gives that up to 5 minutes.
+          startupProbe:
+            httpGet:
+              path: /livez
+              port: 9464
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: 9464
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
           env:
             # Varnish sharding (ADR 0018): the edge discovers Varnish shards via
             # the headless Service's SRV records and routes each image to its
@@ -105,7 +123,7 @@ spec:
               value: "{{ include "imageengine.fullname" . }}-varnish-headless.{{ .Release.Namespace }}.svc.cluster.local"
             - name: COMPONENT
               value: "edge"
-            {{- $edgeEnv := default (dict) .Values.edge.env }}
+            {{- $edgeEnv := dict }}{{- include "imageengine.keptEnv" (dict "ctx" $ "component" "edge" "out" $edgeEnv) }}
             {{- include "imageengine.derivedEnv" (dict "name" "EDGE_SENTRY_DSN" "value" .Values.sentry.FRONTEND_DSN "env" $edgeEnv) | nindent 12 }}
             # Configuration and purges: this release's NATS, and its Controller's
             # internal listener for a snapshot when NATS is down at start.

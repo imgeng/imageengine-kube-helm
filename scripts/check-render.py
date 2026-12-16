@@ -10,6 +10,8 @@ each broken invariant and exits 1 if there is any.
 """
 
 import argparse
+import os
+import re
 import sys
 
 import yaml
@@ -25,6 +27,25 @@ CONTROLLER_PUBLISHABLE = {"internal", "link", 8081, 8443}
 # The component pods of the imageengine-kube chart, by tier label, and the
 # NATS role each connects as.
 COMPONENT_ROLES = {"edge": "edge", "backend": "backend", "object-storage": "osc"}
+
+# Each component's required settings: the binary exits at start without them.
+REQUIRED_ENV = {
+    "edge": ["EDGE_NATS_URL", "EDGE_NATS_PASSWORD"],
+    "backend": ["IE_BACKEND_NATS_URL", "IE_BACKEND_NATS_PASSWORD", "IE_BACKEND_CREDENTIAL_KEYS_DIR"],
+    "object-storage": ["OSC_NATS_URL", "OSC_NATS_PASSWORD"],
+}
+# The values key of each component tier, as imageengine.removedEnv names it.
+VALUES_KEY = {"edge": "edge", "backend": "backend", "object-storage": "objectStorageCache"}
+# The component tiers each topology runs (by test value set; any other set
+# runs the full topology).
+TOPOLOGY_TIERS = {
+    "frontend-only": {"edge"},
+    "backend-only": {"backend", "object-storage"},
+}
+# Readiness answers 503 until the configuration has arrived; liveness never
+# depends on NATS. (path, port) of each.
+READINESS = {"edge": ("/health", 9464), "backend": ("/api/v1/health", 8000)}
+LIVENESS = {"edge": ("/livez", 9464), "backend": ("/api/v1/live", 8000)}
 
 # Release addresses that belong to the frontend or to the backend stack.
 FRONTEND_ADDRESSES = ["-edge", "-varnish"]
@@ -76,6 +97,20 @@ def all_strings(obj):
     elif isinstance(obj, list):
         for v in obj:
             yield from all_strings(v)
+
+
+def removed_env(chart):
+    """imageengine.removedEnv of the chart's _helpers.tpl, or None."""
+    path = os.path.join(os.path.dirname(__file__), "..", "charts", chart, "templates", "_helpers.tpl")
+    with open(path) as f:
+        text = f.read()
+    m = re.search(r'{{- define "imageengine.removedEnv" -}}\n(.*?){{- end -}}', text, re.S)
+    return yaml.safe_load(m.group(1)) if m else None
+
+
+def http_probe(probe):
+    get = (probe or {}).get("httpGet") or {}
+    return get.get("path"), get.get("port")
 
 
 def selects(selector, labels):
@@ -232,6 +267,58 @@ def main():
                 for line in s.splitlines():
                     if "password" in line.lower() and "$NATS_PASSWORD_" not in line and not line.strip().startswith("#"):
                         problem("ConfigMap %s has a password line: %s" % (d["metadata"]["name"], line.strip()))
+
+    # The edge, the backend and the object storage cache: the settings they
+    # need, none they no longer read, probes that never restart a pod waiting
+    # for its configuration, and surge-only rollouts.
+    if args.chart == "imageengine-kube":
+        removed = removed_env(args.chart)
+        if not removed:
+            problem("imageengine.removedEnv not found in _helpers.tpl")
+            removed = {"keys": {}, "prefixes": {}}
+        tiers = {labels.get("tier") for _, _, labels in workloads} & set(REQUIRED_ENV)
+        want = TOPOLOGY_TIERS.get(args.set, set(REQUIRED_ENV))
+        if tiers != want:
+            problem("component tiers %s, want %s" % (sorted(tiers), sorted(want)))
+        for d, spec, labels in workloads:
+            name = d["metadata"]["name"]
+            tier = labels.get("tier")
+            if tier not in REQUIRED_ENV:
+                continue
+            main = [c for c in spec.get("containers") or [] if (c.get("env") or [])]
+            env = {e["name"]: e for c in main for e in env_of(c)}
+            for n in REQUIRED_ENV[tier]:
+                e = env.get(n)
+                if not e or (not e.get("value") and not e.get("valueFrom")):
+                    problem("%s: required %s is missing or empty" % (name, n))
+            vkey = VALUES_KEY[tier]
+            gone = set((removed["keys"].get(vkey) or {}).keys())
+            prefixes = removed["prefixes"].get(vkey) or []
+            for n in env:
+                if n in gone or any(n.startswith(p) for p in prefixes):
+                    problem("%s: renders %s, a setting it no longer reads" % (name, n))
+            if tier == "backend":
+                keys_dir = (env.get("IE_BACKEND_CREDENTIAL_KEYS_DIR") or {}).get("value")
+                vols = {v["name"]: v["secret"]["secretName"] for v in spec.get("volumes") or [] if "secret" in v}
+                mounted = any(
+                    m.get("mountPath") == keys_dir and (vols.get(m.get("name")) or "").endswith("credential-keys")
+                    for c in main for m in c.get("volumeMounts") or []
+                )
+                if not mounted:
+                    problem("%s: no credential-key Secret mounted at IE_BACKEND_CREDENTIAL_KEYS_DIR %r" % (name, keys_dir))
+            if tier in READINESS:
+                for c in main:
+                    if http_probe(c.get("readinessProbe")) != READINESS[tier]:
+                        problem("%s: readiness probe is %r, want %r" % (name, http_probe(c.get("readinessProbe")), READINESS[tier]))
+                    for kind in ("livenessProbe", "startupProbe"):
+                        if c.get(kind) and http_probe(c[kind]) == READINESS[tier]:
+                            problem("%s: %s on the readiness endpoint %r" % (name, kind, READINESS[tier]))
+                    if http_probe(c.get("livenessProbe")) != LIVENESS[tier]:
+                        problem("%s: liveness probe is %r, want %r" % (name, http_probe(c.get("livenessProbe")), LIVENESS[tier]))
+                if d.get("kind") == "Deployment":
+                    ru = ((d["spec"].get("strategy") or {}).get("rollingUpdate") or {})
+                    if ru.get("maxUnavailable") != 0:
+                        problem("%s: maxUnavailable is %r, want 0 (a new pod waits for its configuration)" % (name, ru.get("maxUnavailable")))
 
     # Each topology uses its own tier's addresses only.
     if args.chart == "imageengine-kube":

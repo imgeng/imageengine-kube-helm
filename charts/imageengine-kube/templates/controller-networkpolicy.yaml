@@ -58,9 +58,11 @@ spec:
 {{- $np := .Values.controller.networkPolicy }}
 {{- if $np.enabled }}
 ---
-# The Controller's internal listener only from this release's edge and
-# backend; metrics only from metricsFrom. The operator listener is on the pod's
-# loopback address and unreachable over the network in any case.
+# The Controller's internal listener (health and the component snapshot,
+# nothing that changes the Controller) only from this release's edge and
+# backend; metrics only from metricsFrom. The operator listener (REST API,
+# UI, MCP and the log level) is on the pod's loopback address and unreachable
+# over the network in any case.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

@@ -190,13 +190,15 @@ spec:
 # clusters connect to its link listener and take their configuration from it.
 #
 # Listeners:
-#   127.0.0.1:8080  REST API, web UI and MCP endpoint. Loopback only: reach it
-#                   with kubectl port-forward. No Service, Ingress or route
-#                   points at it, and it is not declared as a container port.
+#   127.0.0.1:8080  REST API, web UI, MCP endpoint and log level. Loopback
+#                   only: reach it with kubectl port-forward. No Service,
+#                   Ingress or route points at it, and it is not declared as
+#                   a container port.
 #   :8443           The link for registered clusters (HTTPS, with the
 #                   certificate in link.tls.secretName); published by the
 #                   <release>-link Service and the optional Ingress.
-#   :8081           Internal: health.
+#   :8081           Internal: health only (the log level is on the operator
+#                   listener, on loopback).
 #   :9464           Prometheus metrics.
 apiVersion: apps/v1
 kind: Deployment
@@ -343,6 +345,8 @@ spec:
             
             - name: IE_CONTROLLER_API_URL
               value: "https://control-api.imageengine.io"
+            # The full reload (web-managed), and in every mode how often the
+            # Controller re-reads the credential keys and re-encrypts.
             
             - name: IE_CONTROLLER_RELOAD_INTERVAL
               value: "300s"

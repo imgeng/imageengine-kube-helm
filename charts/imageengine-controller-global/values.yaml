@@ -106,7 +106,9 @@ controller:
     mcp:
       enabled: true
       readOnly: false
-  # Web-managed only.
+  # Web-managed: the period of the full reload. In every mode, also how often
+  # the Controller re-reads the credential keys and re-encrypts under the
+  # newest one.
   reloadInterval: 300s
   emitter:
     channels:

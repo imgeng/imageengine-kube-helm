@@ -142,6 +142,15 @@ kubectl -n imageengine logs job/<release>-imageengine-kube-controller-bootstrap
 **Symptom:** The edge, backend or OSC stay `Running` but not ready, and log
 that they cannot connect to NATS or are waiting for configuration.
 
+Waiting is not a failure: their liveness probes never depend on NATS, so
+Kubernetes does not restart them meanwhile, and during an upgrade the old pods
+keep serving (see [CONTROLLER.md](CONTROLLER.md#what-you-see-during-the-upgrade)).
+A pod that **restarts** instead has another problem; read
+`kubectl logs --previous`. The edge, backend and OSC exit at start without
+their NATS address or password (a `*_NATS_URL` or `*_NATS_PASSWORD` you
+overrode with an empty value), and the backend also when its credential-key
+directory is empty.
+
 1. Is NATS ready? `kubectl -n imageengine get pods -l tier=nats`. A NATS pod
    in `Pending` usually waits for its volume (see the OSC PVC section below;
    the same applies to `nats-data-*` PVCs).
@@ -210,7 +219,10 @@ shard's keys onto the survivors. The only effect is that ~`1 / replicaCount` of
 get their images (the backend re-routes through the fetcher/processor, and the
 write-back to OSC is async). No client restart is required — the stable headless
 DNS name plus the OSC client's reconnect/retry pick up the new pod IP
-automatically.
+automatically. Purges are not lost either: the shard's ban rules and its
+position in the purge stream are in `osc_ban_rules.json` on the same volume,
+and it replays the purges it missed from NATS (see
+[CONTROLLER.md](CONTROLLER.md#purges)).
 
 You only need to investigate if a shard is stuck not-`Ready` (check its PVC
 binding above, node capacity, and `kubectl describe pod`), or if many shards
@@ -471,7 +483,7 @@ kubectl get gateway -A                                                   # the G
 
 ## An edge roll stalls with one new pod missing
 
-With Edge Warm Start (`edge.warmStart.enabled`) the edge rolls out surge-only: Kubernetes creates the new pod before it removes an old one. If a ResourceQuota on the namespace has no room for that extra pod, the ReplicaSet can't create it, no old pod is removed, and the roll waits forever.
+The edge and the backend roll out surge-only (`maxUnavailable: 0`): Kubernetes creates the new pod before it removes an old one, so a new pod that is still waiting for its configuration never costs serving capacity. If a ResourceQuota on the namespace has no room for that extra pod, the ReplicaSet can't create it, no old pod is removed, and the roll waits forever. (A new pod that exists but stays not ready is a different problem: see "Edge, backend or OSC not ready: no configuration".)
 
 **Diagnose:**
 
@@ -482,7 +494,7 @@ kubectl describe resourcequota -n imageengine
 
 A `FailedCreate` event says `exceeded quota`.
 
-**Fix:** give the quota room for one more edge pod (its requests and limits, for example 250m CPU, 768Mi requested and 1Gi limit), or lower `edge.replicaCount` by one.
+**Fix:** give the quota room for one more edge pod and one more backend pod (their requests and limits; for the edge, for example, 250m CPU, 768Mi requested and 1Gi limit), or lower `edge.replicaCount` (or `backend.replicaCount`) by one.
 
 ## Edge Warm Start didn't warm a new edge
 

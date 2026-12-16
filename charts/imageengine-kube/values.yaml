@@ -8,22 +8,22 @@ imagePullPolicy: Always
 # reading, and the image is pulled by its digest, so a chart version always
 # deploys exactly the images it was released (and signed) with.
 #
-# To run another version, set a plain tag (for example edge: "4.12.0"); it is
+# To run another version, set a plain tag (for example edge: "5.0.1"); it is
 # pulled by tag. If you mirror the images to your own registry, copy them so
 # their digests are kept (docs/SECURITY.md, "Mirroring the images"), or set
 # plain tags.
 images:
-  # TODO(release): edge, backend and osc must be versions that read their
-  # configuration from NATS (docs/CONTROLLER.md); bump and pin them before
-  # this chart version is released.
-  edge: "4.14.1@sha256:fade0b450d41957310e0bb1c0ebbc42b2c00df82390866732c10ea88ac1a8a59"
+  # TODO(release): pin edge, backend, processor, osc, controller, nats and
+  # natsExporter by digest with scripts/pin-digests.py once the images are
+  # published and signed. Edge 5, backend 3 and OSC 4 are the first versions
+  # that take their configuration and purges from the Controller over NATS
+  # (docs/CONTROLLER.md); none of the earlier ones works with this chart.
+  edge: "5.0.0"
   varnish: "9.1.0-3@sha256:73b28221630218a1468675e0ebef415f7c01194e07caaf891acaadcaa2cf3475"
-  backend: "2.16.1@sha256:a3bcd3e81fbb1598a099c137bcde8edd6414ce426d591715ad2bf821d350cf56"
+  backend: "3.0.0"
   fetcher: "1.32.1@sha256:485cce0ecef64746030e16df5bc16444e0afb0be53fbfa84ecac4feafb527b72"
-  processor: "3.31.0@sha256:5ca36acc02689642d14337ab398f3bec65ca7cb593d6d27a09aecd4084b14163"
-  osc: "3.7.1@sha256:84380bb8999ec6c07fd463474c5fa8c777b277d033174e5648973fd2987b1e77"
-  # TODO(release): pin controller, nats and natsExporter by digest with
-  # scripts/pin-digests.py once the images are published and signed.
+  processor: "3.31.1"
+  osc: "4.0.0"
   controller: "1.0.0"
   # The official NATS server image, mirrored and signed.
   nats: "2.15.4"
@@ -432,6 +432,8 @@ controller:
       readOnly: false
   # Web-managed: how often the Controller reloads every engine's settings and
   # origin configuration in full, which repairs a missed push (Go duration).
+  # In every mode, also how often it re-reads the credential keys and
+  # re-encrypts the stored origin credentials under the newest one.
   reloadInterval: 300s
   # Web-managed: the emitter channels. Keep the defaults.
   emitter:
@@ -653,14 +655,12 @@ edge:
   # The edges of a release share the natural image widths they learn, so a new
   # or restarted edge starts warm instead of requesting uncapped variants that
   # miss every cache, and adding edges doesn't add cache misses. Adds a headless
-  # Service on the admin port, an edge PodDisruptionBudget, an emptyDir for the
-  # local snapshot, and a surge-only rollout. Needs an edge image with
-  # EDGE_WIDTH_SYNC_* support, and EDGE_WIDTH_CACHE_SIZE sized to fit
+  # Service on the admin port, an edge PodDisruptionBudget and an emptyDir for
+  # the local snapshot. Needs EDGE_WIDTH_CACHE_SIZE sized to fit
   # limits.memory: a new edge fills to its peers' size within seconds.
   # See docs/CUSTOMIZATIONS.md, "How do I turn on Edge Warm Start?".
-  # A surge-only rollout needs room in any namespace ResourceQuota for one
-  # extra edge pod, or a roll stalls. Run replicaCount 2 or more: the
-  # PodDisruptionBudget can't keep a drain from evicting a lone edge.
+  # Run replicaCount 2 or more: the PodDisruptionBudget can't keep a drain
+  # from evicting a lone edge.
   warmStart:
     enabled: false
     # emptyDir for the local snapshot (12 bytes per entry, 30 MB at 2.5M).

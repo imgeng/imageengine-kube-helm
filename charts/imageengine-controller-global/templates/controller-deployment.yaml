@@ -3,13 +3,15 @@
 # clusters connect to its link listener and take their configuration from it.
 #
 # Listeners:
-#   127.0.0.1:8080  REST API, web UI and MCP endpoint. Loopback only: reach it
-#                   with kubectl port-forward. No Service, Ingress or route
-#                   points at it, and it is not declared as a container port.
+#   127.0.0.1:8080  REST API, web UI, MCP endpoint and log level. Loopback
+#                   only: reach it with kubectl port-forward. No Service,
+#                   Ingress or route points at it, and it is not declared as
+#                   a container port.
 #   :8443           The link for registered clusters (HTTPS, with the
 #                   certificate in link.tls.secretName); published by the
 #                   <release>-link Service and the optional Ingress.
-#   :8081           Internal: health.
+#   :8081           Internal: health only (the log level is on the operator
+#                   listener, on loopback).
 #   :9464           Prometheus metrics.
 {{- $ctrl := .Values.controller }}
 {{- $mode := $ctrl.mode | default "unmanaged" }}
@@ -163,8 +165,10 @@ spec:
             {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_CONTROLLER_EMITTER_DELIVERY_PURGE_CHANNEL" "value" $ch.deliveryPurge "env" $env) | nindent 12 }}
             {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_CONTROLLER_EMITTER_OBJECT_PURGE_CHANNEL" "value" $ch.objectPurge "env" $env) | nindent 12 }}
             {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_CONTROLLER_API_URL" "value" .Values.imageengine.imageEngineApiUrl "env" $env) | nindent 12 }}
-            {{- include "imageengine.derivedEnv" (dict "name" "IE_CONTROLLER_RELOAD_INTERVAL" "value" ($ctrl.reloadInterval | default "300s") "env" $env) | nindent 12 }}
             {{- end }}
+            # The full reload (web-managed), and in every mode how often the
+            # Controller re-reads the credential keys and re-encrypts.
+            {{- include "imageengine.derivedEnv" (dict "name" "IE_CONTROLLER_RELOAD_INTERVAL" "value" ($ctrl.reloadInterval | default "300s") "env" $env) | nindent 12 }}
             {{- if and (dig "seed" "configMap" "" $ctrl) (not (hasKey $env "IE_CONTROLLER_SEED_FILE")) }}
             # Read at first start, when the store is empty.
             - name: IE_CONTROLLER_SEED_FILE

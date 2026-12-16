@@ -4,11 +4,13 @@ clear message on a setting the chart can no longer honour.
 
 The edge, the backend and the object storage cache take their configuration
 and purges from the Controller only (docs/CONTROLLER.md). Their own emitter,
-API key, ImageEngine API, configuration-file and refresh settings are gone:
+API key, ImageEngine API, CoreAPI, configuration-file, S3-credential and
+refresh settings (and the edge's old names for them) are gone:
 the new component images ignore them. A value that would now be silently
 ignored, but changes what the deployment does, fails here and says where it
 moved. A key still at its old default (for example one copied from an older
-values.yaml) is harmless and passes.
+values.yaml) is harmless and passes; the component templates leave it out of
+the pod (imageengine.keptEnv). The list is imageengine.removedEnv.
 */ -}}
 {{- $mode := .Values.controller.mode | default "web-managed" }}
 {{- if not (has $mode (list "web-managed" "unmanaged")) }}
@@ -26,55 +28,36 @@ values.yaml) is harmless and passes.
 {{- $apikey := "only the Controller reads the API key now: to take it from another Secret, set IE_CONTROLLER_API_KEY (and IE_CONTROLLER_EMITTER_KEY) under controller.env" }}
 {{- $reload := "the Controller now runs the periodic full reload: set controller.reloadInterval" }}
 {{- $gone := "the component no longer reads it; remove it" }}
+{{- $coreapi := "only the Controller reads CoreAPI settings now (IE_CONTROLLER_COREAPI_HOST, _CLIENT_ID and _CLIENT_SECRET under controller.env); remove it" }}
+{{- $s3 := "only the Controller reads configuration files now: give it S3 credentials as AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY under controller.env, or a pod role" }}
 
-{{- /* component, its env, key, the old default that is still accepted ("" = none), hint */ -}}
-{{- $edge := default (dict) .Values.edge.env }}
-{{- $backend := default (dict) .Values.backend.env }}
-{{- $osc := default (dict) .Values.objectStorageCache.env }}
-{{- $checks := list
-  (list "edge" $edge "EDGE_UAS_SOURCE" "api" $seed)
-  (list "edge" $edge "EDGE_UAS_FILE_1" "" $seed)
-  (list "edge" $edge "EDGE_UAS_FILE_2" "" $seed)
-  (list "edge" $edge "EDGE_UAS_REFRESH_INTERVAL" "300s" $reload)
-  (list "edge" $edge "EDGE_ORIGIN_CONF_SOURCE" "api" $seed)
-  (list "edge" $edge "EDGE_ORIGIN_CONF_FILE_1" "" $seed)
-  (list "edge" $edge "EDGE_ORIGIN_CONF_FILE_2" "" $seed)
-  (list "edge" $edge "EDGE_ORIGIN_CONF_REFRESH_INTERVAL" "" $reload)
-  (list "edge" $edge "EDGE_API_KEY" "" $apikey)
-  (list "edge" $edge "EDGE_API_URL" "" "set imageengine.imageEngineApiUrl, which the Controller uses")
-  (list "edge" $edge "EDGE_EMITTER_SERVER" "" "set imageengine.emitterServer, which the Controller uses")
-  (list "edge" $edge "EDGE_EMITTER_SERVER_KEY" "" $emitter)
-  (list "edge" $edge "EDGE_EMITTER_BAN_KEY" "" $emitter)
-  (list "edge" $edge "EDGE_EMITTER_ORIGINCONF_KEY" "" $emitter)
-  (list "edge" $edge "EDGE_EMITTER_CHANNEL" "production/imageengine/frontend/settings" $emitter)
-  (list "edge" $edge "EDGE_EMITTER_BAN_CHANNEL" "production/imageengine/frontend/purge" $emitter)
-  (list "edge" $edge "EDGE_EMITTER_ORIGINCONF_CHANNEL" "production/imageengine/origin-conf/changes" $emitter)
-  (list "backend" $backend "IE_BACKEND_IMAGEENGINE_API_KEY" "" $apikey)
-  (list "backend" $backend "IE_BACKEND_IMAGEENGINE_API_URL" "" "set imageengine.imageEngineApiUrl, which the Controller uses")
-  (list "backend" $backend "IE_BACKEND_ORIGINCONFFILE_USE_API" "true" $seed)
-  (list "backend" $backend "IE_BACKEND_ORIGINCONFFILE_1" "" $seed)
-  (list "backend" $backend "IE_BACKEND_ORIGINCONFFILE_2" "" $seed)
-  (list "backend" $backend "COREDATA_REFRESH_INTERVAL" "300s" $reload)
-  (list "backend" $backend "IE_BACKEND_COREAPI_CLIENT_SECRET" "" $gone)
-  (list "backend" $backend "CORE_API_HOST" "" $gone)
-  (list "backend" $backend "ORIGINCONF_EMITTER_SERVER" "" "set imageengine.emitterServer, which the Controller uses")
-  (list "backend" $backend "ORIGINCONF_EMITTER_SERVER_ENABLE" "true" $gone)
-  (list "backend" $backend "ORIGINCONF_EMITTER_CHANNEL" "production/imageengine/origin-conf/changes" $emitter)
-  (list "backend" $backend "ORIGINCONF_EMITTER_CHANNEL_KEY" "" $emitter)
-  (list "objectStorageCache" $osc "IE_KUBE_API_KEY_RAW" "" $apikey)
-  (list "objectStorageCache" $osc "OSC_EMITTER_SERVER" "" "set imageengine.emitterServer, which the Controller uses")
-  (list "objectStorageCache" $osc "OSC_EMITTER_CHANNEL" "production/imageengine/origin-cache/purge" $emitter)
-  (list "objectStorageCache" $osc "OSC_EMITTER_CHANNEL_KEY" "" $emitter)
-  (list "objectStorageCache" $osc "OSC_EMITTER_RESULT_CHANNEL" "production/imageengine/origin-cache/purge-result" $gone)
-  (list "objectStorageCache" $osc "OSC_EMITTER_RESULT_CHANNEL_KEY" "" $gone)
-}}
+{{- $hints := dict
+  "seed" $seed "emitter" $emitter "apikey" $apikey "reload" $reload "gone" $gone
+  "coreapi" $coreapi "s3" $s3
+  "apiurl" "set imageengine.imageEngineApiUrl, which the Controller uses"
+  "emitterserver" "set imageengine.emitterServer, which the Controller uses" }}
+{{- $removed := include "imageengine.removedEnv" . | fromYaml }}
 {{- $problems := list }}
-{{- range $checks }}
-{{- $component := index . 0 }}{{ $env := index . 1 }}{{ $key := index . 2 }}{{ $ok := index . 3 }}{{ $hint := index . 4 }}
+{{- range $component, $keys := $removed.keys }}
+{{- $env := default (dict) (get $.Values $component).env }}
+{{- range $key, $rule := $keys }}
 {{- if hasKey $env $key }}
 {{- $v := get $env $key }}
+{{- $ok := index $rule 0 }}
 {{- if or (kindIs "map" $v) (and (ne (toString $v) $ok) (ne (toString $v) "")) }}
-{{- $problems = append $problems (printf "  - %s.env.%s: %s." $component $key $hint) }}
+{{- $problems = append $problems (printf "  - %s.env.%s: %s." $component $key (get $hints (index $rule 1))) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- /* The edge's old names for the removed settings, by prefix. */ -}}
+{{- range $component, $prefixes := $removed.prefixes }}
+{{- range $key, $v := default (dict) (get $.Values $component).env }}
+{{- range $prefixes }}
+{{- if and (hasPrefix . $key) (or (kindIs "map" $v) (ne (toString $v) "")) }}
+{{- $problems = append $problems (printf "  - %s.env.%s: an old name of a removed setting; %s." $component $key $gone) }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}

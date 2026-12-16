@@ -1,0 +1,18 @@
+# The env defaults of chart 1.12.2, as copied from its values.yaml: each is a
+# removed setting at its old default, so the render passes and the chart
+# leaves them out of the pods.
+edge:
+  env:
+    EDGE_ORIGIN_CONF_SOURCE: api
+    EDGE_EMITTER_CHANNEL: production/imageengine/frontend/settings
+    EDGE_EMITTER_BAN_CHANNEL: production/imageengine/frontend/purge
+    EDGE_EMITTER_ORIGINCONF_CHANNEL: production/imageengine/origin-conf/changes
+backend:
+  env:
+    COREDATA_REFRESH_INTERVAL: 300s
+    COREDATA_MAIN_DOMAIN: .imgeng.in
+    IE_BACKEND_ORIGINCONFFILE_USE_API: true
+objectStorageCache:
+  env:
+    OSC_EMITTER_CHANNEL: production/imageengine/origin-cache/purge
+    OSC_EMITTER_RESULT_CHANNEL: production/imageengine/origin-cache/purge-result

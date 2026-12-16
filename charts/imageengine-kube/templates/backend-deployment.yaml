@@ -10,7 +10,11 @@ spec:
   strategy:
     type: RollingUpdate
     rollingUpdate:
-      maxUnavailable: 1
+      # Surge only: an old pod is removed only once its replacement is ready.
+      # A new backend is not ready until it has the origin configuration from
+      # NATS (on an upgrade from a chart before 1.13.0, until NATS and the
+      # Controller are up), so the old pods keep serving meanwhile.
+      maxUnavailable: 0
       maxSurge: 1
   selector:
     matchLabels:
@@ -77,12 +81,31 @@ spec:
               name: http
             - containerPort: 9464
               name: metrics
+          # Readiness: 503 until the origin configuration has arrived from
+          # NATS (or the Controller), which can take long; once ready it stays
+          # ready through NATS outages. Never use /api/v1/health for liveness
+          # or startup: waiting for configuration must not restart the pod.
           readinessProbe:
             httpGet:
               path: /api/v1/health
               port: 8000
             initialDelaySeconds: 5
             periodSeconds: 10
+          # Liveness: /api/v1/live answers 200 whenever the process serves
+          # HTTP, and never depends on NATS.
+          startupProbe:
+            httpGet:
+              path: /api/v1/live
+              port: 8000
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet:
+              path: /api/v1/live
+              port: 8000
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
           env:
             - name: IE_BACKEND_BIND_HOSTPORT
               value: "0.0.0.0:8000"
@@ -92,7 +115,7 @@ spec:
               value: "http://{{ include "imageengine.fullname" . }}-processor:80"
             # OSC sharding client: one OSC{N}_HOST per cache shard (see helper)
             {{- include "imageengine.oscShardEnv" . | nindent 12 }}
-            {{- $backendEnv := default (dict) .Values.backend.env }}
+            {{- $backendEnv := dict }}{{- include "imageengine.keptEnv" (dict "ctx" $ "component" "backend" "out" $backendEnv) }}
             # Origin configuration and credentials: this release's NATS, and its
             # Controller's internal listener for a snapshot when NATS is down at
             # start. The credential keys decrypt origin credentials; only the

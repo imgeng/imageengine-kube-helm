@@ -380,7 +380,7 @@ resolved at template time — the correct replacement for the values.yaml YAML
 anchors that used to freeze these. Skipped when the component's own env map
 already defines the key, so an explicit per-component override still wins with no
 duplicate key.
-Usage: {{ include "imageengine.derivedEnv" (dict "name" "EDGE_EMITTER_SERVER" "value" $.Values.imageengine.emitterServer "env" $.Values.edge.env) | nindent 12 }}
+Usage: {{ include "imageengine.derivedEnv" (dict "name" "IE_CONTROLLER_EMITTER_SERVER" "value" $.Values.imageengine.emitterServer "env" $.Values.controller.env) | nindent 12 }}
 */}}
 {{- define "imageengine.derivedEnv" -}}
 {{- if not (hasKey (default (dict) .env) .name) }}
@@ -406,7 +406,7 @@ Emit a built-in env var sourced from one of the chart's own Secrets. Skipped whe
 the component's env map already defines the key, so an operator who keeps the
 value in a differently-named Secret (or supplies it some other way) gets their
 definition instead of a duplicate name.
-Usage: {{ include "imageengine.secretEnv" (dict "name" "EDGE_API_KEY" "secret" "ie-kube-api-key" "key" "KEY" "env" $.Values.edge.env) | nindent 12 }}
+Usage: {{ include "imageengine.secretEnv" (dict "name" "IE_CONTROLLER_API_KEY" "secret" "ie-kube-api-key" "key" "KEY" "env" $.Values.controller.env) | nindent 12 }}
 */}}
 {{- define "imageengine.secretEnv" -}}
 {{- if not (hasKey (default (dict) .env) .name) }}
@@ -419,6 +419,94 @@ Usage: {{ include "imageengine.secretEnv" (dict "name" "EDGE_API_KEY" "secret" "
       optional: true
       {{- end }}
 {{- end }}
+{{- end -}}
+
+{{/*
+The settings the edge, the backend and the object storage cache no longer read
+since chart 1.13.0: the Controller reads their configuration and purges for
+them (docs/CONTROLLER.md). THE ONE LIST of them:
+  keys:     values key of the component -> env key -> [the old chart default,
+            still accepted ("" = none), the hint validate-controller.yaml gives]
+  prefixes: values key of the component -> the env-key prefixes of the old
+            names of those settings (any value but "" is refused)
+validate-controller.yaml fails the render on a key set to anything else than
+its old default; imageengine.keptEnv leaves every one of them out of the pod.
+*/}}
+{{- define "imageengine.removedEnv" -}}
+keys:
+  edge:
+    EDGE_UAS_SOURCE: ["api", seed]
+    EDGE_UAS_FILE_1: ["", seed]
+    EDGE_UAS_FILE_2: ["", seed]
+    EDGE_UAS_REFRESH_INTERVAL: ["300s", reload]
+    EDGE_ORIGIN_CONF_SOURCE: ["api", seed]
+    EDGE_ORIGIN_CONF_FILE_1: ["", seed]
+    EDGE_ORIGIN_CONF_FILE_2: ["", seed]
+    EDGE_ORIGIN_CONF_REFRESH_INTERVAL: ["", reload]
+    EDGE_API_KEY: ["", apikey]
+    EDGE_API_URL: ["", apiurl]
+    EDGE_API_TIMEOUT: ["", gone]
+    EDGE_API_MAX_RETRIES: ["", gone]
+    EDGE_COREAPI_CLIENT_ID: ["", coreapi]
+    EDGE_COREAPI_CLIENT_SECRET: ["", coreapi]
+    EDGE_COREAPI_HOST: ["", coreapi]
+    EDGE_COREAPI_SCOPE: ["", gone]
+    CORE_API_HOST: ["", coreapi]
+    EDGE_EMITTER_SERVER: ["", emitterserver]
+    EDGE_EMITTER_SERVER_KEY: ["", emitter]
+    EDGE_EMITTER_BAN_KEY: ["", emitter]
+    EDGE_EMITTER_ORIGINCONF_KEY: ["", emitter]
+    EDGE_EMITTER_CHANNEL: ["production/imageengine/frontend/settings", emitter]
+    EDGE_EMITTER_BAN_CHANNEL: ["production/imageengine/frontend/purge", emitter]
+    EDGE_EMITTER_ORIGINCONF_CHANNEL: ["production/imageengine/origin-conf/changes", emitter]
+    AWS_ACCESS_KEY_ID: ["", s3]
+    AWS_SECRET_ACCESS_KEY: ["", s3]
+  backend:
+    IE_BACKEND_IMAGEENGINE_API_KEY: ["", apikey]
+    IE_BACKEND_IMAGEENGINE_API_URL: ["", apiurl]
+    IE_BACKEND_IMAGEENGINE_API_TIMEOUT: ["10s", gone]
+    IE_BACKEND_ORIGINCONFFILE_USE_API: ["true", seed]
+    IE_BACKEND_ORIGINCONFFILE_1: ["", seed]
+    IE_BACKEND_ORIGINCONFFILE_2: ["", seed]
+    IE_BACKEND_AWS_ACCESS_KEY_ID: ["", s3]
+    IE_BACKEND_AWS_SECRET_ACCESS_KEY: ["", s3]
+    COREDATA_REFRESH_INTERVAL: ["300s", reload]
+    COREDATA_CACHESIZE: ["", gone]
+    IE_BACKEND_COREAPI_CLIENT_ID: ["", coreapi]
+    IE_BACKEND_COREAPI_CLIENT_SECRET: ["", coreapi]
+    CORE_API_HOST: ["", coreapi]
+    ORIGINCONF_EMITTER_SERVER: ["", emitterserver]
+    ORIGINCONF_EMITTER_SERVER_ENABLE: ["true", gone]
+    ORIGINCONF_EMITTER_CHANNEL: ["production/imageengine/origin-conf/changes", emitter]
+    ORIGINCONF_EMITTER_CHANNEL_KEY: ["", emitter]
+  objectStorageCache:
+    IE_KUBE_API_KEY_RAW: ["", apikey]
+    OSC_EMITTER_SERVER: ["", emitterserver]
+    OSC_EMITTER_CHANNEL: ["production/imageengine/origin-cache/purge", emitter]
+    OSC_EMITTER_CHANNEL_KEY: ["", emitter]
+    OSC_EMITTER_RESULT_CHANNEL: ["production/imageengine/origin-cache/purge-result", gone]
+    OSC_EMITTER_RESULT_CHANNEL_KEY: ["", gone]
+    HOST: ["", gone]
+prefixes:
+  edge: [IEE_UAS_, IEE_ORIGINCONF, IE_ORIGIN_CONF_, IE_API_, IEE_EMITTER_]
+{{- end -}}
+
+{{/*
+Copy a component's env map into .out without the settings it no longer reads
+(imageengine.removedEnv), so a value copied from an older values.yaml at its
+old default never reaches the pod. Renders nothing.
+Usage: {{- $edgeEnv := dict }}{{- include "imageengine.keptEnv" (dict "ctx" $ "component" "edge" "out" $edgeEnv) }}
+*/}}
+{{- define "imageengine.keptEnv" -}}
+{{- $removed := include "imageengine.removedEnv" .ctx | fromYaml -}}
+{{- $keys := default (dict) (get $removed.keys .component) -}}
+{{- $prefixes := default (list) (get $removed.prefixes .component) -}}
+{{- $out := .out -}}
+{{- range $k, $v := default (dict) (get .ctx.Values .component).env -}}
+{{- $drop := hasKey $keys $k -}}
+{{- range $prefixes }}{{ if hasPrefix . $k }}{{ $drop = true }}{{ end }}{{ end -}}
+{{- if not $drop }}{{ $_ := set $out $k $v }}{{ end -}}
+{{- end -}}
 {{- end -}}
 
 {{/*

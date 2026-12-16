@@ -1,8 +1,10 @@
 ---
 # Source: imageengine-kube/templates/controller-networkpolicy.yaml
-# The Controller's internal listener only from this release's edge and
-# backend; metrics only from metricsFrom. The operator listener is on the pod's
-# loopback address and unreachable over the network in any case.
+# The Controller's internal listener (health and the component snapshot,
+# nothing that changes the Controller) only from this release's edge and
+# backend; metrics only from metricsFrom. The operator listener (REST API,
+# UI, MCP and the log level) is on the pod's loopback address and unreachable
+# over the network in any case.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -454,7 +456,11 @@ spec:
   strategy:
     type: RollingUpdate
     rollingUpdate:
-      maxUnavailable: 1
+      # Surge only: an old pod is removed only once its replacement is ready.
+      # A new backend is not ready until it has the origin configuration from
+      # NATS (on an upgrade from a chart before 1.13.0, until NATS and the
+      # Controller are up), so the old pods keep serving meanwhile.
+      maxUnavailable: 0
       maxSurge: 1
   selector:
     matchLabels:
@@ -485,7 +491,7 @@ spec:
               tier: backend
       containers:
         - name: backend
-          image: "docker.scientiamobile.com/iekube/imageengine-backend.server:2.16.1@sha256:a3bcd3e81fbb1598a099c137bcde8edd6414ce426d591715ad2bf821d350cf56"
+          image: "docker.scientiamobile.com/iekube/imageengine-backend.server:3.0.0"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -504,12 +510,31 @@ spec:
               name: http
             - containerPort: 9464
               name: metrics
+          # Readiness: 503 until the origin configuration has arrived from
+          # NATS (or the Controller), which can take long; once ready it stays
+          # ready through NATS outages. Never use /api/v1/health for liveness
+          # or startup: waiting for configuration must not restart the pod.
           readinessProbe:
             httpGet:
               path: /api/v1/health
               port: 8000
             initialDelaySeconds: 5
             periodSeconds: 10
+          # Liveness: /api/v1/live answers 200 whenever the process serves
+          # HTTP, and never depends on NATS.
+          startupProbe:
+            httpGet:
+              path: /api/v1/live
+              port: 8000
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet:
+              path: /api/v1/live
+              port: 8000
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
           env:
             - name: IE_BACKEND_BIND_HOSTPORT
               value: "0.0.0.0:8000"
@@ -589,11 +614,13 @@ spec:
 # receives the API key.
 #
 # Listeners:
-#   127.0.0.1:8080  REST API, web UI and MCP endpoint. Loopback only: reach it
-#                   with kubectl port-forward. No Service, Ingress or route
-#                   points at it, and it is not declared as a container port.
-#   :8081           Internal: health and the snapshot components read when
-#                   NATS is unavailable at their start (<release>-controller Service).
+#   127.0.0.1:8080  REST API, web UI, MCP endpoint and log level. Loopback
+#                   only: reach it with kubectl port-forward. No Service,
+#                   Ingress or route points at it, and it is not declared as
+#                   a container port.
+#   :8081           Internal: only health and the snapshot components read
+#                   when NATS is unavailable at their start (<release>-controller
+#                   Service). Nothing on it changes the Controller.
 #   :9464           Prometheus metrics.
 apiVersion: apps/v1
 kind: Deployment
@@ -705,6 +732,11 @@ spec:
               value: "true"
             - name: IE_CONTROLLER_MCP_READ_ONLY
               value: "true"
+            # The full reload (web-managed), and in every mode how often the
+            # Controller re-reads the credential keys and re-encrypts.
+            
+            - name: IE_CONTROLLER_RELOAD_INTERVAL
+              value: "300s"
             # The same main domain as the backend's.
             
             - name: IE_CONTROLLER_MAIN_DOMAIN
@@ -784,7 +816,12 @@ spec:
   strategy:
     type: RollingUpdate
     rollingUpdate:
-      maxUnavailable: 1
+      # Surge only: an old pod is removed only once its replacement is ready.
+      # A new edge is not ready until it has its configuration from NATS (on
+      # an upgrade from a chart before 1.13.0, until NATS and the Controller
+      # are up), so the old pods keep serving meanwhile; and with Edge Warm
+      # Start a roll always leaves a live, warm peer to bootstrap from.
+      maxUnavailable: 0
       maxSurge: 1
   selector:
     matchLabels:
@@ -813,7 +850,7 @@ spec:
               tier: edge
       containers:
         - name: edge
-          image: "docker.scientiamobile.com/iekube/imageengine-frontend.edge:4.14.1@sha256:fade0b450d41957310e0bb1c0ebbc42b2c00df82390866732c10ea88ac1a8a59"
+          image: "docker.scientiamobile.com/iekube/imageengine-frontend.edge:5.0.0"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -832,16 +869,35 @@ spec:
               name: http
             - containerPort: 9464
               name: metrics
+          # Both endpoints live on the edge admin listener (EDGE_METRICS_ADDR,
+          # default :9464) so the customer-facing port is free to proxy
+          # /health to customer origins.
+          # Readiness: 503 until the configuration has arrived from NATS (or
+          # the Controller), which can take long; once ready it stays ready
+          # through NATS outages. Never use /health for liveness or startup:
+          # waiting for configuration must not restart the pod.
           readinessProbe:
             httpGet:
-              # /health lives on the edge admin listener (EDGE_METRICS_ADDR,
-              # default :9464) so the customer-facing port is free to proxy
-              # /health to customer origins. Coupled to wit-frontend:
-              # the legacy /status endpoint was removed in the same release.
               path: /health
               port: 9464
             initialDelaySeconds: 5
             periodSeconds: 10
+          # Liveness: /livez answers 200 whenever the process serves HTTP, and
+          # never depends on NATS. The admin listener starts after WURFL has
+          # loaded, so the startup probe gives that up to 5 minutes.
+          startupProbe:
+            httpGet:
+              path: /livez
+              port: 9464
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: 9464
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
           env:
             # Varnish sharding (ADR 0018): the edge discovers Varnish shards via
             # the headless Service's SRV records and routes each image to its
@@ -1078,7 +1134,7 @@ spec:
               tier: processor
       containers:
         - name: processor
-          image: "docker.scientiamobile.com/iekube/imageengine-processor.server:3.31.0@sha256:5ca36acc02689642d14337ab398f3bec65ca7cb593d6d27a09aecd4084b14163"
+          image: "docker.scientiamobile.com/iekube/imageengine-processor.server:3.31.1"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -1376,7 +1432,7 @@ spec:
               tier: object-storage
       containers:
         - name: object-storage-cache
-          image: "docker.scientiamobile.com/iekube/object-storage-cache.server:3.7.1@sha256:84380bb8999ec6c07fd463474c5fa8c777b277d033174e5648973fd2987b1e77"
+          image: "docker.scientiamobile.com/iekube/object-storage-cache.server:4.0.0"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false

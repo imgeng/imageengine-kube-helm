@@ -6,11 +6,13 @@
 # receives the API key.
 #
 # Listeners:
-#   127.0.0.1:8080  REST API, web UI and MCP endpoint. Loopback only: reach it
-#                   with kubectl port-forward. No Service, Ingress or route
-#                   points at it, and it is not declared as a container port.
-#   :8081           Internal: health and the snapshot components read when
-#                   NATS is unavailable at their start (<release>-controller Service).
+#   127.0.0.1:8080  REST API, web UI, MCP endpoint and log level. Loopback
+#                   only: reach it with kubectl port-forward. No Service,
+#                   Ingress or route points at it, and it is not declared as
+#                   a container port.
+#   :8081           Internal: only health and the snapshot components read
+#                   when NATS is unavailable at their start (<release>-controller
+#                   Service). Nothing on it changes the Controller.
 #   :9464           Prometheus metrics.
 {{- $ctrl := .Values.controller }}
 {{- $mode := $ctrl.mode | default "web-managed" }}
@@ -158,8 +160,10 @@ spec:
             {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_CONTROLLER_EMITTER_DELIVERY_PURGE_CHANNEL" "value" $ch.deliveryPurge "env" $env) | nindent 12 }}
             {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_CONTROLLER_EMITTER_OBJECT_PURGE_CHANNEL" "value" $ch.objectPurge "env" $env) | nindent 12 }}
             {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_CONTROLLER_API_URL" "value" .Values.imageengine.imageEngineApiUrl "env" $env) | nindent 12 }}
-            {{- include "imageengine.derivedEnv" (dict "name" "IE_CONTROLLER_RELOAD_INTERVAL" "value" ($ctrl.reloadInterval | default "300s") "env" $env) | nindent 12 }}
             {{- end }}
+            # The full reload (web-managed), and in every mode how often the
+            # Controller re-reads the credential keys and re-encrypts.
+            {{- include "imageengine.derivedEnv" (dict "name" "IE_CONTROLLER_RELOAD_INTERVAL" "value" ($ctrl.reloadInterval | default "300s") "env" $env) | nindent 12 }}
             {{- with dig "env" "COREDATA_MAIN_DOMAIN" "" .Values.backend }}
             {{- if kindIs "string" . }}
             # The same main domain as the backend's.
