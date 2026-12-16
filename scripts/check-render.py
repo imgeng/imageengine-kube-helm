@@ -26,26 +26,36 @@ CONTROLLER_PUBLISHABLE = {"internal", "link", 8081, 8443}
 
 # The component pods of the imageengine-kube chart, by tier label, and the
 # NATS role each connects as.
-COMPONENT_ROLES = {"edge": "edge", "backend": "backend", "object-storage": "osc"}
+COMPONENT_ROLES = {"edge": "edge", "backend": "backend", "object-storage": "osc", "app-worker": "appworker"}
 
 # Each component's required settings: the binary exits at start without them.
 REQUIRED_ENV = {
     "edge": ["EDGE_NATS_URL", "EDGE_NATS_PASSWORD"],
     "backend": ["IE_BACKEND_NATS_URL", "IE_BACKEND_NATS_PASSWORD", "IE_BACKEND_CREDENTIAL_KEYS_DIR"],
     "object-storage": ["OSC_NATS_URL", "OSC_NATS_PASSWORD"],
+    "app-worker": ["IE_APPWORKER_NATS_URL", "IE_APPWORKER_NATS_PASSWORD", "IE_PROCESSOR_URL", "OSCCLIENT_SRV_NAME"],
 }
 # The values key of each component tier, as imageengine.removedEnv names it.
-VALUES_KEY = {"edge": "edge", "backend": "backend", "object-storage": "objectStorageCache"}
+VALUES_KEY = {"edge": "edge", "backend": "backend", "object-storage": "objectStorageCache", "app-worker": "appWorker"}
 # The component tiers each topology runs (by test value set; any other set
 # runs the full topology).
 TOPOLOGY_TIERS = {
     "frontend-only": {"edge"},
-    "backend-only": {"backend", "object-storage"},
+    "backend-only": {"backend", "object-storage", "app-worker"},
 }
 # Readiness answers 503 until the configuration has arrived; liveness never
 # depends on NATS. (path, port) of each.
-READINESS = {"edge": ("/health", 9464), "backend": ("/api/v1/health", 8000)}
-LIVENESS = {"edge": ("/livez", 9464), "backend": ("/api/v1/live", 8000)}
+READINESS = {"edge": ("/health", 9464), "backend": ("/api/v1/health", 8000), "app-worker": ("/api/v1/health", "metrics")}
+LIVENESS = {"edge": ("/livez", 9464), "backend": ("/api/v1/live", 8000), "app-worker": ("/api/v1/live", "metrics")}
+
+# The pods an app's NetworkPolicy selects (docs/APPS.md): each carries app,
+# tier and app.kubernetes.io/instance.
+APP_PEER_TIERS = {"processor", "app-worker", "controller"}
+# The backend's direct API (uploads): no authentication, so only its own
+# ClusterIP Service may publish it, and no Ingress or route may lead to it.
+DIRECT_PORTS = {"direct", 9091}
+# The backend's metrics port also serves its administrative routes.
+BACKEND_ADMIN_PORTS = {"metrics", 9464}
 
 # Release addresses that belong to the frontend or to the backend stack.
 FRONTEND_ADDRESSES = ["-edge", "-varnish"]
@@ -319,6 +329,61 @@ def main():
                     ru = ((d["spec"].get("strategy") or {}).get("rollingUpdate") or {})
                     if ru.get("maxUnavailable") != 0:
                         problem("%s: maxUnavailable is %r, want 0 (a new pod waits for its configuration)" % (name, ru.get("maxUnavailable")))
+
+    if args.chart == "imageengine-kube":
+        # Stable labels on the pods an app lets in.
+        for d, spec, labels in workloads:
+            tier = labels.get("tier")
+            if tier in APP_PEER_TIERS:
+                for k, v in (("app", "imageengine-kube"), ("tier", tier), ("app.kubernetes.io/instance", RELEASE)):
+                    if labels.get(k) != v:
+                        problem("%s: pod label %s is %r, want %r" % (d["metadata"]["name"], k, labels.get(k), v))
+
+        # The backend's direct API and admin port.
+        backend_labels = [labels for _, _, labels in workloads if labels.get("tier") == "backend"]
+        direct = "%s-backend-direct" % fullname
+        if backend_labels:
+            svc = services.get(direct)
+            if not svc:
+                problem("no Service %s for the backend's direct API" % direct)
+            elif (svc["spec"].get("type") or "ClusterIP") != "ClusterIP":
+                problem("Service %s is %s, not ClusterIP" % (direct, svc["spec"].get("type")))
+        elif direct in services:
+            problem("Service %s rendered without a backend" % direct)
+        for name, svc in services.items():
+            sel = svc["spec"].get("selector") or {}
+            if not any(selects(sel, labels) for labels in backend_labels):
+                continue
+            for p in svc["spec"].get("ports") or []:
+                target = p.get("targetPort", p.get("port"))
+                if target in DIRECT_PORTS and name != direct:
+                    problem("Service %s publishes the backend's direct API (%r)" % (name, target))
+                if target in BACKEND_ADMIN_PORTS:
+                    problem("Service %s publishes the backend's admin port (%r)" % (name, target))
+        for d in docs:
+            if d.get("kind") == "Ingress":
+                for rule in d["spec"].get("rules") or []:
+                    for path in (rule.get("http") or {}).get("paths") or []:
+                        if path["backend"]["service"]["name"] == direct:
+                            problem("Ingress %s leads to the backend's direct API" % d["metadata"]["name"])
+            if d.get("kind") == "HTTPRoute":
+                for rule in d["spec"].get("rules") or []:
+                    for ref in rule.get("backendRefs") or []:
+                        if ref.get("name") == direct:
+                            problem("HTTPRoute %s leads to the backend's direct API" % d["metadata"]["name"])
+
+        # Every password the NATS configuration names comes from the NATS pod's
+        # environment, and the pod reads no other.
+        wanted = set()
+        for d in docs:
+            if d.get("kind") == "ConfigMap" and d["metadata"]["name"].endswith("-nats-config"):
+                wanted |= set(re.findall(r"\$(NATS_PASSWORD_[A-Z]+)", d["data"]["nats.conf"]))
+        for d, spec, labels in workloads:
+            if labels.get("tier") != "nats":
+                continue
+            have = {e["name"] for c in containers(spec) for e in env_of(c) if e["name"].startswith("NATS_PASSWORD_")}
+            if have != wanted:
+                problem("%s: NATS passwords in the environment %s, the configuration names %s" % (d["metadata"]["name"], sorted(have), sorted(wanted)))
 
     # Each topology uses its own tier's addresses only.
     if args.chart == "imageengine-kube":

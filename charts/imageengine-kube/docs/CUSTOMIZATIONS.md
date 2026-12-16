@@ -560,7 +560,7 @@ varnish:
 ```
 
 ```yaml
-# Backend-only release (backend + fetcher + processor + OSC); publishes the backend
+# Backend-only release (backend + fetcher + processor + OSC + app worker); publishes the backend
 frontend:
   enabled: false
 backendStack:
@@ -572,9 +572,9 @@ backend:
       - 10.0.0.0/8
 ```
 
-At least one tier must be enabled. A backend `LoadBalancer` carries
-unauthenticated admin endpoints over plain HTTP, so it **must** be private or
-source-range restricted. The full story — the multi-region diagram, how
+At least one tier must be enabled. A backend `LoadBalancer` serves every
+engine's images without the edge's WAF and admission control, over plain HTTP,
+so it **must** be private or source-range restricted. The full story — the multi-region diagram, how
 `ieBackends` is resolved, health-check and failure behavior, the same-cluster
 two-release pattern, and ready-to-use example values files — is in
 [TOPOLOGIES.md](TOPOLOGIES.md).

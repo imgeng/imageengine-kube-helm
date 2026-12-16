@@ -23,6 +23,25 @@ the pod (imageengine.keptEnv). The list is imageengine.removedEnv.
 {{- end }}
 {{- end }}
 
+{{- /* A NATS auth Secret of your own (controller.existingSecrets.natsAuth)
+       needs a key per role this release's NATS knows: without one, the NATS
+       pods cannot start. The chart can see the Secret only at install and
+       upgrade (lookup); under helm template it is not checked. The generated
+       Secret needs nothing here: its bootstrap Job adds missing keys, such as
+       appworker, before the upgrade. */ -}}
+{{- with dig "existingSecrets" "natsAuth" "" .Values.controller }}
+{{- $secret := lookup "v1" "Secret" $.Release.Namespace . }}
+{{- if $secret }}
+{{- $missing := list }}
+{{- range include "imageengine.natsRoleNames" $ | splitList " " }}
+{{- if not (hasKey (default (dict) $secret.data) .) }}{{ $missing = append $missing . }}{{ end }}
+{{- end }}
+{{- if $missing }}
+{{- fail (printf "\n\nImageEngine: the NATS auth Secret %s (controller.existingSecrets.natsAuth) has no key %s. Add a random password for each (letters and digits, starting with a letter; see docs/CONTROLLER.md, \"The generated Secrets\"), then install or upgrade again. The appworker key is new in chart 1.13.0, for the app worker." . (join ", " $missing)) }}
+{{- end }}
+{{- end }}
+{{- end }}
+
 {{- $seed := "set it in the Controller instead: in web-managed mode, files are IE_CONTROLLER_SETTINGS_SOURCE / IE_CONTROLLER_ORIGIN_CONF_SOURCE=file with IE_CONTROLLER_SETTINGS_FILE_1 / IE_CONTROLLER_ORIGIN_CONF_FILE_1 under controller.env; or unmanaged mode with a seed file (controller.seed.configMap)" }}
 {{- $emitter := "the Controller is now the only emitter client: set it under controller.emitter.channels, or as the matching IE_CONTROLLER_EMITTER_* variable under controller.env" }}
 {{- $apikey := "only the Controller reads the API key now: to take it from another Secret, set IE_CONTROLLER_API_KEY (and IE_CONTROLLER_EMITTER_KEY) under controller.env" }}

@@ -23,16 +23,18 @@ Two toggles select the topology (both default `true`):
 |---|---|---|
 | `frontend.enabled: true`, `backendStack.enabled: true` | Everything (default) | The normal single-cluster install |
 | `frontend.enabled: true`, `backendStack.enabled: false` | edge + Varnish only | Regional frontend PoPs pointing at a remote backend |
-| `frontend.enabled: false`, `backendStack.enabled: true` | backend + fetcher + processor + OSC only | The central backend stack that serves remote frontends |
+| `frontend.enabled: false`, `backendStack.enabled: true` | backend + fetcher + processor + OSC + app worker only | The central backend stack that serves remote frontends |
 
 At least one tier must be enabled — disabling both is rejected at install time.
 
 `frontend.enabled` gates the edge Deployment, the Varnish StatefulSet, their
 Services, the Varnish PodDisruptionBudget/PriorityClass, and the carbon.txt
-ConfigMap. `backendStack.enabled` gates backend + fetcher + processor + OSC,
-their Services, the component autoscalers, and the OSC PDB/PriorityClass.
-Component-level tuning stays where it always was (`edge:`, `varnish:`,
-`backend:`, `fetcher:`, `processor:`, `objectStorageCache:`).
+ConfigMap. `backendStack.enabled` gates backend + fetcher + processor + OSC
+and the app worker ([APPS.md](APPS.md)), their Services, the component
+autoscalers, and the OSC PDB/PriorityClass. Apps run where the backend runs:
+register them with the backend release's Controller. Component-level tuning
+stays where it always was (`edge:`, `varnish:`, `backend:`, `fetcher:`,
+`processor:`, `objectStorageCache:`, `appWorker:`).
 
 Every topology also renders its own **Controller and NATS**
 ([CONTROLLER.md](CONTROLLER.md)), including a NATS volume. A frontend-only
@@ -141,9 +143,11 @@ See [`examples/values-backend-only.yaml`](../examples/values-backend-only.yaml).
 
 This is the one thing you must get right when exposing the backend:
 
-- The backend's single listener (`:8000`) serves **both** the data plane **and
-  unauthenticated admin endpoints** (`POST /api/v1/loglevel`,
-  `POST /api/v1/originreturn`). Anyone who can reach the LB can toggle those.
+- The backend serves **every engine's images to whoever reaches it**, without
+  the edge's WAF, admission control or quotas in front. (Its administrative
+  routes, log level and origin return, are on its metrics port, 9464, and its
+  unauthenticated upload API on port 9091; the backend Service publishes
+  neither. Keep it that way.)
 - Open-source Varnish **cannot originate TLS** to a backend, so frontend →
   backend traffic is **plain HTTP**. TLS-terminating something in front of the
   backend does not help the remote Varnish tiers.
@@ -162,8 +166,8 @@ private LB where your platform allows it.
 
 **The same warning applies to an Ingress.** On a backend-only install
 `ingress.enabled: true` points the Ingress at the backend Service (there is no
-edge to target), so the Ingress fronts that same unauthenticated, plain-HTTP
-listener. `httpRoute.enabled: true` does the same through your Gateway. Worse, the chart's provider presets are edge-oriented: with
+edge to target), so the Ingress fronts that same plain-HTTP image listener,
+open to anyone the Ingress lets in. `httpRoute.enabled: true` does the same through your Gateway. Worse, the chart's provider presets are edge-oriented: with
 `provider: aws`, for example, the generated Ingress inherits
 `alb.ingress.kubernetes.io/scheme: internet-facing`, which would publish the
 backend to the internet. A backend-only Ingress is rarely useful anyway (Varnish

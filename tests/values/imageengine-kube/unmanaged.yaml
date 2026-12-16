@@ -1,6 +1,7 @@
 # Unmanaged (air-gapped): a seed file, origin-credential Secrets, the web UI
-# off, MCP read-only, and both generated Secrets supplied by the operator, so
-# no bootstrap Job is rendered.
+# off, MCP read-only, both generated Secrets supplied by the operator, so no
+# bootstrap Job is rendered, and Controller egress to apps narrowed to one
+# namespace and port.
 controller:
   mode: unmanaged
   interfaces:
@@ -20,3 +21,9 @@ controller:
     enabled: true
     egress:
       enabled: true
+      apps:
+        to:
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: imageengine-apps
+        ports: [8080]

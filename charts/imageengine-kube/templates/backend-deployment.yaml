@@ -77,8 +77,19 @@ spec:
           resources:
             {{- toYaml .Values.backend.resources | nindent 12 }}
           ports:
+            # Images, from Varnish (or remote frontends on a backend-only
+            # install), through the <release>-backend Service.
             - containerPort: 8000
               name: http
+            # The direct API: uploads (POST /api/v1/upload) for services
+            # inside the cluster, through the ClusterIP Service
+            # <release>-backend-direct only. It has no authentication: never
+            # put it behind an Ingress, a route, a gateway or a load balancer
+            # (docs/APPS.md, "Uploads").
+            - containerPort: 9091
+              name: direct
+            # Metrics, and the administrative routes (log level, origin
+            # return), which no chart Service publishes.
             - containerPort: 9464
               name: metrics
           # Readiness: 503 until the origin configuration has arrived from
@@ -109,10 +120,12 @@ spec:
           env:
             - name: IE_BACKEND_BIND_HOSTPORT
               value: "0.0.0.0:8000"
+            - name: IE_BACKEND_DIRECT_BIND_HOSTPORT
+              value: "0.0.0.0:9091"
             - name: IE_ORIGINFETCHER_URL
               value: "http://{{ include "imageengine.fullname" . }}-fetcher:80"
             - name: IE_PROCESSOR_URL
-              value: "http://{{ include "imageengine.fullname" . }}-processor:80"
+              value: {{ include "imageengine.processorUrl" . | quote }}
             # OSC sharding client: one OSC{N}_HOST per cache shard (see helper)
             {{- include "imageengine.oscShardEnv" . | nindent 12 }}
             {{- $backendEnv := dict }}{{- include "imageengine.keptEnv" (dict "ctx" $ "component" "backend" "out" $backendEnv) }}

@@ -133,6 +133,14 @@ spec:
             - name: IE_CONTROLLER_PURGE_MAX_BYTES
               value: {{ include "imageengine.purgeMaxBytes" . | quote }}
             {{- end }}
+            {{- if and .Values.backendStack.enabled (not (hasKey $env "IE_CONTROLLER_APP_JOBS_MAX_BYTES")) }}
+            # The app job stream (apps' out-of-band work), where a backend
+            # runs: 64 MiB; when full, new work is refused and nothing queued
+            # is discarded. It shares the NATS volume with the purge stream
+            # (validate-apps.yaml checks that both fit).
+            - name: IE_CONTROLLER_APP_JOBS_MAX_BYTES
+              value: {{ include "imageengine.appJobsMaxBytes" . | quote }}
+            {{- end }}
             - name: IE_CONTROLLER_CREDENTIAL_KEYS_DIR
               value: /etc/imageengine/credential-keys
             - name: IE_CONTROLLER_TOPOLOGY

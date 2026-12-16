@@ -131,7 +131,9 @@ kubectl -n imageengine logs job/<release>-imageengine-kube-controller-bootstrap
   Secrets.
 - `ImagePullBackOff` on the Job pod is the image-pull problem above.
 - With `controller.existingSecrets`, the Job does not create that Secret: it
-  must exist, with the keys listed in CONTROLLER.md.
+  must exist, with the keys listed in CONTROLLER.md. A NATS pod that reports
+  `couldn't find key appworker` needs the `appworker` key, new in chart
+  1.13.0 for the app worker ([APPS.md](APPS.md#upgrading-and-the-nats-auth-secret)).
 - Under `helm template | kubectl apply` or Argo CD, the Job runs with
   everything else; give it a minute.
 

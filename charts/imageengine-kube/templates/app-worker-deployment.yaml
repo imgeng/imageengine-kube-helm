@@ -1,0 +1,136 @@
+{{- if .Values.backendStack.enabled }}
+# ImageEngine Kube App Worker (docs/APPS.md). It runs the out-of-band work of
+# apps: it turns the backend's storage events into jobs on the app job stream
+# (IE_APP_JOBS, in this release's NATS), calls each app for its job, and writes
+# the app's answer beside the origin image in the object storage cache. With no
+# app registered it only waits on the stream.
+#
+# It is a second program of the backend image, so it has no image of its own.
+# Listener: 9464, metrics, /api/v1/health (readiness) and /api/v1/live
+# (liveness). No Service points at it; the PodMonitor scrapes the pods.
+{{- $w := .Values.appWorker }}
+{{- $env := default (dict) $w.env }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "imageengine.fullname" . }}-app-worker
+  labels:
+    app: {{ include "imageengine.name" . }}
+    tier: app-worker
+spec:
+  replicas: {{ $w.replicaCount }}
+  minReadySeconds: {{ $w.minReadySeconds | default 0 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # Workers share the stream's consumers, so a new pod can start beside
+      # the old one; a message goes to one pod.
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "app-worker") | nindent 6 }}
+  template:
+    metadata:
+      # app, tier and app.kubernetes.io/instance select exactly this release's
+      # workers, for an app's NetworkPolicy (docs/APPS.md).
+      labels:
+        {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "app-worker") | nindent 8 }}
+      {{- with $w.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      # The worker does not call the Kubernetes API.
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      imagePullSecrets:
+        - name: {{ .Values.secrets.imagePullSecretName }}
+      {{- with $w.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $w.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $w.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $w.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- else }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "app-worker") | nindent 14 }}
+      {{- end }}
+      containers:
+        - name: app-worker
+          image: "{{ .Values.backend.image.repository }}:{{ .Values.images.backend }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          command:
+            - /u/apps/site/bin/ie-app-worker
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop:
+              - ALL
+          resources:
+            {{- toYaml $w.resources | nindent 12 }}
+          ports:
+            - containerPort: 9464
+              name: metrics
+          # Readiness waits for NATS and the app lists; liveness never
+          # depends on NATS, so waiting for it does not restart the pod.
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          startupProbe:
+            httpGet:
+              path: /api/v1/live
+              port: metrics
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet:
+              path: /api/v1/live
+              port: metrics
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          env:
+            # The app lists and the job stream: this release's NATS, as the
+            # appworker role (its own key of the NATS auth Secret only), and
+            # the Controller's internal listener for a snapshot of the app
+            # lists when NATS is down at start.
+            {{- include "imageengine.natsEnv" (dict "ctx" $ "prefix" "IE_APPWORKER" "role" "appworker" "env" $env) | nindent 12 }}
+            {{- include "imageengine.derivedEnv" (dict "name" "IE_APPWORKER_CONTROLLER_URL" "value" (include "imageengine.controllerUrl" .) "env" $env) | nindent 12 }}
+            {{- include "imageengine.derivedEnv" (dict "name" "IE_APPWORKER_METRICS_ADDR" "value" "0.0.0.0:9464" "env" $env) | nindent 12 }}
+            # The object storage cache (the origin image, and where an app's
+            # answer is written) and the Processor (conversions for apps), as
+            # the backend reaches them.
+            {{- include "imageengine.oscShardEnv" . | nindent 12 }}
+            {{- include "imageengine.derivedEnv" (dict "name" "IE_PROCESSOR_URL" "value" (include "imageengine.processorUrl" .) "env" $env) | nindent 12 }}
+            # It ships in the backend image, so it reports to the backend's DSN.
+            {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_APPWORKER_SENTRY_DSN" "value" .Values.sentry.BACKEND_DSN "env" $env) | nindent 12 }}
+            {{- include "imageengine.identityEnv" $ | nindent 12 }}
+            {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_APPWORKER_SENTRY_ENV" "value" (include "imageengine.appEnv" $) "env" $env) | nindent 12 }}
+            {{- include "imageengine.otelEnv" (dict "ctx" $ "enableVar" "IE_APPWORKER_OTEL_ENABLED") | nindent 12 }}
+            # Env vars below this line are from values.yaml
+            {{- include "imageengine.renderEnv" $env | nindent 12 }}
+{{- end }}

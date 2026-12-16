@@ -109,7 +109,7 @@ spec:
             - name: GOMEMLIMIT
               value: {{ printf "%.0f" (mulf (float64 .) 0.9) | quote }}
             {{- end }}
-            {{- range list "controller" "edge" "backend" "osc" }}
+            {{- range include "imageengine.natsRoleNames" . | splitList " " }}
             - name: NATS_PASSWORD_{{ upper . }}
               valueFrom:
                 secretKeyRef:

@@ -18,7 +18,7 @@ All customer-facing images are published to `docker.scientiamobile.com/iekube`:
 |---|---|
 | Edge | `docker.scientiamobile.com/iekube/imageengine-frontend.edge` |
 | Varnish | `docker.scientiamobile.com/iekube/imageengine-frontend.varnish` |
-| Backend | `docker.scientiamobile.com/iekube/imageengine-backend.server` |
+| Backend (and the app worker, a second program in the same image) | `docker.scientiamobile.com/iekube/imageengine-backend.server` |
 | Origin Fetcher | `docker.scientiamobile.com/iekube/imageengine-origin-fetcher.server` |
 | Processor | `docker.scientiamobile.com/iekube/imageengine-processor.server` |
 | Origin Cache (OSC) | `docker.scientiamobile.com/iekube/object-storage-cache.server` |
