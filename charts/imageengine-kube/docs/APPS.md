@@ -282,6 +282,14 @@ curl -sS -o result.jpg -D - \
 | `object` | The image (required). Its type is detected from the bytes |
 | `directives` | Directives, as in a URL (optional) |
 
+The format of the answer is, in this order: an `f_` directive (`/f_webp`); otherwise
+the best of the image types your `Accept` header names; otherwise (no `Accept`, or
+`*/*`, as `curl` sends) the format of the image you uploaded.
+
+Directives are checked strictly here: one without a value (`/wm` alone) is refused with
+412, where a request through the edge would ignore it and name it in the
+`imgeng-warning` header.
+
 | Status | When |
 |---|---|
 | 200 | The result, with its `Content-Type` and `Cache-Control: no-store` |
@@ -291,7 +299,7 @@ curl -sS -o result.jpg -D - \
 | 412 | An unknown directive, or a value that is not valid |
 | 413 | The body is larger than `IE_BACKEND_UPLOAD_MAX_BYTES` (200 MiB) |
 | 415 | The type of the bytes is not recognized, or nothing can process it |
-| 503, 504 | An app with `on_failure: fail` failed or timed out. An upload never gets the original back |
+| 503, 504 | An app with `on_failure: fail` failed or timed out. An upload never gets the original back. Also 503, with `Retry-After`, when `IE_BACKEND_UPLOAD_MAX_CONCURRENT` uploads are already running |
 
 The direct API listens on port 9190 of the backend pods and is published only by the
 ClusterIP Service `<release>-backend-direct`, port 9190.
@@ -451,12 +459,16 @@ changed in each component's `env` map.
 |---|---|---|---|
 | Backend | `IE_BACKEND_DIRECT_BIND_HOSTPORT` | `0.0.0.0:9190` | Set by the chart |
 | Backend | `IE_BACKEND_UPLOAD_MAX_BYTES` | `209715200` (200 MiB) | The largest upload |
+| Backend | `IE_BACKEND_UPLOAD_MAX_CONCURRENT` | `4` | Uploads running at once; each is held in memory. Over it an upload is answered 503 with `Retry-After` |
 | Backend | `IE_PROCESSOR_JOB_TIMEOUT` | `900s` | How long an upload waits for its job. The chart copies `processor.env`'s value unless `backend.env` sets its own |
 | Processor | `IE_PROCESSOR_JOB_TIMEOUT` | `900s` | See [Time limits](#time-limits) |
 | Processor | `IE_PROCESSOR_HOOK_TIMEOUT_MAX` | `600s` | |
 | Processor | `IE_PROCESSOR_HTTP_WRITE_TIMEOUT` | `16m` (chart) | Not shorter than the job timeout |
 | Processor | `IE_PROCESSOR_HOOK_JXL_DISTANCE` | `0` (lossless) | The JPEG XL sent to an app that reads it: `0` is lossless; a value above 0 gives the lossy form, with a smaller file (higher loses more) |
 | Processor | `IE_PROCESSOR_HOOK_MAX_RESPONSE_SIZE_IN_MB` | `200` | The largest answer an app may give |
+| Processor | `IE_PROCESSOR_HOOK_MAX_PIXELS` | `50000000` | The largest image, in pixels, that is converted for an app or accepted back from one. A larger origin is not sent to apps that need a conversion; a larger answer counts as a failed call |
+| Processor | `IE_PROCESSOR_HOOK_MAX_JOBS` | `64` | Jobs with apps in flight per Processor pod. They wait on apps without holding a CPU worker; over the bound a request is answered 503 |
+| Processor | `IE_PROCESSOR_HOOK_MAX_CALLS_PER_APP` | `16` | Calls in flight to one app per Processor pod, so that one slow app cannot use every job slot. A call that cannot start within its own time limit fails as a timeout |
 | Object storage cache | `OSC_APPMETA_MAX_VALUE_BYTES` | `65536` | The largest value an app may store beside an image |
 | Object storage cache | `OSC_APPMETA_MAX_BYTES` | `262144` | All apps' values for one image |
 | Controller | `IE_CONTROLLER_APP_JOBS_MAX_BYTES` | `67108864` (64 MiB, chart) | The app job stream in NATS |

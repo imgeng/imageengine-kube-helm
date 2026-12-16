@@ -927,6 +927,9 @@ backend:
     # POST /api/v1/upload, in bytes; a bigger one is answered 413.
     # default:209715200 (200 MiB)
     # IE_BACKEND_UPLOAD_MAX_BYTES:
+    # Uploads running at once (each is held in memory); over it an upload is
+    # answered 503 with Retry-After. default:4
+    # IE_BACKEND_UPLOAD_MAX_CONCURRENT:
     # How long an upload waits for its job: processor.env's
     # IE_PROCESSOR_JOB_TIMEOUT when set there, unless set here. default:900s
     # IE_PROCESSOR_JOB_TIMEOUT:
@@ -1144,6 +1147,12 @@ processor:
     # IE_PROCESSOR_HOOK_JXL_DISTANCE: 0
     # The largest answer an app may give, in MiB.
     # IE_PROCESSOR_HOOK_MAX_RESPONSE_SIZE_IN_MB: 200
+    # The largest image, in pixels, converted for an app or accepted back from one.
+    # IE_PROCESSOR_HOOK_MAX_PIXELS: 50000000
+    # Jobs with apps in flight per pod (they hold no CPU worker while they wait
+    # on an app), and calls in flight to any one app.
+    # IE_PROCESSOR_HOOK_MAX_JOBS: 64
+    # IE_PROCESSOR_HOOK_MAX_CALLS_PER_APP: 16
     # default:info (ADR 0009)
     # IE_PROCESSOR_LOGLEVEL
     # Object Storage Cache
