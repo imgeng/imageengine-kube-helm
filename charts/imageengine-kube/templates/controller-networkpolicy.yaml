@@ -1,0 +1,144 @@
+{{- /*
+Optional NetworkPolicies for NATS and the Controller (docs/CONTROLLER.md,
+"Network policies"). Each selects only this release's pods of its tier
+(app, tier and app.kubernetes.io/instance labels).
+
+Ingress policies leave kubelet probes and kubectl port-forward working: the
+kubelet's traffic to a pod on its own node is always allowed, and
+port-forward reaches the pod's loopback address from inside the pod.
+*/ -}}
+{{- $full := include "imageengine.fullname" . }}
+{{- $components := list }}
+{{- if .Values.frontend.enabled }}{{ $components = append $components "edge" }}{{ end }}
+{{- if .Values.backendStack.enabled }}{{ $components = append $components "backend" }}{{ end }}
+{{- if .Values.nats.networkPolicy.enabled }}
+# NATS: clients only from this release's Controller and components, the
+# cluster port only from its own nodes, metrics only from metricsFrom.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $full }}-nats
+  labels:
+    app: {{ include "imageengine.name" . }}
+    tier: nats
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "nats") | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        {{- $clients := list "controller" }}
+        {{- if .Values.frontend.enabled }}{{ $clients = append $clients "edge" }}{{ end }}
+        {{- if .Values.backendStack.enabled }}{{ $clients = concat $clients (list "backend" "object-storage") }}{{ end }}
+        {{- range $clients }}
+        - podSelector:
+            matchLabels:
+              {{- include "imageengine.tierSelector" (dict "ctx" $ "tier" .) | nindent 14 }}
+        {{- end }}
+      ports:
+        - port: 4222
+          protocol: TCP
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "nats") | nindent 14 }}
+      ports:
+        - port: 6222
+          protocol: TCP
+    {{- with .Values.nats.networkPolicy.metricsFrom }}
+    - from:
+        {{- toYaml . | nindent 8 }}
+      ports:
+        - port: 9464
+          protocol: TCP
+    {{- end }}
+{{- end }}
+{{- $np := .Values.controller.networkPolicy }}
+{{- if $np.enabled }}
+---
+# The Controller's internal listener only from this release's edge and
+# backend; metrics only from metricsFrom. The operator listener is on the pod's
+# loopback address and unreachable over the network in any case.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $full }}-controller
+  labels:
+    app: {{ include "imageengine.name" . }}
+    tier: controller
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "controller") | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        {{- range $components }}
+        - podSelector:
+            matchLabels:
+              {{- include "imageengine.tierSelector" (dict "ctx" $ "tier" .) | nindent 14 }}
+        {{- end }}
+      ports:
+        - port: 8081
+          protocol: TCP
+    {{- with $np.metricsFrom }}
+    - from:
+        {{- toYaml . | nindent 8 }}
+      ports:
+        - port: 9464
+          protocol: TCP
+    {{- end }}
+{{- end }}
+{{- $egress := default (dict) $np.egress }}
+{{- if $egress.enabled }}
+---
+# The Controller's egress: DNS, this release's NATS, the OTLP collector when
+# tracing is on, and in web-managed mode the emitter and the ImageEngine API.
+# In unmanaged mode it has no route out of the cluster for configuration.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $full }}-controller-egress
+  labels:
+    app: {{ include "imageengine.name" . }}
+    tier: controller
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "controller") | nindent 6 }}
+  policyTypes:
+    - Egress
+  egress:
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "nats") | nindent 14 }}
+      ports:
+        - port: 4222
+          protocol: TCP
+    {{- if .Values.otel.enabled }}
+    - ports:
+        - port: {{ .Values.otel.networkPolicy.otlpPort }}
+          protocol: TCP
+    {{- end }}
+    {{- if eq (.Values.controller.mode | default "web-managed") "web-managed" }}
+    - to:
+        {{- toYaml $egress.to | nindent 8 }}
+      ports:
+        {{- range $egress.ports }}
+        - port: {{ . }}
+          protocol: TCP
+        {{- end }}
+    {{- end }}
+    {{- with $egress.extra }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}

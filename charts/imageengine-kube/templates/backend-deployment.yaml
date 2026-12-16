@@ -21,6 +21,9 @@ spec:
       labels:
         app: {{ include "imageengine.name" . }}
         tier: backend
+        # Not in the (immutable) Deployment selector; lets the chart's
+        # NetworkPolicies select only this release's backends.
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
       {{- with .Values.backend.podAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
@@ -90,25 +93,28 @@ spec:
             # OSC sharding client: one OSC{N}_HOST per cache shard (see helper)
             {{- include "imageengine.oscShardEnv" . | nindent 12 }}
             {{- $backendEnv := default (dict) .Values.backend.env }}
-            # Secrets
-            {{- include "imageengine.secretEnv" (dict "name" "IE_BACKEND_IMAGEENGINE_API_KEY" "secret" "ie-kube-api-key" "key" "KEY" "env" $backendEnv) | nindent 12 }}
-            {{- /* $(IE_BACKEND_IMAGEENGINE_API_KEY) only resolves against a var defined
-                   EARLIER in this list. An operator-supplied one renders further down
-                   (with the rest of backend.env), so skip this fallback in that case
-                   instead of emitting an unresolvable literal. */}}
-            {{- if not (hasKey $backendEnv "IE_BACKEND_IMAGEENGINE_API_KEY") }}
-            {{- include "imageengine.derivedEnv" (dict "name" "ORIGINCONF_EMITTER_CHANNEL_KEY" "value" "api-key:$(IE_BACKEND_IMAGEENGINE_API_KEY)" "env" $backendEnv) | nindent 12 }}
-            {{- end }}
-            - name: IE_BACKEND_IMAGEENGINE_API_URL
-              value: {{ .Values.imageengine.imageEngineApiUrl | quote }}
-            - name: IE_BACKEND_IMAGEENGINE_API_TIMEOUT
-              value: "10s"
+            # Origin configuration and credentials: this release's NATS, and its
+            # Controller's internal listener for a snapshot when NATS is down at
+            # start. The credential keys decrypt origin credentials; only the
+            # backend and the Controller mount them.
+            {{- include "imageengine.natsEnv" (dict "ctx" $ "prefix" "IE_BACKEND" "role" "backend" "env" $backendEnv) | nindent 12 }}
+            {{- include "imageengine.derivedEnv" (dict "name" "IE_BACKEND_CONTROLLER_URL" "value" (include "imageengine.controllerUrl" .) "env" $backendEnv) | nindent 12 }}
+            {{- include "imageengine.derivedEnv" (dict "name" "IE_BACKEND_CREDENTIAL_KEYS_DIR" "value" "/etc/imageengine/credential-keys" "env" $backendEnv) | nindent 12 }}
             {{- include "imageengine.derivedEnv" (dict "name" "IE_BACKEND_SENTRY_DSN" "value" .Values.sentry.BACKEND_DSN "env" $backendEnv) | nindent 12 }}
             # Env vars for statistics
             {{- include "imageengine.identityEnv" $ | nindent 12 }}
             {{- include "imageengine.derivedEnv" (dict "name" "IE_BACKEND_SENTRY_ENV" "value" (include "imageengine.appEnv" $) "env" $backendEnv) | nindent 12 }}
-            {{- include "imageengine.derivedEnv" (dict "name" "ORIGINCONF_EMITTER_SERVER" "value" $.Values.imageengine.emitterServer "env" $backendEnv) | nindent 12 }}
             {{- include "imageengine.otelEnv" (dict "ctx" $ "enableVar" "IE_BACKEND_OTEL_ENABLED") | nindent 12 }}
             # Env vars below this line are from values.yaml
             {{- include "imageengine.renderEnv" $backendEnv | nindent 12 }}
+          volumeMounts:
+            - name: credential-keys
+              mountPath: /etc/imageengine/credential-keys
+              readOnly: true
+      volumes:
+        # Until the bootstrap Job has created this Secret, the pod waits in
+        # ContainerCreating; it starts once the Secret exists.
+        - name: credential-keys
+          secret:
+            secretName: {{ include "imageengine.credentialKeysSecret" . }}
 {{- end }}

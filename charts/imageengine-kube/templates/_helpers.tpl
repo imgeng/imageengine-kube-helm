@@ -96,15 +96,25 @@ These helpers automatically apply provider-specific defaults when the
 */}}
 
 {{/*
-Get the storage class based on provider or explicit setting.
+Get the storage class based on provider or explicit setting, for the OSC.
 Priority: explicit value > provider preset > "standard"
 Usage: {{ include "imageengine.storageClass" . }}
 */}}
 {{- define "imageengine.storageClass" -}}
-{{- if .Values.objectStorageCache.persistence.storageClass -}}
-{{- .Values.objectStorageCache.persistence.storageClass -}}
-{{- else if and .Values.provider (hasKey .Values.providerPresets .Values.provider) -}}
-{{- $preset := index .Values.providerPresets .Values.provider -}}
+{{- include "imageengine.storageClassFor" (dict "ctx" . "explicit" .Values.objectStorageCache.persistence.storageClass) -}}
+{{- end -}}
+
+{{/*
+The same rule for any component's volume: its own storageClass when set, else
+the provider preset, else "standard".
+Usage: {{ include "imageengine.storageClassFor" (dict "ctx" . "explicit" .Values.nats.persistence.storageClass) }}
+*/}}
+{{- define "imageengine.storageClassFor" -}}
+{{- $v := .ctx.Values -}}
+{{- if .explicit -}}
+{{- .explicit -}}
+{{- else if and $v.provider (hasKey $v.providerPresets $v.provider) -}}
+{{- $preset := index $v.providerPresets $v.provider -}}
 {{- $preset.storageClass | default "standard" -}}
 {{- else -}}
 standard
@@ -380,6 +390,18 @@ Usage: {{ include "imageengine.derivedEnv" (dict "name" "EDGE_EMITTER_SERVER" "v
 {{- end -}}
 
 {{/*
+derivedEnv for a setting with a default of its own in the binary: nothing is
+emitted when the value is empty, because a set-but-empty variable replaces
+that default.
+Usage: {{ include "imageengine.derivedEnvIfSet" (dict "name" "IE_CONTROLLER_SENTRY_DSN" "value" $.Values.sentry.CONTROLLER_DSN "env" $env) | nindent 12 }}
+*/}}
+{{- define "imageengine.derivedEnvIfSet" -}}
+{{- if and (not (kindIs "invalid" .value)) (ne (toString .value) "") }}
+{{- include "imageengine.derivedEnv" . }}
+{{- end }}
+{{- end -}}
+
+{{/*
 Emit a built-in env var sourced from one of the chart's own Secrets. Skipped when
 the component's env map already defines the key, so an operator who keeps the
 value in a differently-named Secret (or supplies it some other way) gets their
@@ -439,4 +461,145 @@ Usage: {{ include "imageengine.memoryBytes" .Values.edge.resources.limits.memory
 {{- $unit := trimPrefix $num $q -}}
 {{- printf "%.0f" (mulf (float64 $num) (get $units $unit)) -}}
 {{- end -}}
+{{- end -}}
+
+{{/*
+=============================================================================
+The ImageEngine Controller and the deployment's NATS (docs/CONTROLLER.md)
+=============================================================================
+Every topology runs one Controller and one NATS. The edge, the backend and
+the object storage cache take their configuration and purges from this
+release's NATS only, never from another release's.
+*/}}
+
+{{/* Labels that select this release's pods of one tier. Usage: (dict "ctx" . "tier" "nats") */}}
+{{- define "imageengine.tierSelector" -}}
+app: {{ include "imageengine.name" .ctx }}
+tier: {{ .tier }}
+app.kubernetes.io/instance: {{ .ctx.Release.Name | quote }}
+{{- end -}}
+
+{{/* The Secret holding one NATS password per role: generated, or controller.existingSecrets.natsAuth. */}}
+{{- define "imageengine.natsAuthSecret" -}}
+{{- (dig "existingSecrets" "natsAuth" "" .Values.controller) | default (printf "%s-nats-auth" (include "imageengine.fullname" .)) -}}
+{{- end -}}
+
+{{/* The Secret holding the origin-credential encryption keys: generated, or controller.existingSecrets.credentialKeys. */}}
+{{- define "imageengine.credentialKeysSecret" -}}
+{{- (dig "existingSecrets" "credentialKeys" "" .Values.controller) | default (printf "%s-credential-keys" (include "imageengine.fullname" .)) -}}
+{{- end -}}
+
+{{/* This release's NATS client address. */}}
+{{- define "imageengine.natsUrl" -}}
+nats://{{ include "imageengine.fullname" . }}-nats:4222
+{{- end -}}
+
+{{/* This release's Controller internal listener (health and snapshots, never the operator interfaces). */}}
+{{- define "imageengine.controllerUrl" -}}
+http://{{ include "imageengine.fullname" . }}-controller:8081
+{{- end -}}
+
+{{/* The topology the Controller serves: full, frontend or backend. */}}
+{{- define "imageengine.topology" -}}
+{{- if and .Values.frontend.enabled .Values.backendStack.enabled -}}
+full
+{{- else if .Values.frontend.enabled -}}
+frontend
+{{- else -}}
+backend
+{{- end -}}
+{{- end -}}
+
+{{/*
+A component's NATS settings: <PREFIX>_NATS_URL, _USER and _PASSWORD. The
+password is the role's own key of the NATS auth Secret and nothing else from
+it. Each var steps aside when the component's env defines it.
+Usage: {{ include "imageengine.natsEnv" (dict "ctx" $ "prefix" "EDGE" "role" "edge" "env" $edgeEnv) | nindent 12 }}
+*/}}
+{{- define "imageengine.natsEnv" -}}
+{{- include "imageengine.derivedEnv" (dict "name" (printf "%s_NATS_URL" .prefix) "value" (include "imageengine.natsUrl" .ctx) "env" .env) }}
+{{- include "imageengine.derivedEnv" (dict "name" (printf "%s_NATS_USER" .prefix) "value" .role "env" .env) }}
+{{- include "imageengine.secretEnv" (dict "name" (printf "%s_NATS_PASSWORD" .prefix) "secret" (include "imageengine.natsAuthSecret" .ctx) "key" .role "env" .env) }}
+{{- end -}}
+
+{{/*
+NATS access per role. THE ONE PLACE the roles' permissions are defined: the
+NATS ConfigMap renders this, and nothing else does.
+
+  kv:      key-value buckets the role reads (get a key, watch the bucket)
+  streams: stream -> the one subject of it the role reads with an ordered consumer
+  publish: plain subjects the role may publish
+Each role subscribes only to its own inbox prefix, _INBOX_<role>.>, so it
+cannot read another role's replies. The controller role is not listed: it
+has full access, because it creates and writes every bucket and stream.
+Keep this in step with imageengine-lib's ielib/configfeed/PERMISSIONS.md.
+*/}}
+{{- define "imageengine.natsRoles" -}}
+edge:
+  kv: [ie_params, ie_waf, ie_origin]
+  streams: {IE_PURGE: ie.purge.delivery}
+  publish: [ie.purge.ack.delivery, "ie.status.edge.*"]
+backend:
+  kv: [ie_origin, ie_origin_secrets, ie_apps, ie_sideapps]
+  streams: {}
+  publish: ["ie.status.backend.*"]
+osc:
+  kv: []
+  streams: {IE_PURGE: ie.purge.object}
+  publish: [ie.purge.ack.object, "ie.status.osc.*"]
+{{- end -}}
+
+{{/*
+The JetStream API subjects that reading needs, expanded from natsRoles. They
+are the lists of imageengine-lib's ielib/configfeed/PERMISSIONS.md, which the
+library's integration tests prove against a real server. A key-value bucket
+<b> is the stream KV_<b>: getting a key is a direct get; watching it is an
+ordered push consumer (create and delete it, answer its flow control). A
+stream subject is read with an ordered consumer whose filter is that subject,
+which the consumer-create subject carries, so the role cannot open a consumer
+on the stream's other subjects.
+*/}}
+{{- define "imageengine.natsAuthorization" -}}
+{{- $roles := include "imageengine.natsRoles" . | fromYaml -}}
+authorization {
+  users: [
+    # Full access: the Controller creates and writes every bucket and stream.
+    {user: controller, password: $NATS_PASSWORD_CONTROLLER, permissions: {
+      publish: ">"
+      subscribe: ">"
+    }}
+{{- range $role := list "edge" "backend" "osc" }}
+{{- $r := get $roles $role }}
+{{- $pub := list }}
+{{- range $b := $r.kv }}
+{{- $s := printf "KV_%s" $b }}
+{{- $pub = concat $pub (list (printf "$JS.API.STREAM.INFO.%s" $s) (printf "$JS.API.CONSUMER.CREATE.%s.>" $s) (printf "$JS.API.CONSUMER.DELETE.%s.*" $s) (printf "$JS.API.DIRECT.GET.%s.>" $s) (printf "$JS.FC.%s.>" $s)) }}
+{{- end }}
+{{- range $s, $subject := $r.streams }}
+{{- $pub = concat $pub (list (printf "$JS.API.STREAM.INFO.%s" $s) (printf "$JS.API.CONSUMER.CREATE.%s.*.%s" $s $subject) (printf "$JS.API.CONSUMER.MSG.NEXT.%s.*" $s) (printf "$JS.API.CONSUMER.DELETE.%s.*" $s)) }}
+{{- end }}
+{{- $pub = concat $pub $r.publish }}
+    {user: {{ $role }}, password: $NATS_PASSWORD_{{ upper $role }}, permissions: {
+      publish: {allow: [
+{{- range $i, $p := $pub }}{{ if $i }},{{ end }}
+        {{ $p | quote }}
+{{- end }}
+      ]}
+      subscribe: {allow: [{{ printf "_INBOX_%s.>" $role | quote }}]}
+    }}
+{{- end }}
+  ]
+}
+{{- end -}}
+
+{{/*
+JetStream file-store limit: 80% of the NATS volume, leaving the rest for
+NATS's own files and compaction.
+*/}}
+{{- define "imageengine.natsMaxFileStore" -}}
+{{- $bytes := include "imageengine.memoryBytes" .Values.nats.persistence.size -}}
+{{- if not $bytes -}}
+{{- fail (printf "\n\nImageEngine: nats.persistence.size (%v) is not a size this chart can read; use a Kubernetes quantity such as 2Gi." .Values.nats.persistence.size) -}}
+{{- end -}}
+{{- printf "%.0f" (mulf (float64 $bytes) 0.8) -}}
 {{- end -}}

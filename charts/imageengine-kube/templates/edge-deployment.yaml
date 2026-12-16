@@ -107,22 +107,11 @@ spec:
               value: "edge"
             {{- $edgeEnv := default (dict) .Values.edge.env }}
             {{- include "imageengine.derivedEnv" (dict "name" "EDGE_SENTRY_DSN" "value" .Values.sentry.FRONTEND_DSN "env" $edgeEnv) | nindent 12 }}
-            {{- include "imageengine.secretEnv" (dict "name" "EDGE_API_KEY" "secret" "ie-kube-api-key" "key" "KEY" "env" $edgeEnv) | nindent 12 }}
-            {{- /* These fallbacks interpolate $(EDGE_API_KEY), and Kubernetes only
-                   resolves such a reference against a var defined EARLIER in this
-                   list. An operator-supplied EDGE_API_KEY renders further down (with
-                   the rest of edge.env), so emitting these would leave the literal
-                   string "api-key:$(EDGE_API_KEY)" as the key. Skip them in that
-                   case: supplying your own API key means supplying emitter auth. */}}
-            {{- if not (hasKey $edgeEnv "EDGE_API_KEY") }}
-            {{- include "imageengine.derivedEnv" (dict "name" "EDGE_EMITTER_SERVER_KEY" "value" "api-key:$(EDGE_API_KEY)" "env" $edgeEnv) | nindent 12 }}
-            {{- include "imageengine.derivedEnv" (dict "name" "EDGE_EMITTER_BAN_KEY" "value" "api-key:$(EDGE_API_KEY)" "env" $edgeEnv) | nindent 12 }}
-            {{- include "imageengine.derivedEnv" (dict "name" "EDGE_EMITTER_ORIGINCONF_KEY" "value" "api-key:$(EDGE_API_KEY)" "env" $edgeEnv) | nindent 12 }}
-            {{- end }}
-            - name: EDGE_API_URL
-              value: {{ .Values.imageengine.imageEngineApiUrl | quote }}
+            # Configuration and purges: this release's NATS, and its Controller's
+            # internal listener for a snapshot when NATS is down at start.
+            {{- include "imageengine.natsEnv" (dict "ctx" $ "prefix" "EDGE" "role" "edge" "env" $edgeEnv) | nindent 12 }}
+            {{- include "imageengine.derivedEnv" (dict "name" "EDGE_CONTROLLER_URL" "value" (include "imageengine.controllerUrl" .) "env" $edgeEnv) | nindent 12 }}
             {{- include "imageengine.identityEnv" $ | nindent 12 }}
-            {{- include "imageengine.derivedEnv" (dict "name" "EDGE_EMITTER_SERVER" "value" $.Values.imageengine.emitterServer "env" $edgeEnv) | nindent 12 }}
             {{- include "imageengine.otelEnv" (dict "ctx" $ "enableVar" "EDGE_OTEL_ENABLED") | nindent 12 }}
             {{- with trim (include "imageengine.clientIPEnv" .) }}
             {{- . | nindent 12 }}
@@ -141,19 +130,8 @@ spec:
             {{- include "imageengine.derivedEnv" (dict "name" "EDGE_WIDTH_SYNC_PEERS" "value" (printf "%s-edge-peers.%s.svc.cluster.local" (include "imageengine.fullname" .) .Release.Namespace) "env" $edgeEnv) | nindent 12 }}
             {{- include "imageengine.derivedEnv" (dict "name" "EDGE_WIDTH_SYNC_LOCAL_SNAPSHOT_PATH" "value" "/var/cache/ie-edge/naturalwidth.ienw" "env" $edgeEnv) | nindent 12 }}
             {{- end }}
-            {{- $uas := default (dict) .Values.edge.uas }}
-            {{- include "imageengine.derivedEnv" (dict "name" "EDGE_UAS_SOURCE" "value" (ternary "file" ($uas.source | default "api") (not (empty $uas.fileConfigMap))) "env" $edgeEnv) | trim | nindent 12 }}
-            {{- include "imageengine.derivedEnv" (dict "name" "EDGE_UAS_REFRESH_INTERVAL" "value" ($uas.refreshInterval | default "300s") "env" $edgeEnv) | trim | nindent 12 }}
-            {{- if $uas.fileConfigMap }}
-            {{- include "imageengine.derivedEnv" (dict "name" "EDGE_UAS_FILE_1" "value" "/etc/imageengine/uas/uas.json" "env" $edgeEnv) | trim | nindent 12 }}
-            {{- end }}
             {{- include "imageengine.renderEnv" $edgeEnv | nindent 12 }}
           volumeMounts:
-            {{- if (default (dict) .Values.edge.uas).fileConfigMap }}
-            - name: uas-file
-              mountPath: /etc/imageengine/uas
-              readOnly: true
-            {{- end }}
             {{- if .Values.edge.warmStart.enabled }}
             - name: width-cache
               mountPath: /var/cache/ie-edge
@@ -168,11 +146,6 @@ spec:
         {{- tpl (toYaml .) $ | nindent 8 }}
         {{- end }}
       volumes:
-        {{- with (default (dict) .Values.edge.uas).fileConfigMap }}
-        - name: uas-file
-          configMap:
-            name: {{ . }}
-        {{- end }}
         {{- if .Values.edge.warmStart.enabled }}
         - name: width-cache
           emptyDir:
