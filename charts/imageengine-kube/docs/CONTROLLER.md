@@ -347,7 +347,7 @@ What else changes on upgrade:
   has arrived; nothing restarts a pod that is waiting for it.
 - **Apps.** Where the backend runs, an app worker Deployment is added (one
   replica, from the backend image), and the backend gains its direct API on
-  port 9091 with a ClusterIP Service, `<release>-backend-direct`. Its
+  port 9190 with a ClusterIP Service, `<release>-backend-direct`. Its
   administrative routes (log level, origin return) move from its image port
   (8000) to its metrics port (9464). Nothing calls an app until you register
   one; see [APPS.md](APPS.md).

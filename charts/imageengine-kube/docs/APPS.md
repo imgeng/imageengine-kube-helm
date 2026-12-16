@@ -270,7 +270,7 @@ Nothing is cached and the origin is never contacted.
 curl -sS -o result.jpg -D - \
   -F object=@photo.jpg \
   -F directives=/w_300/wm_true \
-  'http://imageengine-kube-backend-direct.imageengine.svc:9091/api/v1/upload?engine=<engine>'
+  'http://imageengine-kube-backend-direct.imageengine.svc:9190/api/v1/upload?engine=<engine>'
 ```
 
 | Part | |
@@ -289,11 +289,11 @@ curl -sS -o result.jpg -D - \
 | 415 | The type of the bytes is not recognized, or nothing can process it |
 | 503, 504 | An app with `on_failure: fail` failed or timed out. An upload never gets the original back |
 
-The direct API listens on port 9091 of the backend pods and is published only by the
-ClusterIP Service `<release>-backend-direct`, port 9091.
+The direct API listens on port 9190 of the backend pods and is published only by the
+ClusterIP Service `<release>-backend-direct`, port 9190.
 
 > **The direct API has no authentication in this release.** Anyone who can reach port
-> 9091 can process any image as any engine. The chart never puts it behind the edge, an
+> 9190 can process any image as any engine. The chart never puts it behind the edge, an
 > Ingress, an HTTPRoute, a gateway or a load balancer, and neither should you: call it
 > from your own services inside the cluster. To limit which pods may call it, use a
 > NetworkPolicy (below). Exposing it any further is your decision, and its protection
@@ -338,7 +338,7 @@ The chart adds no default-deny policy. If your cluster runs one, allow:
 | App worker | The Processor pods | 8000 |
 | App worker | Your apps' Services | The apps' ports |
 | Controller | Your apps' Services, to fetch a manifest | The apps' ports |
-| Your services | The backend's direct API | 9091 |
+| Your services | The backend's direct API | 9190 |
 
 The chart's own optional policies already account for the app worker and the apps:
 
@@ -402,7 +402,7 @@ spec:
             matchLabels:
               app.kubernetes.io/name: my-uploader
       ports:
-        - port: 9091
+        - port: 9190
     # Metrics and the administrative routes: only from Prometheus.
     - from:
         - namespaceSelector:
@@ -445,8 +445,9 @@ changed in each component's `env` map.
 
 | Component | Setting | Default | |
 |---|---|---|---|
-| Backend | `IE_BACKEND_DIRECT_BIND_HOSTPORT` | `0.0.0.0:9091` | Set by the chart |
+| Backend | `IE_BACKEND_DIRECT_BIND_HOSTPORT` | `0.0.0.0:9190` | Set by the chart |
 | Backend | `IE_BACKEND_UPLOAD_MAX_BYTES` | `209715200` (200 MiB) | The largest upload |
+| Backend | `IE_PROCESSOR_JOB_TIMEOUT` | `900s` | How long an upload waits for its job. The chart copies `processor.env`'s value unless `backend.env` sets its own |
 | Processor | `IE_PROCESSOR_JOB_TIMEOUT` | `900s` | See [Time limits](#time-limits) |
 | Processor | `IE_PROCESSOR_HOOK_TIMEOUT_MAX` | `600s` | |
 | Processor | `IE_PROCESSOR_HTTP_WRITE_TIMEOUT` | `16m` (chart) | Not shorter than the job timeout |

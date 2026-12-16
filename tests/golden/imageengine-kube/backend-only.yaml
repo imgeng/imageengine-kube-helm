@@ -380,7 +380,7 @@ spec:
   type: ClusterIP
   ports:
     - name: direct
-      port: 9091
+      port: 9190
       targetPort: direct
   selector:
     app: imageengine-kube
@@ -645,7 +645,7 @@ spec:
             # <release>-backend-direct only. It has no authentication: never
             # put it behind an Ingress, a route, a gateway or a load balancer
             # (docs/APPS.md, "Uploads").
-            - containerPort: 9091
+            - containerPort: 9190
               name: direct
             # Metrics, and the administrative routes (log level, origin
             # return), which no chart Service publishes.
@@ -680,7 +680,7 @@ spec:
             - name: IE_BACKEND_BIND_HOSTPORT
               value: "0.0.0.0:8000"
             - name: IE_BACKEND_DIRECT_BIND_HOSTPORT
-              value: "0.0.0.0:9091"
+              value: "0.0.0.0:9190"
             - name: IE_ORIGINFETCHER_URL
               value: "http://t-imageengine-kube-fetcher:80"
             - name: IE_PROCESSOR_URL
@@ -727,7 +727,8 @@ spec:
             - name: IE_BACKEND_SENTRY_ENV
               value: "testing"
             
-            # Env vars below this line are from values.yaml
+            # Env vars below this line are from values.yaml (backend.env, and
+            # IE_PROCESSOR_JOB_TIMEOUT from processor.env)
             
             - name: COREDATA_MAIN_DOMAIN
               value: ".imgeng.in"

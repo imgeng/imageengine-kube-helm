@@ -95,7 +95,7 @@ defaults private. SECURITY: the backend serves any image of any engine to
 whoever reaches it, without the edge's WAF and admission control, and Varnish
 speaks plain HTTP, so a backend LoadBalancer must be private or source-range
 restricted (ADR 0021; see docs/TOPOLOGIES.md). It publishes the image port
-only: never the direct API (9091) or the metrics and admin port (9464).
+only: never the direct API (9190) or the metrics and admin port (9464).
 */}}
 apiVersion: v1
 kind: Service
@@ -148,7 +148,7 @@ spec:
   type: ClusterIP
   ports:
     - name: direct
-      port: 9091
+      port: 9190
       targetPort: direct
   selector:
     app: {{ include "imageengine.name" . }}

@@ -146,7 +146,7 @@ This is the one thing you must get right when exposing the backend:
 - The backend serves **every engine's images to whoever reaches it**, without
   the edge's WAF, admission control or quotas in front. (Its administrative
   routes, log level and origin return, are on its metrics port, 9464, and its
-  unauthenticated upload API on port 9091; the backend Service publishes
+  unauthenticated upload API on port 9190; the backend Service publishes
   neither. Keep it that way.)
 - Open-source Varnish **cannot originate TLS** to a backend, so frontend →
   backend traffic is **plain HTTP**. TLS-terminating something in front of the

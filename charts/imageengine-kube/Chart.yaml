@@ -48,7 +48,7 @@ annotations:
     - kind: added
       description: "ImageEngine Kube Apps: containers you deploy yourself that ImageEngine calls while it processes images (a watermark, a background remover, a classifier), registered and enabled per engine through the Controller. Wherever the backend runs, an app worker Deployment (one replica, a second program of the backend image; appWorker values) runs apps' work on stored images, with its own NATS role, appworker. With no app registered nothing changes. See docs/APPS.md."
     - kind: added
-      description: "The backend's direct API for uploads (POST /api/v1/upload, port 9091) on a ClusterIP Service, <release>-backend-direct. It has no authentication: the chart puts it behind no Ingress, route or load balancer. IE_BACKEND_UPLOAD_MAX_BYTES (200 MiB) limits an upload."
+      description: "The backend's direct API for uploads (POST /api/v1/upload, port 9190) on a ClusterIP Service, <release>-backend-direct. It has no authentication: the chart puts it behind no Ingress, route or load balancer. IE_BACKEND_UPLOAD_MAX_BYTES (200 MiB) limits an upload."
     - kind: changed
       description: "The backend's administrative routes (log level, origin return) are on its metrics port (9464), no longer on its image port (8000). The Processor pods gain the app.kubernetes.io/instance label, so that an app's NetworkPolicy can select exactly the Processor, the app worker and the Controller of a release."
     - kind: changed

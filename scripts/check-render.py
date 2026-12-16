@@ -70,7 +70,7 @@ OSC_CLIENT_ENV = (
 APPWORKER_SHUTDOWN_DEFAULT = 25.0
 # The backend's direct API (uploads): no authentication, so only its own
 # ClusterIP Service may publish it, and no Ingress or route may lead to it.
-DIRECT_PORTS = {"direct", 9091}
+DIRECT_PORTS = {"direct", 9190}
 # The backend's metrics port also serves its administrative routes.
 BACKEND_ADMIN_PORTS = {"metrics", 9464}
 
@@ -410,6 +410,25 @@ def main():
                 for peer in rule.get("from") or []:
                     if ((peer.get("podSelector") or {}).get("matchLabels") or {}).get("tier") == "app-worker":
                         problem("%s admits the app worker to the Controller" % d["metadata"]["name"])
+
+        # An upload waits for its job as long as the Processor gives it: the
+        # backend renders the Processor's IE_PROCESSOR_JOB_TIMEOUT, unless the
+        # test set gives the backend its own.
+        values_path = os.path.join(os.path.dirname(__file__), "..", "tests", "values", args.chart, args.set + ".yaml")
+        test_values = {}
+        if os.path.exists(values_path):
+            with open(values_path) as f:
+                test_values = yaml.safe_load(f) or {}
+        backend_own = "IE_PROCESSOR_JOB_TIMEOUT" in (((test_values.get("backend") or {}).get("env")) or {})
+        job = {}
+        for d, spec, labels in workloads:
+            if labels.get("tier") in ("backend", "processor"):
+                for c in spec.get("containers") or []:
+                    for e in env_of(c):
+                        if e["name"] == "IE_PROCESSOR_JOB_TIMEOUT":
+                            job[labels["tier"]] = e.get("value", e.get("valueFrom"))
+        if "processor" in job and backend_env and not backend_own and job.get("backend") != job["processor"]:
+            problem("backend: IE_PROCESSOR_JOB_TIMEOUT is %r, the Processor's is %r" % (job.get("backend"), job["processor"]))
 
         # The backend's direct API and admin port.
         backend_labels = [labels for _, _, labels in workloads if labels.get("tier") == "backend"]

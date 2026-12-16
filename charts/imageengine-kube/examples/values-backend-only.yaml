@@ -29,7 +29,7 @@ backend:
     # the edge's WAF and admission control, and Varnish reaches it over plain
     # HTTP. Use an internal LB and/or restrict the source ranges to your
     # frontend clusters. NEVER expose it to the open internet. (The backend's
-    # upload API, port 9091, is never on this Service: see docs/APPS.md.)
+    # upload API, port 9190, is never on this Service: see docs/APPS.md.)
     annotations:
       # AWS example — internal (non-internet-facing) NLB:
       service.beta.kubernetes.io/aws-load-balancer-scheme: internal

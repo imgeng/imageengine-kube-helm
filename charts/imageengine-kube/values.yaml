@@ -863,7 +863,7 @@ backend:
   #
   # The backend's other ports are never on this Service: the administrative
   # routes (log level, origin return) are on its metrics port (9464), and the
-  # direct API for uploads (9091) has its own ClusterIP Service,
+  # direct API for uploads (9190) has its own ClusterIP Service,
   # <release>-backend-direct, with no authentication: never expose it outside
   # the cluster (docs/APPS.md, "Uploads").
   service:
@@ -923,10 +923,13 @@ backend:
     # Default to 50000
     # IE_PROCESSOR_ENQUEUEIMAGE_QUEUE_SIZE:
     # Apps (docs/APPS.md). The direct API (IE_BACKEND_DIRECT_BIND_HOSTPORT,
-    # 0.0.0.0:9091) is set by the chart. The largest upload it accepts on
+    # 0.0.0.0:9190) is set by the chart. The largest upload it accepts on
     # POST /api/v1/upload, in bytes; a bigger one is answered 413.
     # default:209715200 (200 MiB)
     # IE_BACKEND_UPLOAD_MAX_BYTES:
+    # How long an upload waits for its job: processor.env's
+    # IE_PROCESSOR_JOB_TIMEOUT when set there, unless set here. default:900s
+    # IE_PROCESSOR_JOB_TIMEOUT:
     ### statsd env variables
     # Disabled by default: this chart no longer ships a bundled syslog receiver
     # (ADR 0009). Set to true and point IE_BACKEND_STATSD_SYSLOG_ADDRESS at your
