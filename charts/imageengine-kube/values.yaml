@@ -26,7 +26,7 @@ images:
   fetcher: "1.32.2"
   processor: "3.31.1"
   osc: "4.0.0"
-  controller: "1.0.0"
+  controller: "1.1.0"
   # The official NATS server image, mirrored and signed.
   nats: "2.15.4"
   # Optional NATS metrics exporter (nats.metrics.exporter.enabled), mirrored
