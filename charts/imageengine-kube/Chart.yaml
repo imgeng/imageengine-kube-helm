@@ -26,7 +26,7 @@ annotations:
     url: https://kube.imageengine.io/pubkey.asc
   artifacthub.io/changes: |
     - kind: added
-      description: "The ImageEngine Controller (Controller 1.0.0) and its NATS now run in every installation (full, frontend-only and backend-only). The Controller is the deployment's one source of configuration: it takes engine settings, WAF, origin configuration and purges from the ImageEngine Control Panel (web-managed, the default) or from you (controller.mode: unmanaged, for air-gapped installs) and hands them to the edge, the backend and the object storage cache over NATS. See docs/CONTROLLER.md."
+      description: "The ImageEngine Controller (Controller 1.1.0) and its NATS now run in every installation (full, frontend-only and backend-only). The Controller is the deployment's one source of configuration: it takes engine settings, WAF, origin configuration and purges from the ImageEngine Control Panel (web-managed, the default) or from you (controller.mode: unmanaged, for air-gapped installs) and hands them to the edge, the backend and the object storage cache over NATS. See docs/CONTROLLER.md."
     - kind: added
       description: "New requirement: NATS needs a 2Gi persistent volume (nats.persistence) in every topology, frontend-only included, which had none before."
     - kind: changed
