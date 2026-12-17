@@ -457,6 +457,12 @@ edge:
     # own WAF settings. detect records would-be blocks without blocking.
     EDGE_WAF_MAX_MODE: enforce
     EDGE_WAF_DEFAULT_MODE: enforce
+    # Cap for the engines' URL rewrites and redirects (the "rewrites" list of an
+    # engine's WAF settings): off | detect | enforce, independent of
+    # EDGE_WAF_MAX_MODE. detect reports what each rewrite would do and changes
+    # nothing; off turns every rewrite off. Read by edge releases with rewrites
+    # (ADR 0034); older edges ignore it.
+    EDGE_WAF_REWRITE_MAX_MODE: enforce
     # Required if EDGE_ORIGIN_CONF_SOURCE is "file" with an S3 URL
     # AWS_ACCESS_KEY_ID: "<<SECRET: ie-kube-origin-conf.AWS_KEY>>"
     # AWS_SECRET_ACCESS_KEY: "<<SECRET: ie-kube-origin-conf.AWS_SECRET>>"
