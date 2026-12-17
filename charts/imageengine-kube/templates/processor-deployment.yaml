@@ -21,6 +21,10 @@ spec:
       labels:
         app: {{ include "imageengine.name" . }}
         tier: processor
+        # Not in the (immutable) Deployment selector. With app and tier it
+        # selects only this release's processors, so an app's NetworkPolicy
+        # can let exactly them call the app (docs/APPS.md).
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
       {{- with .Values.processor.podAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}

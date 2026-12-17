@@ -133,11 +133,20 @@ spec:
             - name: IE_CONTROLLER_PURGE_MAX_BYTES
               value: {{ include "imageengine.purgeMaxBytes" . | quote }}
             {{- end }}
-            # Try directives (Controller 1.2.0) sends uploads to the backend's
-            # direct API, which this chart does not run: off.
-            {{- if not (hasKey $env "IE_CONTROLLER_BACKEND_DIRECT_URL") }}
+            {{- if and .Values.backendStack.enabled (not (hasKey $env "IE_CONTROLLER_APP_JOBS_MAX_BYTES")) }}
+            # The app job stream (apps' out-of-band work), where a backend
+            # runs: 64 MiB; when full, new work is refused and nothing queued
+            # is discarded. It shares the NATS volume with the purge stream
+            # (validate-apps.yaml checks that both fit).
+            - name: IE_CONTROLLER_APP_JOBS_MAX_BYTES
+              value: {{ include "imageengine.appJobsMaxBytes" . | quote }}
+            {{- end }}
+            {{- if and .Values.backendStack.enabled (not (hasKey $env "IE_CONTROLLER_BACKEND_DIRECT_URL")) }}
+            # Try directives sends uploads to this release's backend direct API
+            # (the <release>-backend-direct Service). Without a backend the
+            # Controller offers no Try directives.
             - name: IE_CONTROLLER_BACKEND_DIRECT_URL
-              value: ""
+              value: {{ printf "http://%s-backend-direct:9190" (include "imageengine.fullname" .) | quote }}
             {{- end }}
             - name: IE_CONTROLLER_CREDENTIAL_KEYS_DIR
               value: /etc/imageengine/credential-keys

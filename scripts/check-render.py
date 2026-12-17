@@ -21,36 +21,58 @@ RELEASE = "t"
 # The operator interfaces of the Controller listen on 127.0.0.1:8080. No
 # Service, Ingress or route may lead to that port.
 OPERATOR_PORT = 8080
-# Controller settings where an empty value is how a feature is turned off,
-# so the chart sets them empty on purpose.
-EMPTY_ON_PURPOSE = {
-    "IE_CONTROLLER_BACKEND_DIRECT_URL",  # Try directives off: no backend direct API
-}
 # The Controller ports a Service may publish.
 CONTROLLER_PUBLISHABLE = {"internal", "link", 8081, 8443}
 
 # The component pods of the imageengine-kube chart, by tier label, and the
 # NATS role each connects as.
-COMPONENT_ROLES = {"edge": "edge", "backend": "backend", "object-storage": "osc"}
+COMPONENT_ROLES = {"edge": "edge", "backend": "backend", "object-storage": "osc", "app-worker": "appworker"}
 
 # Each component's required settings: the binary exits at start without them.
 REQUIRED_ENV = {
     "edge": ["EDGE_NATS_URL", "EDGE_NATS_PASSWORD"],
     "backend": ["IE_BACKEND_NATS_URL", "IE_BACKEND_NATS_PASSWORD", "IE_BACKEND_CREDENTIAL_KEYS_DIR"],
     "object-storage": ["OSC_NATS_URL", "OSC_NATS_PASSWORD"],
+    "app-worker": ["IE_APPWORKER_NATS_URL", "IE_APPWORKER_NATS_PASSWORD", "IE_PROCESSOR_URL", "OSCCLIENT_SRV_NAME"],
 }
 # The values key of each component tier, as imageengine.removedEnv names it.
-VALUES_KEY = {"edge": "edge", "backend": "backend", "object-storage": "objectStorageCache"}
+VALUES_KEY = {"edge": "edge", "backend": "backend", "object-storage": "objectStorageCache", "app-worker": "appWorker"}
 # The component tiers each topology runs (by test value set; any other set
 # runs the full topology).
 TOPOLOGY_TIERS = {
     "frontend-only": {"edge"},
-    "backend-only": {"backend", "object-storage"},
+    "backend-only": {"backend", "object-storage", "app-worker"},
 }
 # Readiness answers 503 until the configuration has arrived; liveness never
 # depends on NATS. (path, port) of each.
-READINESS = {"edge": ("/health", 9464), "backend": ("/api/v1/health", 8000)}
-LIVENESS = {"edge": ("/livez", 9464), "backend": ("/api/v1/live", 8000)}
+READINESS = {"edge": ("/health", 9464), "backend": ("/api/v1/health", 8000), "app-worker": ("/api/v1/health", "metrics")}
+LIVENESS = {"edge": ("/livez", 9464), "backend": ("/api/v1/live", 8000), "app-worker": ("/api/v1/live", "metrics")}
+
+# The pods an app's NetworkPolicy selects (docs/APPS.md): each carries app,
+# tier and app.kubernetes.io/instance.
+APP_PEER_TIERS = {"processor", "app-worker", "controller"}
+# The app worker's own settings (the binary's full list): any other
+# IE_APPWORKER_* is one it does not read. It has no tracing and no Controller
+# address: it reads the app lists from NATS only.
+APPWORKER_SETTINGS = {
+    "IE_APPWORKER_NATS_URL", "IE_APPWORKER_NATS_USER", "IE_APPWORKER_NATS_PASSWORD",
+    "IE_APPWORKER_METRICS_ADDR", "IE_APPWORKER_LOGLEVEL", "IE_APPWORKER_CONCURRENCY",
+    "IE_APPWORKER_HOOK_TIMEOUT_MAX", "IE_APPWORKER_RESPONSE_MAX_BYTES",
+    "IE_APPWORKER_METADATA_VALUE_MAX_BYTES", "IE_APPWORKER_METADATA_PATCH_MAX_BYTES",
+    "IE_APPWORKER_SHUTDOWN_TIMEOUT", "IE_APPWORKER_SENTRY_DSN", "IE_APPWORKER_SENTRY_ENV",
+}
+# The object storage cache client's settings, which the app worker takes from
+# the backend.
+OSC_CLIENT_ENV = (
+    "OSCCLIENT_SRV_NAME", "OSCCLIENT_HASH", "IE_OSC_URL", "IE_OSC_TIMEOUT", "IE_OSC_MAX_CONN",
+    "OSCCLIENT_SRV_PORTNAME", "OSCCLIENT_MAINDOMAIN", "OSCCLIENT_ENVCONFIG",
+)
+APPWORKER_SHUTDOWN_DEFAULT = 25.0
+# The backend's direct API (uploads): no authentication, so only its own
+# ClusterIP Service may publish it, and no Ingress or route may lead to it.
+DIRECT_PORTS = {"direct", 9190}
+# The backend's metrics port also serves its administrative routes.
+BACKEND_ADMIN_PORTS = {"metrics", 9464}
 
 # Release addresses that belong to the frontend or to the backend stack.
 FRONTEND_ADDRESSES = ["-edge", "-varnish"]
@@ -118,6 +140,20 @@ def http_probe(probe):
     return get.get("path"), get.get("port")
 
 
+GO_DURATION_UNITS = {"ns": 1e-9, "us": 1e-6, "\u00b5s": 1e-6, "ms": 1e-3, "s": 1.0, "m": 60.0, "h": 3600.0}
+
+
+def go_duration_seconds(text):
+    """A Go duration ("25s", "1m30s") in seconds, or None."""
+    text = str(text).strip()
+    if text == "0":
+        return 0.0
+    parts = re.findall(r"([0-9]+(?:\.[0-9]+)?)(ns|us|\u00b5s|ms|s|m|h)", text)
+    if not parts or "".join(n + u for n, u in parts) != text:
+        return None
+    return sum(float(n) * GO_DURATION_UNITS[u] for n, u in parts)
+
+
 def selects(selector, labels):
     return bool(selector) and all(labels.get(k) == v for k, v in selector.items())
 
@@ -163,7 +199,7 @@ def main():
             if c["name"] == "controller" and "IE_CONTROLLER_OPERATOR_ADDR" not in names:
                 problem("%s: IE_CONTROLLER_OPERATOR_ADDR is not set" % d["metadata"]["name"])
             for e in env_of(c):
-                if "value" in e and e["value"] == "" and e["name"].startswith("IE_CONTROLLER_") and e["name"] not in EMPTY_ON_PURPOSE:
+                if "value" in e and e["value"] == "" and e["name"].startswith("IE_CONTROLLER_"):
                     problem("%s: %s is set but empty (it would replace the binary's default)" % (d["metadata"]["name"], e["name"]))
 
     # No Service leads to the operator port; a Service selecting the
@@ -324,6 +360,121 @@ def main():
                     ru = ((d["spec"].get("strategy") or {}).get("rollingUpdate") or {})
                     if ru.get("maxUnavailable") != 0:
                         problem("%s: maxUnavailable is %r, want 0 (a new pod waits for its configuration)" % (name, ru.get("maxUnavailable")))
+
+    if args.chart == "imageengine-kube":
+        # Stable labels on the pods an app lets in.
+        for d, spec, labels in workloads:
+            tier = labels.get("tier")
+            if tier in APP_PEER_TIERS:
+                for k, v in (("app", "imageengine-kube"), ("tier", tier), ("app.kubernetes.io/instance", RELEASE)):
+                    if labels.get(k) != v:
+                        problem("%s: pod label %s is %r, want %r" % (d["metadata"]["name"], k, labels.get(k), v))
+
+        # The app worker: only settings the binary reads, the backend's cache
+        # client, a grace period longer than its shutdown bound, and no way to
+        # the Controller's internal listener (it has no use for it).
+        backend_env = {}
+        for d, spec, labels in workloads:
+            if labels.get("tier") == "backend":
+                backend_env = {e["name"]: e for c in containers(spec) for e in env_of(c)}
+        for d, spec, labels in workloads:
+            if labels.get("tier") != "app-worker":
+                continue
+            name = d["metadata"]["name"]
+            env = {e["name"]: e for c in containers(spec) for e in env_of(c)}
+            for n in env:
+                if n.startswith("IE_APPWORKER_") and n not in APPWORKER_SETTINGS:
+                    problem("%s: renders %s, which the app worker does not read" % (name, n))
+                if "OTEL" in n or n.endswith("_CONTROLLER_URL"):
+                    problem("%s: renders %s; the app worker has no tracing and no Controller address" % (name, n))
+            for n in OSC_CLIENT_ENV:
+                if n in backend_env and n not in env:
+                    problem("%s: no %s, which the backend has" % (name, n))
+            for n in ("OSCCLIENT_SRV_NAME", "OSCCLIENT_HASH"):
+                if n in backend_env and env.get(n) != backend_env[n]:
+                    problem("%s: %s is %r, the backend's is %r" % (name, n, env.get(n), backend_env[n]))
+            raw = (env.get("IE_APPWORKER_SHUTDOWN_TIMEOUT") or {}).get("value")
+            bound = go_duration_seconds(raw) if raw else APPWORKER_SHUTDOWN_DEFAULT
+            grace = spec.get("terminationGracePeriodSeconds")
+            if bound is None:
+                problem("%s: IE_APPWORKER_SHUTDOWN_TIMEOUT %r does not parse" % (name, raw))
+            elif not isinstance(grace, int) or grace <= bound:
+                problem("%s: terminationGracePeriodSeconds is %r, not longer than the %gs shutdown bound" % (name, grace, bound))
+            for c in spec.get("containers") or []:
+                if http_probe(c.get("startupProbe")) != LIVENESS["app-worker"]:
+                    problem("%s: startup probe is %r, want %r" % (name, http_probe(c.get("startupProbe")), LIVENESS["app-worker"]))
+        for d in docs:
+            if d.get("kind") != "NetworkPolicy" or d["metadata"]["name"] != "%s-controller" % fullname:
+                continue
+            for rule in (d["spec"].get("ingress") or []):
+                for peer in rule.get("from") or []:
+                    if ((peer.get("podSelector") or {}).get("matchLabels") or {}).get("tier") == "app-worker":
+                        problem("%s admits the app worker to the Controller" % d["metadata"]["name"])
+
+        # An upload waits for its job as long as the Processor gives it: the
+        # backend renders the Processor's IE_PROCESSOR_JOB_TIMEOUT, unless the
+        # test set gives the backend its own.
+        values_path = os.path.join(os.path.dirname(__file__), "..", "tests", "values", args.chart, args.set + ".yaml")
+        test_values = {}
+        if os.path.exists(values_path):
+            with open(values_path) as f:
+                test_values = yaml.safe_load(f) or {}
+        backend_own = "IE_PROCESSOR_JOB_TIMEOUT" in (((test_values.get("backend") or {}).get("env")) or {})
+        job = {}
+        for d, spec, labels in workloads:
+            if labels.get("tier") in ("backend", "processor"):
+                for c in spec.get("containers") or []:
+                    for e in env_of(c):
+                        if e["name"] == "IE_PROCESSOR_JOB_TIMEOUT":
+                            job[labels["tier"]] = e.get("value", e.get("valueFrom"))
+        if "processor" in job and backend_env and not backend_own and job.get("backend") != job["processor"]:
+            problem("backend: IE_PROCESSOR_JOB_TIMEOUT is %r, the Processor's is %r" % (job.get("backend"), job["processor"]))
+
+        # The backend's direct API and admin port.
+        backend_labels = [labels for _, _, labels in workloads if labels.get("tier") == "backend"]
+        direct = "%s-backend-direct" % fullname
+        if backend_labels:
+            svc = services.get(direct)
+            if not svc:
+                problem("no Service %s for the backend's direct API" % direct)
+            elif (svc["spec"].get("type") or "ClusterIP") != "ClusterIP":
+                problem("Service %s is %s, not ClusterIP" % (direct, svc["spec"].get("type")))
+        elif direct in services:
+            problem("Service %s rendered without a backend" % direct)
+        for name, svc in services.items():
+            sel = svc["spec"].get("selector") or {}
+            if not any(selects(sel, labels) for labels in backend_labels):
+                continue
+            for p in svc["spec"].get("ports") or []:
+                target = p.get("targetPort", p.get("port"))
+                if target in DIRECT_PORTS and name != direct:
+                    problem("Service %s publishes the backend's direct API (%r)" % (name, target))
+                if target in BACKEND_ADMIN_PORTS:
+                    problem("Service %s publishes the backend's admin port (%r)" % (name, target))
+        for d in docs:
+            if d.get("kind") == "Ingress":
+                for rule in d["spec"].get("rules") or []:
+                    for path in (rule.get("http") or {}).get("paths") or []:
+                        if path["backend"]["service"]["name"] == direct:
+                            problem("Ingress %s leads to the backend's direct API" % d["metadata"]["name"])
+            if d.get("kind") == "HTTPRoute":
+                for rule in d["spec"].get("rules") or []:
+                    for ref in rule.get("backendRefs") or []:
+                        if ref.get("name") == direct:
+                            problem("HTTPRoute %s leads to the backend's direct API" % d["metadata"]["name"])
+
+        # Every password the NATS configuration names comes from the NATS pod's
+        # environment, and the pod reads no other.
+        wanted = set()
+        for d in docs:
+            if d.get("kind") == "ConfigMap" and d["metadata"]["name"].endswith("-nats-config"):
+                wanted |= set(re.findall(r"\$(NATS_PASSWORD_[A-Z]+)", d["data"]["nats.conf"]))
+        for d, spec, labels in workloads:
+            if labels.get("tier") != "nats":
+                continue
+            have = {e["name"] for c in containers(spec) for e in env_of(c) if e["name"].startswith("NATS_PASSWORD_")}
+            if have != wanted:
+                problem("%s: NATS passwords in the environment %s, the configuration names %s" % (d["metadata"]["name"], sorted(have), sorted(wanted)))
 
     # Each topology uses its own tier's addresses only.
     if args.chart == "imageengine-kube":

@@ -14,7 +14,7 @@ Re-measure after deploying.
 
 Before picking a tier, it helps to know what each piece of the pipeline does and what it's sensitive to. That's what should drive how you allocate resources.
 
-The chart deploys six components. They sit on the request path in roughly this order:
+The chart deploys six components on the request path, in roughly this order (the Controller, NATS and the app worker sit beside it):
 
 ```
 LoadBalancer -> edge -> varnish -> backend -> fetcher  -> origin
@@ -141,6 +141,14 @@ The backend supports HPA on CPU, but in practice memory pressure shows up before
 Useful tunables when CPU is plentiful but throughput is low: `IE_PROCESSOR_PROCESSINGTHREADS_PER_CORE` (default 1.2 — push toward 1.5 if you have headroom), and `IE_PROCESSOR_VIPS_DISC_THRESHOLD` (default 10 GiB; lower it to push large images through libvips' on-disk path instead of memory).
 
 **Defaults:** 2 replicas; **2400 MiB memory / 800m CPU** requests, **6 GiB memory limit** per pod. CPU HPA is available but off by default (`maxReplicas: 16` unless overridden).
+
+### App worker
+
+**What it does:** Runs apps' work on stored origin images ([APPS.md](APPS.md)): it reads the image from the OSC, calls each app that asked for it, and writes the answer back beside the image. It is off the request path, so it never slows a response.
+
+**How it scales:** Idle without apps. With apps, its load follows how many new origin images your engines store and how fast your apps answer; a slow app makes work wait, not requests. Add replicas (`appWorker.replicaCount`) when jobs queue behind a busy app.
+
+**Defaults:** 1 replica; **128 MiB memory / 100m CPU** requests, **1 GiB memory limit**.
 
 ### Object Storage Cache (OSC)
 

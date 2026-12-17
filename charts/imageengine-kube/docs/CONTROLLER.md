@@ -101,10 +101,11 @@ The chart sets these; each can be overridden in the component's `env` map.
 
 | Pod | Variables |
 |---|---|
-| Controller | `IE_CONTROLLER_OPERATOR_ADDR=127.0.0.1:8080`, `_INTERNAL_ADDR=:8081`, `_METRICS_ADDR=:9464`, `_NATS_URL`, `_NATS_AUTH_DIR`, `_NATS_REPLICAS`, `_CREDENTIAL_KEYS_DIR`, `_TOPOLOGY`, `_MODE`, `_REST_ENABLED`, `_UI_ENABLED`, `_MCP_ENABLED`, `_MCP_READ_ONLY`; `_RELOAD_INTERVAL`; in web-managed mode `_API_KEY` (from `ie-kube-api-key`), `_EMITTER_KEY`, `_EMITTER_SERVER`, the four `_EMITTER_*_CHANNEL`s, `_API_URL`; `_MAIN_DOMAIN` from `backend.env.COREDATA_MAIN_DOMAIN`; `_SEED_FILE` and `_ORIGIN_CREDENTIAL_SECRETS_DIR` when used |
+| Controller | `IE_CONTROLLER_OPERATOR_ADDR=127.0.0.1:8080`, `_INTERNAL_ADDR=:8081`, `_METRICS_ADDR=:9464`, `_NATS_URL`, `_NATS_AUTH_DIR`, `_NATS_REPLICAS`, `_PURGE_MAX_BYTES`, where a backend runs `_APP_JOBS_MAX_BYTES`, `_CREDENTIAL_KEYS_DIR`, `_TOPOLOGY`, `_MODE`, `_REST_ENABLED`, `_UI_ENABLED`, `_MCP_ENABLED`, `_MCP_READ_ONLY`; `_RELOAD_INTERVAL`; in web-managed mode `_API_KEY` (from `ie-kube-api-key`), `_EMITTER_KEY`, `_EMITTER_SERVER`, the four `_EMITTER_*_CHANNEL`s, `_API_URL`; `_MAIN_DOMAIN` from `backend.env.COREDATA_MAIN_DOMAIN`; `_SEED_FILE` and `_ORIGIN_CREDENTIAL_SECRETS_DIR` when used |
 | Edge | `EDGE_NATS_URL`, `EDGE_NATS_USER=edge`, `EDGE_NATS_PASSWORD` (the `edge` key only), `EDGE_CONTROLLER_URL` |
 | Backend | `IE_BACKEND_NATS_URL`, `IE_BACKEND_NATS_USER=backend`, `IE_BACKEND_NATS_PASSWORD` (the `backend` key only), `IE_BACKEND_CONTROLLER_URL`, `IE_BACKEND_CREDENTIAL_KEYS_DIR` |
 | Object storage cache | `OSC_NATS_URL`, `OSC_NATS_USER=osc`, `OSC_NATS_PASSWORD` (the `osc` key only) |
+| App worker ([APPS.md](APPS.md)) | `IE_APPWORKER_NATS_URL`, `IE_APPWORKER_NATS_USER=appworker`, `IE_APPWORKER_NATS_PASSWORD` (the `appworker` key only), `IE_APPWORKER_METRICS_ADDR`; the app worker reads the app lists from NATS only, never from the Controller |
 
 Every address is this release's own: `nats://<fullname>-nats:4222` and
 `http://<fullname>-controller:8081`.
@@ -149,7 +150,7 @@ mode, `ie-kube-api-key`. The chart generates two more:
 
 | Secret | Keys | Mounted into |
 |---|---|---|
-| `<fullname>-nats-auth` | `controller`, `edge`, `backend`, `osc`: one NATS password per role | NATS (as environment variables), the Controller (whole Secret). The edge, the backend and the object storage cache each get only their own key, as an environment variable. |
+| `<fullname>-nats-auth` | `controller`, `edge`, `backend`, `osc`, `appworker`: one NATS password per role | NATS (as environment variables), the Controller (whole Secret). The edge, the backend, the object storage cache and the app worker each get only their own key, as an environment variable. |
 | `<fullname>-credential-keys` | `k1` (then `k2`, ...): base64-encoded 32-byte keys | The Controller and the backend only. |
 
 A pre-install and pre-upgrade hook Job, `<fullname>-controller-bootstrap`,
@@ -169,7 +170,10 @@ command with a ServiceAccount and Role that are deleted when it succeeds.
   alphanumeric: NATS reads a value that starts with a digit or `-` as a
   number or a date, and does not start.
 
-**To manage them yourself**, create both with the keys above and name them:
+**To manage them yourself**, create both with the keys above and name them
+(a frontend-only release needs no `appworker` key). `helm install` and
+`helm upgrade` refuse a NATS auth Secret of yours that lacks a key this release's
+NATS needs: add `appworker` to it before upgrading to this version.
 
 ```yaml
 controller:
@@ -223,7 +227,7 @@ Keep that file as safe as the credentials themselves.
 |---|---|---|
 | `nats.replicas` | `1` | `1` or `3`. Three nodes form a cluster that keeps working when one node is lost. They get a PodDisruptionBudget and, by default, soft anti-affinity across Kubernetes nodes. Set `controller.replicaCount: 2` with it. |
 | `nats.persistence.enabled` | `true` | A PersistentVolumeClaim per node. Without it, NATS keeps its data in an `emptyDir`, and a restarted pod starts empty. Only for tests. |
-| `nats.persistence.size` | `2Gi` | JetStream may use 80% of it, and the purge stream half of it (see [Purges](#purges)). |
+| `nats.persistence.size` | `2Gi` | JetStream may use 80% of it, the purge stream half of it (see [Purges](#purges)), and where a backend runs the app job stream 64 MiB ([APPS.md](APPS.md)). The chart refuses a volume, or limits under `controller.env`, where the two streams together take more than 70% of it; with the defaults that is anything under 320Mi. |
 | `nats.persistence.storageClass` | `""` | The provider preset's class, as for the object storage cache. |
 | `nats.metrics.exporter.enabled` | `false` | A Prometheus exporter sidecar (see [MONITORING.md](MONITORING.md)). |
 
@@ -236,10 +240,12 @@ Keep that file as safe as the credentials themselves.
   from environment variables.
 - Each role may do only what it needs: the edge reads `ie_params`, `ie_waf` and
   `ie_origin` and the delivery purges; the backend reads `ie_origin`,
-  `ie_origin_secrets`, `ie_apps` and `ie_sideapps`; the object storage cache
-  reads the object purges. Only the Controller writes. Each role can read only
-  its own replies, so the edge and the object storage cache can never read
-  origin credentials.
+  `ie_origin_secrets`, `ie_apps` and `ie_sideapps`, and publishes apps' storage
+  events; the object storage cache reads the object purges; the app worker
+  reads `ie_apps` and `ie_sideapps` and works the two consumers of the app job
+  stream, which it can neither create nor change. Only the Controller writes
+  configuration. Each role can read only its own replies, so the edge, the
+  object storage cache and the app worker can never read origin credentials.
 - NATS is reached only inside the cluster, through the `<fullname>-nats`
   ClusterIP Service. Traffic between the components and NATS is not
   encrypted. Where your policy requires encryption inside the cluster, use
@@ -272,9 +278,9 @@ All are off by default.
 
 | Value | Effect |
 |---|---|
-| `nats.networkPolicy.enabled` | NATS accepts clients only from this release's Controller, edge, backend and object storage cache; the cluster port only from its own nodes; metrics only from `nats.networkPolicy.metricsFrom`. |
+| `nats.networkPolicy.enabled` | NATS accepts clients only from this release's Controller, edge, backend, object storage cache and app worker; the cluster port only from its own nodes; metrics only from `nats.networkPolicy.metricsFrom`. |
 | `controller.networkPolicy.enabled` | The Controller's internal port only from this release's edge and backend; metrics only from `controller.networkPolicy.metricsFrom`. |
-| `controller.networkPolicy.egress.enabled` | The Controller may reach DNS, this release's NATS and, with tracing on, the OTLP port. In web-managed mode it may also reach `egress.to` on `egress.ports` (default: anywhere on 443, for the emitter and the ImageEngine API; narrow it to their addresses if your policy needs that). Add other destinations under `egress.extra`. |
+| `controller.networkPolicy.egress.enabled` | The Controller may reach DNS, this release's NATS and, with tracing on, the OTLP port. In web-managed mode it may also reach `egress.to` on `egress.ports` (default: anywhere on 443, for the emitter and the ImageEngine API; narrow it to their addresses if your policy needs that). Where a backend runs, it may reach the backend's direct API (port 9190, for Try directives) and your apps to fetch their manifests: `egress.apps.to` on `egress.apps.ports` (default: any pod in the cluster, on any port; see [APPS.md](APPS.md#network-policies)). Add other destinations under `egress.extra`. |
 
 Kubelet probes and `kubectl port-forward` keep working under these policies.
 The [OpenTelemetry egress policy](CUSTOMIZATIONS.md#restricting-otlp-egress-with-a-networkpolicy)
@@ -339,6 +345,12 @@ What else changes on upgrade:
   `/api/v1/live` on the backend's port 8000). Their readiness probes stay on
   `/health` and `/api/v1/health`, which answer 503 until the configuration
   has arrived; nothing restarts a pod that is waiting for it.
+- **Apps.** Where the backend runs, an app worker Deployment is added (one
+  replica, from the backend image), and the backend gains its direct API on
+  port 9190 with a ClusterIP Service, `<release>-backend-direct`. Its
+  administrative routes (log level, origin return) move from its image port
+  (8000) to its metrics port (9464). Nothing calls an app until you register
+  one; see [APPS.md](APPS.md).
 
 ### What you see during the upgrade
 

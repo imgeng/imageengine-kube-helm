@@ -614,9 +614,11 @@ Usage: {{ include "imageengine.natsEnv" (dict "ctx" $ "prefix" "EDGE" "role" "ed
 NATS access per role. THE ONE PLACE the roles' permissions are defined: the
 NATS ConfigMap renders this, and nothing else does.
 
-  kv:      key-value buckets the role reads (get a key, watch the bucket)
-  streams: stream -> the one subject of it the role reads with an ordered consumer
-  publish: plain subjects the role may publish
+  kv:        key-value buckets the role reads (get a key, watch the bucket)
+  streams:   stream -> the one subject of it the role reads with an ordered consumer
+  consumers: stream -> durable pull consumers (made by the Controller) the role
+             binds to, fetches from and acknowledges on
+  publish:   plain subjects the role may publish
 Each role subscribes only to its own inbox prefix, _INBOX_<role>.>, so it
 cannot read another role's replies. The controller role is not listed: it
 has full access, because it creates and writes every bucket and stream.
@@ -630,11 +632,28 @@ edge:
 backend:
   kv: [ie_origin, ie_origin_secrets, ie_apps, ie_sideapps]
   streams: {}
-  publish: ["ie.status.backend.*"]
+  # The storage events of apps (IE_APP_JOBS), and nothing else of that stream.
+  publish: ["ie.status.backend.*", "ie.app.event.>"]
 osc:
   kv: []
   streams: {IE_PURGE: ie.purge.object}
   publish: [ie.purge.ack.object, "ie.status.osc.*"]
+# The app worker (docs/APPS.md): it fetches from the two durable consumers the
+# Controller creates on IE_APP_JOBS and can create or change none.
+appworker:
+  kv: [ie_apps, ie_sideapps]
+  streams: {}
+  consumers: {IE_APP_JOBS: [events, jobs]}
+  publish: ["ie.app.job.>", "ie.status.appworker.*"]
+{{- end -}}
+
+{{/*
+The NATS roles this release's NATS knows, each a key of the NATS auth Secret
+that the NATS pod reads. The app worker's role only where a backend runs.
+Usage: {{ range include "imageengine.natsRoleNames" . | splitList " " }}
+*/}}
+{{- define "imageengine.natsRoleNames" -}}
+controller edge backend osc{{ if .Values.backendStack.enabled }} appworker{{ end }}
 {{- end -}}
 
 {{/*
@@ -656,7 +675,7 @@ authorization {
       publish: ">"
       subscribe: ">"
     }}
-{{- range $role := list "edge" "backend" "osc" }}
+{{- range $role := without (include "imageengine.natsRoleNames" . | splitList " ") "controller" }}
 {{- $r := get $roles $role }}
 {{- $pub := list }}
 {{- range $b := $r.kv }}
@@ -665,6 +684,13 @@ authorization {
 {{- end }}
 {{- range $s, $subject := $r.streams }}
 {{- $pub = concat $pub (list (printf "$JS.API.STREAM.INFO.%s" $s) (printf "$JS.API.CONSUMER.CREATE.%s.*.%s" $s $subject) (printf "$JS.API.CONSUMER.MSG.NEXT.%s.*" $s) (printf "$JS.API.CONSUMER.DELETE.%s.*" $s)) }}
+{{- end }}
+{{- /* A durable consumer: bind to it (info), fetch, and acknowledge (ack,
+       nak with a delay, in progress, term), each on that consumer only. */ -}}
+{{- range $s, $names := (default (dict) $r.consumers) }}
+{{- range $c := $names }}{{ $pub = append $pub (printf "$JS.API.CONSUMER.INFO.%s.%s" $s $c) }}{{ end }}
+{{- range $c := $names }}{{ $pub = append $pub (printf "$JS.API.CONSUMER.MSG.NEXT.%s.%s" $s $c) }}{{ end }}
+{{- range $c := $names }}{{ $pub = append $pub (printf "$JS.ACK.%s.%s.>" $s $c) }}{{ end }}
 {{- end }}
 {{- $pub = concat $pub $r.publish }}
     {user: {{ $role }}, password: $NATS_PASSWORD_{{ upper $role }}, permissions: {
@@ -705,4 +731,62 @@ purges, so a flood of purges cannot fill the store.
 {{- fail (printf "\n\nImageEngine: nats.persistence.size (%v) is not a size this chart can read; use a Kubernetes quantity such as 2Gi." .Values.nats.persistence.size) -}}
 {{- end -}}
 {{- printf "%.0f" (mulf (float64 $bytes) 0.5) -}}
+{{- end -}}
+
+{{/*
+Size limit of the app job stream IE_APP_JOBS (IE_CONTROLLER_APP_JOBS_MAX_BYTES,
+docs/APPS.md): 64 MiB, the Controller's default, unless controller.env sets a
+number of bytes. The Controller creates the stream only where a backend runs.
+Unlike the purge stream it refuses new messages when full and discards
+nothing, so it does not grow with the volume.
+*/}}
+{{- define "imageengine.appJobsMaxBytes" -}}
+{{- include "imageengine.envBytes" (dict "env" .Values.controller.env "name" "IE_CONTROLLER_APP_JOBS_MAX_BYTES" "default" "67108864") -}}
+{{- end -}}
+
+{{/*
+A byte count from a component's env map: the value of .name when it is a
+plain number, .default when the key is absent, and "" when it is set some
+other way (from a Secret, or not a number), so a check that uses it is skipped.
+Usage: {{ include "imageengine.envBytes" (dict "env" .Values.controller.env "name" "IE_CONTROLLER_PURGE_MAX_BYTES" "default" "1073741824") }}
+*/}}
+{{- define "imageengine.envBytes" -}}
+{{- $env := default (dict) .env -}}
+{{- if not (hasKey $env .name) -}}
+{{- .default -}}
+{{- else -}}
+{{- $v := get $env .name -}}
+{{- if or (kindIs "float64" $v) (kindIs "int" $v) (kindIs "int64" $v) -}}
+{{- printf "%.0f" (float64 $v) -}}
+{{- else if regexMatch "^[0-9]+$" (toString $v) -}}
+{{- toString $v -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+A Go duration ("15m", "900s", "1h30m", "1.5h", "250ms", "0") in seconds, or
+"" when it is not one this parses (a plain number has no unit and is not a
+duration). Used only to check values.
+Usage: {{ include "imageengine.durationSeconds" "15m" }}
+*/}}
+{{- define "imageengine.durationSeconds" -}}
+{{- $d := toString . | trim -}}
+{{- $unit := "(ns|us|µs|ms|s|m|h)" -}}
+{{- if eq $d "0" -}}
+0
+{{- else if regexMatch (printf "^([0-9]+(\\.[0-9]+)?%s)+$" $unit) $d -}}
+{{- $scale := dict "ns" 1e-9 "us" 1e-6 "µs" 1e-6 "ms" 1e-3 "s" 1.0 "m" 60.0 "h" 3600.0 -}}
+{{- $total := 0.0 -}}
+{{- range regexFindAll (printf "[0-9]+(\\.[0-9]+)?%s" $unit) $d -1 -}}
+{{- $num := regexFind "^[0-9]+(\\.[0-9]+)?" . -}}
+{{- $total = addf $total (mulf (float64 $num) (get $scale (trimPrefix $num .))) -}}
+{{- end -}}
+{{- printf "%g" $total -}}
+{{- end -}}
+{{- end -}}
+
+{{/* This release's Processor, as the backend and the app worker call it. */}}
+{{- define "imageengine.processorUrl" -}}
+http://{{ include "imageengine.fullname" . }}-processor:80
 {{- end -}}

@@ -294,6 +294,14 @@
                 "enabled": { "type": "boolean" },
                 "to": { "type": "array", "items": { "type": "object" } },
                 "ports": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 65535 } },
+                "apps": {
+                  "type": "object",
+                  "description": "Where a backend runs: the apps the Controller may fetch a manifest from (NetworkPolicy peers; empty ports = any port). See docs/APPS.md.",
+                  "properties": {
+                    "to": { "type": "array", "items": { "type": "object" } },
+                    "ports": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 65535 } }
+                  }
+                },
                 "extra": { "type": "array", "items": { "type": "object" } }
               }
             }
@@ -402,6 +410,21 @@
             "targetCPUUtilizationPercentage": { "type": "integer", "minimum": 1, "maximum": 100 }
           }
         }
+      }
+    },
+    "appWorker": {
+      "type": "object",
+      "description": "The app worker: runs apps' out-of-band work wherever the backend runs, with the backend's image. See docs/APPS.md.",
+      "properties": {
+        "replicaCount": { "type": "integer", "minimum": 0 },
+        "minReadySeconds": { "type": "integer", "minimum": 0 },
+        "resources": { "type": "object" },
+        "podAnnotations": { "type": "object", "additionalProperties": { "type": "string" } },
+        "nodeSelector": { "type": "object", "additionalProperties": { "type": "string" } },
+        "tolerations": { "type": "array", "items": { "type": "object" } },
+        "affinity": { "type": "object" },
+        "topologySpreadConstraints": { "type": "array", "items": { "type": "object" } },
+        "env": { "$ref": "#/definitions/envMap" }
       }
     },
     "fetcher": {

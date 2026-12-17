@@ -164,7 +164,7 @@ tier's varnish.ieBackends at this stack's backend Service address:
        frontend/backend branch above so it fires whenever the backend is
        reachable from OUTSIDE the cluster — via a LoadBalancer (any topology) or
        via an Ingress on a backend-only install — not just in one branch. The
-       backend listener carries unauthenticated admin endpoints over plain HTTP
+       backend serves every engine's images, unauthenticated, over plain HTTP
        (ADR 0021). */ -}}
 {{- if .Values.backendStack.enabled }}
 {{- $lbExposed := and (eq .Values.backend.service.type "LoadBalancer") (not .Values.backend.service.loadBalancerSourceRanges) }}
@@ -173,9 +173,10 @@ tier's varnish.ieBackends at this stack's backend Service address:
 
   ****************************************************************************
   WARNING: the ImageEngine backend is being exposed OUTSIDE the cluster. Its
-  listener (:8000) serves UNAUTHENTICATED admin endpoints (POST
-  /api/v1/loglevel, /api/v1/originreturn) and Varnish reaches it over PLAIN
-  HTTP. It must NOT be reachable from the public internet.
+  image listener (:8000) serves every engine's images to anyone who reaches
+  it, UNAUTHENTICATED and without the edge's WAF and admission control, and
+  Varnish reaches it over PLAIN HTTP. It must NOT be reachable from the
+  public internet.
 {{- if $lbExposed }}
     - backend.service.type=LoadBalancer with an EMPTY loadBalancerSourceRanges.
       Use a private/internal LoadBalancer, or set loadBalancerSourceRanges to

@@ -150,7 +150,8 @@ data:
             "$JS.API.CONSUMER.DELETE.KV_ie_sideapps.*",
             "$JS.API.DIRECT.GET.KV_ie_sideapps.>",
             "$JS.FC.KV_ie_sideapps.>",
-            "ie.status.backend.*"
+            "ie.status.backend.*",
+            "ie.app.event.>"
           ]}
           subscribe: {allow: ["_INBOX_backend.>"]}
         }}
@@ -164,6 +165,29 @@ data:
             "ie.status.osc.*"
           ]}
           subscribe: {allow: ["_INBOX_osc.>"]}
+        }}
+        {user: appworker, password: $NATS_PASSWORD_APPWORKER, permissions: {
+          publish: {allow: [
+            "$JS.API.STREAM.INFO.KV_ie_apps",
+            "$JS.API.CONSUMER.CREATE.KV_ie_apps.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_apps.*",
+            "$JS.API.DIRECT.GET.KV_ie_apps.>",
+            "$JS.FC.KV_ie_apps.>",
+            "$JS.API.STREAM.INFO.KV_ie_sideapps",
+            "$JS.API.CONSUMER.CREATE.KV_ie_sideapps.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_sideapps.*",
+            "$JS.API.DIRECT.GET.KV_ie_sideapps.>",
+            "$JS.FC.KV_ie_sideapps.>",
+            "$JS.API.CONSUMER.INFO.IE_APP_JOBS.events",
+            "$JS.API.CONSUMER.INFO.IE_APP_JOBS.jobs",
+            "$JS.API.CONSUMER.MSG.NEXT.IE_APP_JOBS.events",
+            "$JS.API.CONSUMER.MSG.NEXT.IE_APP_JOBS.jobs",
+            "$JS.ACK.IE_APP_JOBS.events.>",
+            "$JS.ACK.IE_APP_JOBS.jobs.>",
+            "ie.app.job.>",
+            "ie.status.appworker.*"
+          ]}
+          subscribe: {allow: ["_INBOX_appworker.>"]}
         }}
       ]
     }
@@ -396,6 +420,25 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
+  name: t-imageengine-kube-backend-direct
+  labels:
+    app: imageengine-kube
+    tier: backend
+spec:
+  type: ClusterIP
+  ports:
+    - name: direct
+      port: 9190
+      targetPort: direct
+  selector:
+    app: imageengine-kube
+    tier: backend
+    app.kubernetes.io/instance: "t"
+---
+# Source: imageengine-kube/templates/services.yaml
+apiVersion: v1
+kind: Service
+metadata:
   name: t-imageengine-kube-processor
   labels:
     app: imageengine-kube
@@ -423,6 +466,161 @@ spec:
   selector:
     app: imageengine-kube
     tier: fetcher
+---
+# Source: imageengine-kube/templates/app-worker-deployment.yaml
+# ImageEngine Kube App Worker (docs/APPS.md). It runs the out-of-band work of
+# apps: it turns the backend's storage events into jobs on the app job stream
+# (IE_APP_JOBS, in this release's NATS), calls each app for its job, and writes
+# the app's answer beside the origin image in the object storage cache. With no
+# app registered it only waits on the stream.
+#
+# It is a second program of the backend image, so it has no image of its own.
+# Listener: 9464, metrics, /api/v1/health (readiness) and /api/v1/live
+# (liveness). No Service points at it; the PodMonitor scrapes the pods.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: t-imageengine-kube-app-worker
+  labels:
+    app: imageengine-kube
+    tier: app-worker
+spec:
+  replicas: 1
+  minReadySeconds: 0
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # Workers share the stream's consumers, so a new pod can start beside
+      # the old one; a message goes to one pod.
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: imageengine-kube
+      tier: app-worker
+      app.kubernetes.io/instance: "t"
+  template:
+    metadata:
+      # app, tier and app.kubernetes.io/instance select exactly this release's
+      # workers, for an app's NetworkPolicy (docs/APPS.md).
+      labels:
+        app: imageengine-kube
+        tier: app-worker
+        app.kubernetes.io/instance: "t"
+    spec:
+      # The worker does not call the Kubernetes API.
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 40
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      imagePullSecrets:
+        - name: ie-kube-image-pull
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: imageengine-kube
+              tier: app-worker
+              app.kubernetes.io/instance: "t"
+      containers:
+        - name: app-worker
+          image: "docker.scientiamobile.com/iekube/imageengine-backend.server:3.0.0"
+          imagePullPolicy: Always
+          command:
+            - /u/apps/site/bin/ie-app-worker
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop:
+              - ALL
+          resources:
+            limits:
+              memory: 1Gi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          ports:
+            - containerPort: 9464
+              name: metrics
+          # Readiness: 503 until the app lists have loaded from NATS, then
+          # 200 (also before the job stream's consumers are bound). Liveness
+          # is 200 whenever the process serves HTTP and never depends on NATS,
+          # so waiting for it does not restart the pod.
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          startupProbe:
+            httpGet:
+              path: /api/v1/live
+              port: metrics
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet:
+              path: /api/v1/live
+              port: metrics
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          env:
+            # The app lists and the job stream: this release's NATS, as the
+            # appworker role (its own key of the NATS auth Secret only). The
+            # worker has no other source for them: it needs NATS for the
+            # stream anyway.
+            
+            - name: IE_APPWORKER_NATS_URL
+              value: "nats://t-imageengine-kube-nats:4222"
+            - name: IE_APPWORKER_NATS_USER
+              value: "appworker"
+            - name: IE_APPWORKER_NATS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: t-imageengine-kube-nats-auth
+                  key: appworker
+            
+            - name: IE_APPWORKER_METRICS_ADDR
+              value: "0.0.0.0:9464"
+            # The object storage cache (the origin image, and where an app's
+            # answer is written) and the Processor (conversions for apps),
+            # under the backend's names. The cache client is the backend's
+            # (its settings in backend.env are copied, see above); the
+            # Processor's IE_PROCESSOR_TIMEOUT (60s, also the limit of a
+            # convert call) and IE_PROCESSOR_MAX_CONN are the worker's own.
+            - name: OSCCLIENT_SRV_NAME
+              value: "t-imageengine-kube-osc-headless.ie.svc.cluster.local"
+            - name: OSCCLIENT_HASH
+              value: "hrw"
+            
+            - name: IE_PROCESSOR_URL
+              value: "http://t-imageengine-kube-processor:80"
+            # It ships in the backend image, so it reports to the backend's
+            # DSN. Unset (sentry.BACKEND_DSN empty), the worker's default,
+            # "none", keeps Sentry off.
+            
+            
+            - name: ENVIRONMENT
+              value: "testing"
+            - name: PROVIDER
+              value: "custom"
+            - name: PRODUCT
+              value: "imageengine"
+            - name: HOST_ID
+              value: "k8s-pod"
+            
+            - name: IE_APPWORKER_SENTRY_ENV
+              value: "testing"
+            # Env vars below this line are from values.yaml (appWorker.env, and
+            # the cache client's settings from backend.env)
 ---
 # Source: imageengine-kube/templates/backend-deployment.yaml
 # ImageEngine Kube Backend Deployment
@@ -486,8 +684,19 @@ spec:
               cpu: 250m
               memory: 500Mi
           ports:
+            # Images, from Varnish (or remote frontends on a backend-only
+            # install), through the <release>-backend Service.
             - containerPort: 8000
               name: http
+            # The direct API: uploads (POST /api/v1/upload) for services
+            # inside the cluster, through the ClusterIP Service
+            # <release>-backend-direct only. It has no authentication: never
+            # put it behind an Ingress, a route, a gateway or a load balancer
+            # (docs/APPS.md, "Uploads").
+            - containerPort: 9190
+              name: direct
+            # Metrics, and the administrative routes (log level, origin
+            # return), which no chart Service publishes.
             - containerPort: 9464
               name: metrics
           # Readiness: 503 until the origin configuration has arrived from
@@ -518,6 +727,8 @@ spec:
           env:
             - name: IE_BACKEND_BIND_HOSTPORT
               value: "0.0.0.0:8000"
+            - name: IE_BACKEND_DIRECT_BIND_HOSTPORT
+              value: "0.0.0.0:9190"
             - name: IE_ORIGINFETCHER_URL
               value: "http://t-imageengine-kube-fetcher:80"
             - name: IE_PROCESSOR_URL
@@ -564,7 +775,8 @@ spec:
             - name: IE_BACKEND_SENTRY_ENV
               value: "testing"
             
-            # Env vars below this line are from values.yaml
+            # Env vars below this line are from values.yaml (backend.env, and
+            # IE_PROCESSOR_JOB_TIMEOUT from processor.env)
             
             - name: COREDATA_MAIN_DOMAIN
               value: ".imgeng.in"
@@ -701,10 +913,17 @@ spec:
             # oldest purges, so a flood of purges cannot fill NATS.
             - name: IE_CONTROLLER_PURGE_MAX_BYTES
               value: "2684354560"
-            # Try directives (Controller 1.2.0) sends uploads to the backend's
-            # direct API, which this chart does not run: off.
+            # The app job stream (apps' out-of-band work), where a backend
+            # runs: 64 MiB; when full, new work is refused and nothing queued
+            # is discarded. It shares the NATS volume with the purge stream
+            # (validate-apps.yaml checks that both fit).
+            - name: IE_CONTROLLER_APP_JOBS_MAX_BYTES
+              value: "67108864"
+            # Try directives sends uploads to this release's backend direct API
+            # (the <release>-backend-direct Service). Without a backend the
+            # Controller offers no Try directives.
             - name: IE_CONTROLLER_BACKEND_DIRECT_URL
-              value: ""
+              value: "http://t-imageengine-kube-backend-direct:9190"
             - name: IE_CONTROLLER_CREDENTIAL_KEYS_DIR
               value: /etc/imageengine/credential-keys
             - name: IE_CONTROLLER_TOPOLOGY
@@ -1113,6 +1332,10 @@ spec:
       labels:
         app: imageengine-kube
         tier: processor
+        # Not in the (immutable) Deployment selector. With app and tier it
+        # selects only this release's processors, so an app's NetworkPolicy
+        # can let exactly them call the app (docs/APPS.md).
+        app.kubernetes.io/instance: "t"
     spec:
       securityContext:
         fsGroup: 1000
@@ -1185,7 +1408,7 @@ spec:
             - name: IE_PROCESSOR_HTTP_READ_TIMEOUT
               value: "15m"
             - name: IE_PROCESSOR_HTTP_WRITE_TIMEOUT
-              value: "15m"
+              value: "16m"
             - name: IE_PROCESSOR_MALLOC
               value: "tcmalloc"
             - name: IE_PROCESSOR_PROCESSINGTHREADS_PER_CORE
@@ -1227,7 +1450,7 @@ spec:
         app.kubernetes.io/instance: "t"
       annotations:
         # Restart NATS when its configuration changes.
-        checksum/config: 891f5538715014819cd44314aa27f7b1243266f04d002fb224a5a777947d02b0
+        checksum/config: 73b47ff82460e06bc6851df8e5bc61a42323374967c20d1eeeca4b687454060b
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -1312,6 +1535,11 @@ spec:
                 secretKeyRef:
                   name: t-imageengine-kube-nats-auth
                   key: osc
+            - name: NATS_PASSWORD_APPWORKER
+              valueFrom:
+                secretKeyRef:
+                  name: t-imageengine-kube-nats-auth
+                  key: appworker
             # The nodes authenticate to each other with the controller
             # password, which already grants full access; see nats.conf.
             - name: NATS_ROUTE_0

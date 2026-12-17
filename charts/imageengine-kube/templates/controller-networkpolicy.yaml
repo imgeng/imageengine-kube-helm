@@ -31,7 +31,7 @@ spec:
     - from:
         {{- $clients := list "controller" }}
         {{- if .Values.frontend.enabled }}{{ $clients = append $clients "edge" }}{{ end }}
-        {{- if .Values.backendStack.enabled }}{{ $clients = concat $clients (list "backend" "object-storage") }}{{ end }}
+        {{- if .Values.backendStack.enabled }}{{ $clients = concat $clients (list "backend" "object-storage" "app-worker") }}{{ end }}
         {{- range $clients }}
         - podSelector:
             matchLabels:
@@ -98,8 +98,10 @@ spec:
 {{- if $egress.enabled }}
 ---
 # The Controller's egress: DNS, this release's NATS, the OTLP collector when
-# tracing is on, and in web-managed mode the emitter and the ImageEngine API.
-# In unmanaged mode it has no route out of the cluster for configuration.
+# tracing is on, in web-managed mode the emitter and the ImageEngine API, and
+# where a backend runs its direct API (Try directives) and the apps whose
+# manifest it fetches at registration (egress.apps). In unmanaged mode it has no route out of the cluster for
+# configuration.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -139,6 +141,29 @@ spec:
         - port: {{ . }}
           protocol: TCP
         {{- end }}
+    {{- end }}
+    {{- if .Values.backendStack.enabled }}
+    # Try directives: uploads to this release's backend direct API.
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "backend") | nindent 14 }}
+      ports:
+        - port: 9190
+          protocol: TCP
+    {{- end }}
+    {{- $apps := default (dict) $egress.apps }}
+    {{- if and .Values.backendStack.enabled $apps.to }}
+    # Apps: GET /api/v1/manifest when one is registered without its manifest.
+    - to:
+        {{- toYaml $apps.to | nindent 8 }}
+      {{- with $apps.ports }}
+      ports:
+        {{- range . }}
+        - port: {{ . }}
+          protocol: TCP
+        {{- end }}
+      {{- end }}
     {{- end }}
     {{- with $egress.extra }}
     {{- toYaml . | nindent 4 }}

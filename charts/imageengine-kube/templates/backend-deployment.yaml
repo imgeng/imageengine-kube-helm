@@ -77,8 +77,19 @@ spec:
           resources:
             {{- toYaml .Values.backend.resources | nindent 12 }}
           ports:
+            # Images, from Varnish (or remote frontends on a backend-only
+            # install), through the <release>-backend Service.
             - containerPort: 8000
               name: http
+            # The direct API: uploads (POST /api/v1/upload) for services
+            # inside the cluster, through the ClusterIP Service
+            # <release>-backend-direct only. It has no authentication: never
+            # put it behind an Ingress, a route, a gateway or a load balancer
+            # (docs/APPS.md, "Uploads").
+            - containerPort: 9190
+              name: direct
+            # Metrics, and the administrative routes (log level, origin
+            # return), which no chart Service publishes.
             - containerPort: 9464
               name: metrics
           # Readiness: 503 until the origin configuration has arrived from
@@ -109,13 +120,19 @@ spec:
           env:
             - name: IE_BACKEND_BIND_HOSTPORT
               value: "0.0.0.0:8000"
+            - name: IE_BACKEND_DIRECT_BIND_HOSTPORT
+              value: "0.0.0.0:9190"
             - name: IE_ORIGINFETCHER_URL
               value: "http://{{ include "imageengine.fullname" . }}-fetcher:80"
             - name: IE_PROCESSOR_URL
-              value: "http://{{ include "imageengine.fullname" . }}-processor:80"
+              value: {{ include "imageengine.processorUrl" . | quote }}
             # OSC sharding client: one OSC{N}_HOST per cache shard (see helper)
             {{- include "imageengine.oscShardEnv" . | nindent 12 }}
             {{- $backendEnv := dict }}{{- include "imageengine.keptEnv" (dict "ctx" $ "component" "backend" "out" $backendEnv) }}
+            {{- /* The job deadline sizes an upload's wait: the Processor's,
+                   unless backend.env sets the backend's own. */ -}}
+            {{- $processorEnv := dict }}{{- include "imageengine.keptEnv" (dict "ctx" $ "component" "processor" "out" $processorEnv) }}
+            {{- if and (hasKey $processorEnv "IE_PROCESSOR_JOB_TIMEOUT") (not (hasKey $backendEnv "IE_PROCESSOR_JOB_TIMEOUT")) }}{{ $_ := set $backendEnv "IE_PROCESSOR_JOB_TIMEOUT" (get $processorEnv "IE_PROCESSOR_JOB_TIMEOUT") }}{{ end }}
             # Origin configuration and credentials: this release's NATS, and its
             # Controller's internal listener for a snapshot when NATS is down at
             # start. The credential keys decrypt origin credentials; only the
@@ -128,7 +145,8 @@ spec:
             {{- include "imageengine.identityEnv" $ | nindent 12 }}
             {{- include "imageengine.derivedEnv" (dict "name" "IE_BACKEND_SENTRY_ENV" "value" (include "imageengine.appEnv" $) "env" $backendEnv) | nindent 12 }}
             {{- include "imageengine.otelEnv" (dict "ctx" $ "enableVar" "IE_BACKEND_OTEL_ENABLED") | nindent 12 }}
-            # Env vars below this line are from values.yaml
+            # Env vars below this line are from values.yaml (backend.env, and
+            # IE_PROCESSOR_JOB_TIMEOUT from processor.env)
             {{- include "imageengine.renderEnv" $backendEnv | nindent 12 }}
           volumeMounts:
             - name: credential-keys

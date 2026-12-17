@@ -459,8 +459,9 @@ controller:
   # The chart generates two Secrets on install and upgrade (see
   # docs/CONTROLLER.md, "The generated Secrets"). To manage them yourself
   # instead, name an existing Secret here and the chart uses it as it is:
-  #   natsAuth:       keys controller, edge, backend and osc: random
-  #                   passwords that start with a letter (docs/CONTROLLER.md)
+  #   natsAuth:       keys controller, edge, backend, osc and, where a backend
+  #                   runs, appworker: random passwords that start with a
+  #                   letter (docs/CONTROLLER.md)
   #   credentialKeys: keys k1, k2, ... each a base64-encoded 32-byte key
   existingSecrets:
     natsAuth: ""
@@ -490,9 +491,10 @@ controller:
   #            listener (8081), and only the peers in metricsFrom the metrics
   #            port. kubectl port-forward is not affected.
   #   egress.enabled: the Controller may connect only to DNS, this release's
-  #            NATS, your OTLP collector (with otel.enabled) and, in
-  #            web-managed mode, `egress.to` on `egress.ports`. Use it with a
-  #            default-deny egress posture; see docs/CONTROLLER.md.
+  #            NATS, your OTLP collector (with otel.enabled), in web-managed
+  #            mode `egress.to` on `egress.ports`, and where a backend runs
+  #            its direct API (9190, for Try directives) and `egress.apps`. Use it with a default-deny egress posture; see
+  #            docs/CONTROLLER.md.
   networkPolicy:
     enabled: false
     metricsFrom: []
@@ -506,11 +508,24 @@ controller:
         - ipBlock:
             cidr: 0.0.0.0/0
       ports: [443]
+      # Where a backend runs: the apps, whose GET /api/v1/manifest the
+      # Controller fetches when one is registered without its manifest
+      # (docs/APPS.md). Default: any pod in the cluster, on any port (empty
+      # ports), and nothing outside it. Narrow it to your apps' namespaces and
+      # ports, or set to: [] and register apps with their manifest.
+      apps:
+        to:
+          - namespaceSelector: {}
+        ports: []
       # Extra egress rules for the Controller, e.g. your Sentry server.
       extra: []
   # Extra Controller env vars, for example IE_CONTROLLER_LOGLEVEL (debug |
   # info | warn | error). IE_CONTROLLER_SENTRY_ENV is derived from
-  # identity.environment.
+  # identity.environment. The chart sets IE_CONTROLLER_PURGE_MAX_BYTES (half
+  # of nats.persistence.size) and, where a backend runs,
+  # IE_CONTROLLER_APP_JOBS_MAX_BYTES (67108864, 64 MiB: the app job stream);
+  # both share the NATS volume, and the chart refuses limits that together
+  # take more than 70% of it.
   env: {}
 
 ###################################################
@@ -563,9 +578,9 @@ nats:
   # Empty: with three nodes, softly prefer one per Kubernetes node.
   affinity: {}
   # Optional NetworkPolicy (off by default): only this release's Controller,
-  # edge, backend and object storage cache may reach NATS (4222), only its NATS
-  # nodes the cluster port (6222), and only the peers in metricsFrom the
-  # exporter's metrics port (9464).
+  # edge, backend, object storage cache and app worker may reach NATS (4222),
+  # only its NATS nodes the cluster port (6222), and only the peers in
+  # metricsFrom the exporter's metrics port (9464).
   networkPolicy:
     enabled: false
     metricsFrom: []
@@ -836,15 +851,21 @@ backend:
   # in-cluster Varnish -> backend hop. A backend-only install that serves remote
   # frontend tiers sets type: LoadBalancer here.
   #
-  # SECURITY: the backend's single listener (:8000) serves BOTH the data plane
-  # AND unauthenticated admin endpoints (POST /api/v1/loglevel,
-  # /api/v1/originreturn), and open-source Varnish cannot originate TLS to
+  # SECURITY: this Service publishes the backend's image port (:8000), which
+  # serves any image of any engine to whoever reaches it, without the edge's
+  # WAF and admission control, and open-source Varnish cannot originate TLS to
   # backends — so cross-region frontend->backend traffic is plain HTTP. A
   # backend LoadBalancer MUST therefore be private (internal LB reached over VPC
   # peering / VPN) or, at minimum, restricted via loadBalancerSourceRanges to
   # the frontend clusters' egress addresses. Never leave it open to the world.
   # Provider LB presets (e.g. the AWS internet-facing scheme) are NOT applied to
   # this Service; only the annotations you set below are rendered.
+  #
+  # The backend's other ports are never on this Service: the administrative
+  # routes (log level, origin return) are on its metrics port (9464), and the
+  # direct API for uploads (9190) has its own ClusterIP Service,
+  # <release>-backend-direct, with no authentication: never expose it outside
+  # the cluster (docs/APPS.md, "Uploads").
   service:
     type: ClusterIP            # ClusterIP | NodePort | LoadBalancer
     port: 80
@@ -901,6 +922,17 @@ backend:
     # IE_PROCESSOR_TIMEOUT:
     # Default to 50000
     # IE_PROCESSOR_ENQUEUEIMAGE_QUEUE_SIZE:
+    # Apps (docs/APPS.md). The direct API (IE_BACKEND_DIRECT_BIND_HOSTPORT,
+    # 0.0.0.0:9190) is set by the chart. The largest upload it accepts on
+    # POST /api/v1/upload, in bytes; a bigger one is answered 413.
+    # default:209715200 (200 MiB)
+    # IE_BACKEND_UPLOAD_MAX_BYTES:
+    # Uploads running at once (each is held in memory); over it an upload is
+    # answered 503 with Retry-After. default:4
+    # IE_BACKEND_UPLOAD_MAX_CONCURRENT:
+    # How long an upload waits for its job: processor.env's
+    # IE_PROCESSOR_JOB_TIMEOUT when set there, unless set here. default:900s
+    # IE_PROCESSOR_JOB_TIMEOUT:
     ### statsd env variables
     # Disabled by default: this chart no longer ships a bundled syslog receiver
     # (ADR 0009). Set to true and point IE_BACKEND_STATSD_SYSLOG_ADDRESS at your
@@ -915,6 +947,53 @@ backend:
     # IE_BACKEND_STATSD_SAMPLE_RATE:
     # default:1s
     # IE_BACKEND_STATSD_MIDDLEWARE_DATA_INTERVAL:
+
+###################################################
+# ImageEngine Kube App Worker Configuration
+###################################################
+# Runs the out-of-band work of ImageEngine Kube Apps (docs/APPS.md): when the
+# backend stores an origin image, the worker calls each app that asked to see
+# it (an origin_stored hook) and writes the app's answer beside the image in
+# the object storage cache. It runs wherever the backend runs
+# (backendStack.enabled) and stays idle while no such app is enabled.
+# It is a second program in the backend image (backend.image.repository at
+# images.backend), so it has no image of its own, and no Service: the
+# PodMonitor scrapes its metrics port (9464) like the other pods.
+appWorker:
+  replicaCount: 1
+  minReadySeconds: 0
+  resources:
+    requests:
+      memory: "128Mi"
+      cpu: "100m"
+    # It holds one origin image (and the app's answer) per running job.
+    limits:
+      memory: "1Gi"
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  # Extra app worker env vars; any setting of the worker may be set here
+  # (docs/APPS.md, "Settings"). The chart sets IE_APPWORKER_NATS_URL,
+  # IE_APPWORKER_NATS_USER (appworker), IE_APPWORKER_NATS_PASSWORD (the
+  # appworker key of the NATS auth Secret only), IE_APPWORKER_METRICS_ADDR
+  # (0.0.0.0:9464), OSCCLIENT_SRV_NAME, OSCCLIENT_HASH, IE_PROCESSOR_URL and
+  # the identity (ENVIRONMENT, HOST_ID, ...); IE_APPWORKER_SENTRY_DSN comes
+  # from sentry.BACKEND_DSN and IE_APPWORKER_SENTRY_ENV from
+  # imageengine.environment. The cache client's settings in backend.env
+  # (IE_OSC_URL, IE_OSC_TIMEOUT, IE_OSC_MAX_CONN, OSCCLIENT_SRV_PORTNAME,
+  # OSCCLIENT_MAINDOMAIN, OSCCLIENT_ENVCONFIG) are copied here unless set here.
+  # The pod's terminationGracePeriodSeconds is IE_APPWORKER_SHUTDOWN_TIMEOUT
+  # (default 25s) plus 15 s.
+  # default:info
+  # IE_APPWORKER_LOGLEVEL:
+  # Jobs one pod runs at once. default:8
+  # IE_APPWORKER_CONCURRENCY:
+  # The longest an app's call may take. default:600s
+  # IE_APPWORKER_HOOK_TIMEOUT_MAX:
+  # The Processor's timeout, also the limit of one conversion. default:60s
+  # IE_PROCESSOR_TIMEOUT:
+  env: {}
 
 ###################################################
 # ImageEngine Kube Origin Fetcher Configuration
@@ -1052,9 +1131,28 @@ processor:
   tolerations: []
   affinity: {}
   env:
-    # HTTP Server timeouts
+    # HTTP Server timeouts. The write timeout counts from the start of a
+    # request, so it must not be shorter than IE_PROCESSOR_JOB_TIMEOUT (below):
+    # the job's 900s plus a minute to read the request and write the answer.
+    # The chart refuses a write timeout shorter than the job timeout.
     IE_PROCESSOR_HTTP_READ_TIMEOUT: 15m
-    IE_PROCESSOR_HTTP_WRITE_TIMEOUT: 15m
+    IE_PROCESSOR_HTTP_WRITE_TIMEOUT: 16m
+    # Apps (docs/APPS.md, "Time limits"). Defaults shown.
+    # The deadline of a job with apps, from when the Processor accepts it.
+    # IE_PROCESSOR_JOB_TIMEOUT: 900s
+    # The cap on one call of an app (an app's own timeout_seconds is shorter).
+    # IE_PROCESSOR_HOOK_TIMEOUT_MAX: 600s
+    # The JPEG XL the Processor writes for an app that reads it: 0 is lossless;
+    # a value above 0 is the lossy form's distance (higher loses more).
+    # IE_PROCESSOR_HOOK_JXL_DISTANCE: 0
+    # The largest answer an app may give, in MiB.
+    # IE_PROCESSOR_HOOK_MAX_RESPONSE_SIZE_IN_MB: 200
+    # The largest image, in pixels, converted for an app or accepted back from one.
+    # IE_PROCESSOR_HOOK_MAX_PIXELS: 50000000
+    # Jobs with apps in flight per pod (they hold no CPU worker while they wait
+    # on an app), and calls in flight to any one app.
+    # IE_PROCESSOR_HOOK_MAX_JOBS: 64
+    # IE_PROCESSOR_HOOK_MAX_CALLS_PER_APP: 16
     # default:info (ADR 0009)
     # IE_PROCESSOR_LOGLEVEL
     # Object Storage Cache
@@ -1189,6 +1287,11 @@ objectStorageCache:
     # Sentry env variables. OSC_SENTRY_ENV is derived from imageengine.environment.
     # Purges come from this release's Controller over NATS: OSC_NATS_URL,
     # OSC_NATS_USER and OSC_NATS_PASSWORD are set by the chart.
+    # Apps' metadata stored beside an origin image (docs/APPS.md): the largest
+    # value, and the most in all for one image, in bytes. A bigger write is
+    # refused (413).
+    # OSC_APPMETA_MAX_VALUE_BYTES: 65536
+    # OSC_APPMETA_MAX_BYTES: 262144
     # statsd env variables
     # Disabled by default: this chart no longer ships a bundled syslog receiver
     # (ADR 0009). Set to true and point OSC_STATSD_SYSLOG_ADDRESS at your own
