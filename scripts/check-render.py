@@ -21,6 +21,11 @@ RELEASE = "t"
 # The operator interfaces of the Controller listen on 127.0.0.1:8080. No
 # Service, Ingress or route may lead to that port.
 OPERATOR_PORT = 8080
+# Controller settings where an empty value is how a feature is turned off,
+# so the chart sets them empty on purpose.
+EMPTY_ON_PURPOSE = {
+    "IE_CONTROLLER_BACKEND_DIRECT_URL",  # Try directives off: no backend direct API
+}
 # The Controller ports a Service may publish.
 CONTROLLER_PUBLISHABLE = {"internal", "link", 8081, 8443}
 
@@ -158,7 +163,7 @@ def main():
             if c["name"] == "controller" and "IE_CONTROLLER_OPERATOR_ADDR" not in names:
                 problem("%s: IE_CONTROLLER_OPERATOR_ADDR is not set" % d["metadata"]["name"])
             for e in env_of(c):
-                if "value" in e and e["value"] == "" and e["name"].startswith("IE_CONTROLLER_"):
+                if "value" in e and e["value"] == "" and e["name"].startswith("IE_CONTROLLER_") and e["name"] not in EMPTY_ON_PURPOSE:
                     problem("%s: %s is set but empty (it would replace the binary's default)" % (d["metadata"]["name"], e["name"]))
 
     # No Service leads to the operator port; a Service selecting the

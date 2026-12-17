@@ -400,7 +400,7 @@ spec:
               app.kubernetes.io/instance: "t"
       containers:
         - name: controller
-          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.1.0"
+          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.2.0"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -448,6 +448,10 @@ spec:
             # oldest purges, so a flood of purges cannot fill NATS.
             - name: IE_CONTROLLER_PURGE_MAX_BYTES
               value: "1073741824"
+            # Try directives (Controller 1.2.0) sends uploads to the backend's
+            # direct API, which this chart does not run: off.
+            - name: IE_CONTROLLER_BACKEND_DIRECT_URL
+              value: ""
             - name: IE_CONTROLLER_CREDENTIAL_KEYS_DIR
               value: /etc/imageengine/credential-keys
             - name: IE_CONTROLLER_TOPOLOGY
@@ -1143,7 +1147,7 @@ spec:
         - name: ie-kube-image-pull
       containers:
         - name: bootstrap
-          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.1.0"
+          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.2.0"
           imagePullPolicy: Always
           args:
             - bootstrap
