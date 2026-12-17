@@ -865,7 +865,7 @@ spec:
               app.kubernetes.io/instance: "t"
       containers:
         - name: controller
-          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.1.0"
+          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.2.0"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -919,6 +919,11 @@ spec:
             # (validate-apps.yaml checks that both fit).
             - name: IE_CONTROLLER_APP_JOBS_MAX_BYTES
               value: "67108864"
+            # Try directives sends uploads to this release's backend direct API
+            # (the <release>-backend-direct Service). Without a backend the
+            # Controller offers no Try directives.
+            - name: IE_CONTROLLER_BACKEND_DIRECT_URL
+              value: "http://t-imageengine-kube-backend-direct:9190"
             - name: IE_CONTROLLER_CREDENTIAL_KEYS_DIR
               value: /etc/imageengine/credential-keys
             - name: IE_CONTROLLER_TOPOLOGY
@@ -1204,7 +1209,7 @@ spec:
               tier: fetcher
       containers:
         - name: fetcher
-          image: "docker.scientiamobile.com/iekube/imageengine-origin-fetcher.server:1.32.2"
+          image: "docker.scientiamobile.com/iekube/imageengine-origin-fetcher.server:1.33.0"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -1346,7 +1351,7 @@ spec:
               tier: processor
       containers:
         - name: processor
-          image: "docker.scientiamobile.com/iekube/imageengine-processor.server:3.31.1"
+          image: "docker.scientiamobile.com/iekube/imageengine-processor.server:3.32.0"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -2087,7 +2092,7 @@ spec:
         - name: ie-kube-image-pull
       containers:
         - name: bootstrap
-          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.1.0"
+          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.2.0"
           imagePullPolicy: Always
           args:
             - bootstrap

@@ -104,8 +104,8 @@ spec:
 # Source: imageengine-kube/templates/controller-networkpolicy.yaml
 # The Controller's egress: DNS, this release's NATS, the OTLP collector when
 # tracing is on, in web-managed mode the emitter and the ImageEngine API, and
-# where a backend runs the apps whose manifest it fetches at registration
-# (egress.apps). In unmanaged mode it has no route out of the cluster for
+# where a backend runs its direct API (Try directives) and the apps whose
+# manifest it fetches at registration (egress.apps). In unmanaged mode it has no route out of the cluster for
 # configuration.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -145,6 +145,16 @@ spec:
             cidr: 0.0.0.0/0
       ports:
         - port: 443
+          protocol: TCP
+    # Try directives: uploads to this release's backend direct API.
+    - to:
+        - podSelector:
+            matchLabels:
+              app: imageengine-kube
+              tier: backend
+              app.kubernetes.io/instance: "t"
+      ports:
+        - port: 9190
           protocol: TCP
     # Apps: GET /api/v1/manifest when one is registered without its manifest.
     - to:
@@ -981,7 +991,7 @@ spec:
               app.kubernetes.io/instance: "t"
       containers:
         - name: controller
-          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.1.0"
+          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.2.0"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -1029,6 +1039,11 @@ spec:
             # oldest purges, so a flood of purges cannot fill NATS.
             - name: IE_CONTROLLER_PURGE_MAX_BYTES
               value: "1073741824"
+            # Try directives sends uploads to this release's backend direct API
+            # (the <release>-backend-direct Service). Without a backend the
+            # Controller offers no Try directives.
+            - name: IE_CONTROLLER_BACKEND_DIRECT_URL
+              value: "http://t-imageengine-kube-backend-direct:9190"
             - name: IE_CONTROLLER_CREDENTIAL_KEYS_DIR
               value: /etc/imageengine/credential-keys
             - name: IE_CONTROLLER_TOPOLOGY
@@ -1328,7 +1343,7 @@ spec:
               tier: fetcher
       containers:
         - name: fetcher
-          image: "docker.scientiamobile.com/iekube/imageengine-origin-fetcher.server:1.32.2"
+          image: "docker.scientiamobile.com/iekube/imageengine-origin-fetcher.server:1.33.0"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -1476,7 +1491,7 @@ spec:
               tier: processor
       containers:
         - name: processor
-          image: "docker.scientiamobile.com/iekube/imageengine-processor.server:3.31.1"
+          image: "docker.scientiamobile.com/iekube/imageengine-processor.server:3.32.0"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -2222,7 +2237,7 @@ spec:
         - name: ie-kube-image-pull
       containers:
         - name: bootstrap
-          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.1.0"
+          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.2.0"
           imagePullPolicy: Always
           args:
             - bootstrap

@@ -270,6 +270,12 @@ The backend's **direct API** takes an image in the request instead of fetching i
 an origin, runs the engine's apps and directives on it, and answers with the result.
 Nothing is cached and the origin is never contacted.
 
+The Controller's UI uses it for **Try directives** (Operate › Try directives): upload an
+image, pick directives and the engine's apps, compare the original and the result, and
+copy the directives for your URLs. The chart points the Controller at
+`<release>-backend-direct` (`IE_CONTROLLER_BACKEND_DIRECT_URL`); a NetworkPolicy that
+restricts the direct API must let the Controller's pods in.
+
 ```bash
 curl -sS -o result.jpg -D - \
   -F object=@photo.jpg \
