@@ -1165,6 +1165,8 @@ spec:
               value: "enforce"
             - name: EDGE_WAF_MAX_MODE
               value: "enforce"
+            - name: EDGE_WAF_REWRITE_MAX_MODE
+              value: "enforce"
             - name: EDGE_WIDTH_CACHE_SIZE
               value: "1000000"
           volumeMounts:
