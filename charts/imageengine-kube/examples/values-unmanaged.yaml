@@ -1,0 +1,62 @@
+# Example: UNMANAGED (air-gapped) install.
+#
+# The deployment's Controller is configured through its own REST API, web UI
+# or MCP endpoint, or from a seed file, instead of the ImageEngine Control
+# Panel. No component connects outside the cluster for configuration, and the
+# ie-kube-api-key Secret is not needed. Use this for air-gapped clusters
+# together with images mirrored to your own registry (docs/SECURITY.md,
+# "Mirroring the images").
+#
+#   kubectl -n ie create configmap ie-seed --from-file=seed.json=./export.json
+#   helm install ie imageengine/imageengine-kube -n ie -f values-unmanaged.yaml
+#
+# Then reach the Controller with
+#   kubectl -n ie port-forward deploy/ie-imageengine-kube-controller 8080:8080
+# and open http://localhost:8080/. See docs/CONTROLLER.md.
+
+controller:
+  mode: unmanaged
+
+  # Optional: an export document, read once at first start when the store is
+  # empty. Remove these lines to start with an empty configuration.
+  seed:
+    configMap: ie-seed
+    key: seed.json
+
+  # Optional: existing Secrets that origin credentials may reference, so the
+  # seed file need not contain them. Mounted into the Controller only.
+  originCredentialSecrets: []
+  #  - origin-credentials-example
+
+  # Optional: narrow the operator interfaces. All listen on the pod's
+  # loopback address only.
+  interfaces:
+    ui:
+      enabled: true
+    mcp:
+      enabled: true
+      readOnly: true
+
+  # Optional: the Controller needs no egress beyond DNS and its NATS in
+  # unmanaged mode; this policy enforces that.
+  networkPolicy:
+    enabled: true
+    egress:
+      enabled: true
+
+nats:
+  networkPolicy:
+    enabled: true
+
+# With mirrored images, point every repository at your registry, e.g.:
+# controller:
+#   image:
+#     repository: registry.example.com/imageengine/imageengine-controller.server
+# nats:
+#   image:
+#     repository: registry.example.com/imageengine/nats
+# edge:
+#   image:
+#     repository: registry.example.com/imageengine/imageengine-frontend.edge
+# ... and the same for varnish, backend, fetcher, processor and
+# objectStorageCache.

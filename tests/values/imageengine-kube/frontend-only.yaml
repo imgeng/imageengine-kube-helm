@@ -1,0 +1,12 @@
+frontend:
+  enabled: true
+backendStack:
+  enabled: false
+varnish:
+  ieBackends: "ie-backend.us-east.internal.example.com"
+nats:
+  networkPolicy:
+    enabled: true
+controller:
+  networkPolicy:
+    enabled: true

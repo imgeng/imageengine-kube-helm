@@ -1,0 +1,155 @@
+{{- if .Values.backendStack.enabled }}
+# ImageEngine Kube App Worker (docs/APPS.md). It runs the out-of-band work of
+# apps: it turns the backend's storage events into jobs on the app job stream
+# (IE_APP_JOBS, in this release's NATS), calls each app for its job, and writes
+# the app's answer beside the origin image in the object storage cache. With no
+# app registered it only waits on the stream.
+#
+# It is a second program of the backend image, so it has no image of its own.
+# Listener: 9464, metrics, /api/v1/health (readiness) and /api/v1/live
+# (liveness). No Service points at it; the PodMonitor scrapes the pods.
+{{- $w := .Values.appWorker }}
+{{- $env := deepCopy (default (dict) $w.env) }}
+{{- /* The object storage cache client as the backend has it: the chart's
+       OSCCLIENT_SRV_NAME and OSCCLIENT_HASH below, plus whichever of the
+       client's settings backend.env sets, unless appWorker.env sets them. */ -}}
+{{- $backendEnv := dict }}{{- include "imageengine.keptEnv" (dict "ctx" $ "component" "backend" "out" $backendEnv) }}
+{{- range list "IE_OSC_URL" "IE_OSC_TIMEOUT" "IE_OSC_MAX_CONN" "OSCCLIENT_SRV_PORTNAME" "OSCCLIENT_MAINDOMAIN" "OSCCLIENT_ENVCONFIG" }}
+{{- if and (hasKey $backendEnv .) (not (hasKey $env .)) }}{{ $_ := set $env . (get $backendEnv .) }}{{ end }}
+{{- end }}
+{{- /* On SIGTERM the worker stops taking jobs and gives running ones up to
+       IE_APPWORKER_SHUTDOWN_TIMEOUT (25s) to finish, then closes its
+       listener: the pod gets that plus 15 s. */ -}}
+{{- $shutdown := include "imageengine.durationSeconds" (toString (dig "IE_APPWORKER_SHUTDOWN_TIMEOUT" "25s" $env)) }}
+{{- if not $shutdown }}{{ $shutdown = "25" }}{{ end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "imageengine.fullname" . }}-app-worker
+  labels:
+    app: {{ include "imageengine.name" . }}
+    tier: app-worker
+spec:
+  replicas: {{ $w.replicaCount }}
+  minReadySeconds: {{ $w.minReadySeconds | default 0 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # Workers share the stream's consumers, so a new pod can start beside
+      # the old one; a message goes to one pod.
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "app-worker") | nindent 6 }}
+  template:
+    metadata:
+      # app, tier and app.kubernetes.io/instance select exactly this release's
+      # workers, for an app's NetworkPolicy (docs/APPS.md).
+      labels:
+        {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "app-worker") | nindent 8 }}
+      {{- with $w.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      # The worker does not call the Kubernetes API.
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ add (ceil (float64 $shutdown) | int) 15 }}
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      imagePullSecrets:
+        - name: {{ .Values.secrets.imagePullSecretName }}
+      {{- with $w.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $w.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $w.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $w.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- else }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "app-worker") | nindent 14 }}
+      {{- end }}
+      containers:
+        - name: app-worker
+          image: "{{ .Values.backend.image.repository }}:{{ .Values.images.backend }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          command:
+            - /u/apps/site/bin/ie-app-worker
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop:
+              - ALL
+          resources:
+            {{- toYaml $w.resources | nindent 12 }}
+          ports:
+            - containerPort: 9464
+              name: metrics
+          # Readiness: 503 until the app lists have loaded from NATS, then
+          # 200 (also before the job stream's consumers are bound). Liveness
+          # is 200 whenever the process serves HTTP and never depends on NATS,
+          # so waiting for it does not restart the pod.
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          startupProbe:
+            httpGet:
+              path: /api/v1/live
+              port: metrics
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet:
+              path: /api/v1/live
+              port: metrics
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          env:
+            # The app lists and the job stream: this release's NATS, as the
+            # appworker role (its own key of the NATS auth Secret only). The
+            # worker has no other source for them: it needs NATS for the
+            # stream anyway.
+            {{- include "imageengine.natsEnv" (dict "ctx" $ "prefix" "IE_APPWORKER" "role" "appworker" "env" $env) | nindent 12 }}
+            {{- include "imageengine.derivedEnv" (dict "name" "IE_APPWORKER_METRICS_ADDR" "value" "0.0.0.0:9464" "env" $env) | nindent 12 }}
+            # The object storage cache (the origin image, and where an app's
+            # answer is written) and the Processor (conversions for apps),
+            # under the backend's names. The cache client is the backend's
+            # (its settings in backend.env are copied, see above); the
+            # Processor's IE_PROCESSOR_TIMEOUT (60s, also the limit of a
+            # convert call) and IE_PROCESSOR_MAX_CONN are the worker's own.
+            {{- include "imageengine.oscShardEnv" . | nindent 12 }}
+            {{- include "imageengine.derivedEnv" (dict "name" "IE_PROCESSOR_URL" "value" (include "imageengine.processorUrl" .) "env" $env) | nindent 12 }}
+            # It ships in the backend image, so it reports to the backend's
+            # DSN. Unset (sentry.BACKEND_DSN empty), the worker's default,
+            # "none", keeps Sentry off.
+            {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_APPWORKER_SENTRY_DSN" "value" .Values.sentry.BACKEND_DSN "env" $env) | nindent 12 }}
+            {{- include "imageengine.identityEnv" $ | nindent 12 }}
+            {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_APPWORKER_SENTRY_ENV" "value" (include "imageengine.appEnv" $) "env" $env) | nindent 12 }}
+            # Env vars below this line are from values.yaml (appWorker.env, and
+            # the cache client's settings from backend.env)
+            {{- include "imageengine.renderEnv" $env | nindent 12 }}
+{{- end }}

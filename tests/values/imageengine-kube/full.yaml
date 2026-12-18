@@ -1,0 +1,39 @@
+# Full topology with the optional NetworkPolicies, the PodMonitor, the NATS
+# exporter and tracing on; two app workers with a setting of their own, a
+# larger app job stream, and a longer Processor job timeout.
+metrics:
+  podMonitor:
+    enabled: true
+otel:
+  enabled: true
+  endpoint: http://otel-collector.observability:4317
+nats:
+  networkPolicy:
+    enabled: true
+    metricsFrom:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: monitoring
+  metrics:
+    exporter:
+      enabled: true
+controller:
+  env:
+    IE_CONTROLLER_APP_JOBS_MAX_BYTES: "134217728"
+  networkPolicy:
+    enabled: true
+    egress:
+      enabled: true
+appWorker:
+  replicaCount: 2
+  env:
+    IE_APPWORKER_LOGLEVEL: debug
+    IE_APPWORKER_SHUTDOWN_TIMEOUT: 1m30s
+backend:
+  env:
+    # The app worker takes the backend's cache client settings.
+    IE_OSC_TIMEOUT: 5s
+processor:
+  env:
+    IE_PROCESSOR_JOB_TIMEOUT: 20m
+    IE_PROCESSOR_HTTP_WRITE_TIMEOUT: 21m

@@ -1,0 +1,13 @@
+{{- /* Checks that fail the render with a clear message. */ -}}
+{{- $ctrl := .Values.controller }}
+{{- if not (has ($ctrl.mode | default "unmanaged") (list "unmanaged" "web-managed")) }}
+{{- fail (printf "\n\nImageEngine: controller.mode must be unmanaged or web-managed, not %q." $ctrl.mode) }}
+{{- end }}
+{{- range $ctrl.originCredentialSecrets }}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,57}[a-z0-9])?$" (toString .)) }}
+{{- fail (printf "\n\nImageEngine: controller.originCredentialSecrets entry %q must be a Secret name of lowercase letters, digits and '-', at most 59 characters." (toString .)) }}
+{{- end }}
+{{- end }}
+{{- if and .Values.link.ingress.enabled (not .Values.link.ingress.host) }}
+{{- fail "\n\nImageEngine: link.ingress.host is required with link.ingress.enabled: it is the address clusters join." }}
+{{- end }}

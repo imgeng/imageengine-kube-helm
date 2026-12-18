@@ -78,9 +78,15 @@ If you renamed the secret via `secrets.imagePullSecretName`, the secret name in 
 
 ---
 
-## Edge or backend in `CrashLoopBackOff` mentioning auth / API key
+## The Controller cannot authenticate to the ImageEngine API
 
-**Symptom:** Pod restarts repeatedly. `kubectl logs` shows messages about authentication failures, missing API key, or "subscription not active."
+In web-managed mode only the Controller uses the API key; the edge, backend and
+OSC never see it.
+
+**Symptom:** The Controller logs authentication failures, a missing API key or
+"subscription not active", or exits with code 2 and a configuration message.
+The edge, backend and OSC stay not ready on a new install, because they have no
+configuration yet.
 
 **Fix:**
 
@@ -91,13 +97,74 @@ If you renamed the secret via `secrets.imagePullSecretName`, the secret name in 
 2. Confirm the value matches the API key from your ImageEngine Control Panel.
 3. Confirm your ImageEngine Kube subscription or trial is active in the Control Panel — if not, the API rejects the key even if it's syntactically valid.
 
-If the secret is wrong, recreate it:
+If the secret is wrong, recreate it and restart the Controller:
 
 ```bash
 kubectl delete secret ie-kube-api-key -n imageengine
 kubectl create secret generic ie-kube-api-key -n imageengine --from-literal=KEY=<your-api-key>
-kubectl rollout restart deploy -n imageengine -l app=imageengine-kube
+kubectl rollout restart deploy -n imageengine -l app=imageengine-kube,tier=controller
 ```
+
+If the deployment has already loaded its configuration, it keeps serving with
+it while the Controller cannot reach the API.
+
+---
+
+## Pods stuck in `ContainerCreating` or `CreateContainerConfigError` after install
+
+**Symptom:** NATS, the Controller, the edge, the backend or the OSC wait with
+`secret "<release>-imageengine-kube-nats-auth" not found` (or `-credential-keys`)
+in `kubectl describe pod`.
+
+These Secrets are created by the `controller-bootstrap` hook Job
+([CONTROLLER.md](CONTROLLER.md#the-generated-secrets)). The pods start as soon
+as it has run. If they keep waiting:
+
+```bash
+kubectl -n imageengine get jobs,pods -l app.kubernetes.io/component=controller-bootstrap
+kubectl -n imageengine logs job/<release>-imageengine-kube-controller-bootstrap
+```
+
+- Exit code 3 means the Kubernetes API refused it: something (an admission
+  policy, a namespace quota on Secrets) stops its ServiceAccount from creating
+  or updating Secrets. Its Role allows `create`, and `get`/`update` on the two
+  Secrets.
+- `ImagePullBackOff` on the Job pod is the image-pull problem above.
+- With `controller.existingSecrets`, the Job does not create that Secret: it
+  must exist, with the keys listed in CONTROLLER.md. A NATS pod that reports
+  `couldn't find key appworker` needs the `appworker` key, new in chart
+  1.13.0 for the app worker ([APPS.md](APPS.md#upgrading-and-the-nats-auth-secret)).
+- Under `helm template | kubectl apply` or Argo CD, the Job runs with
+  everything else; give it a minute.
+
+---
+
+## Edge, backend or OSC not ready: no configuration
+
+**Symptom:** The edge, backend or OSC stay `Running` but not ready, and log
+that they cannot connect to NATS or are waiting for configuration.
+
+Waiting is not a failure: their liveness probes never depend on NATS, so
+Kubernetes does not restart them meanwhile, and during an upgrade the old pods
+keep serving (see [CONTROLLER.md](CONTROLLER.md#what-you-see-during-the-upgrade)).
+A pod that **restarts** instead has another problem; read
+`kubectl logs --previous`. The edge, backend and OSC exit at start without
+their NATS address or password (a `*_NATS_URL` or `*_NATS_PASSWORD` you
+overrode with an empty value), and the backend also when its credential-key
+directory is empty.
+
+1. Is NATS ready? `kubectl -n imageengine get pods -l tier=nats`. A NATS pod
+   in `Pending` usually waits for its volume (see the OSC PVC section below;
+   the same applies to `nats-data-*` PVCs).
+2. Is the Controller ready? `kubectl -n imageengine get pods -l tier=controller`
+   and its logs. Until it has loaded the configuration once (from the
+   ImageEngine API in web-managed mode, or your seed file), the components
+   have nothing to load.
+3. `Authorization Violation` in a component's log means its NATS password does
+   not match the NATS server's. If you changed `<release>-imageengine-kube-nats-auth`,
+   restart NATS and that component. A password you set yourself must start with
+   a letter; NATS refuses to start with one that begins with a digit or `-`
+   (its log names the variable it could not parse).
 
 ---
 
@@ -154,7 +221,10 @@ shard's keys onto the survivors. The only effect is that ~`1 / replicaCount` of
 get their images (the backend re-routes through the fetcher/processor, and the
 write-back to OSC is async). No client restart is required — the stable headless
 DNS name plus the OSC client's reconnect/retry pick up the new pod IP
-automatically.
+automatically. Purges are not lost either: the shard's ban rules and its
+position in the purge stream are in `osc_ban_rules.json` on the same volume,
+and it replays the purges it missed from NATS (see
+[CONTROLLER.md](CONTROLLER.md#purges)).
 
 You only need to investigate if a shard is stuck not-`Ready` (check its PVC
 binding above, node capacity, and `kubectl describe pod`), or if many shards
@@ -415,7 +485,7 @@ kubectl get gateway -A                                                   # the G
 
 ## An edge roll stalls with one new pod missing
 
-With Edge Warm Start (`edge.warmStart.enabled`) the edge rolls out surge-only: Kubernetes creates the new pod before it removes an old one. If a ResourceQuota on the namespace has no room for that extra pod, the ReplicaSet can't create it, no old pod is removed, and the roll waits forever.
+The edge and the backend roll out surge-only (`maxUnavailable: 0`): Kubernetes creates the new pod before it removes an old one, so a new pod that is still waiting for its configuration never costs serving capacity. If a ResourceQuota on the namespace has no room for that extra pod, the ReplicaSet can't create it, no old pod is removed, and the roll waits forever. (A new pod that exists but stays not ready is a different problem: see "Edge, backend or OSC not ready: no configuration".)
 
 **Diagnose:**
 
@@ -426,7 +496,7 @@ kubectl describe resourcequota -n imageengine
 
 A `FailedCreate` event says `exceeded quota`.
 
-**Fix:** give the quota room for one more edge pod (its requests and limits, for example 250m CPU, 768Mi requested and 1Gi limit), or lower `edge.replicaCount` by one.
+**Fix:** give the quota room for one more edge pod and one more backend pod (their requests and limits; for the edge, for example, 250m CPU, 768Mi requested and 1Gi limit), or lower `edge.replicaCount` (or `backend.replicaCount`) by one.
 
 ## Edge Warm Start didn't warm a new edge
 

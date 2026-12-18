@@ -8,17 +8,30 @@ imagePullPolicy: Always
 # reading, and the image is pulled by its digest, so a chart version always
 # deploys exactly the images it was released (and signed) with.
 #
-# To run another version, set a plain tag (for example edge: "4.12.0"); it is
+# To run another version, set a plain tag (for example edge: "5.0.1"); it is
 # pulled by tag. If you mirror the images to your own registry, copy them so
 # their digests are kept (docs/SECURITY.md, "Mirroring the images"), or set
 # plain tags.
 images:
-  edge: "4.14.1@sha256:fade0b450d41957310e0bb1c0ebbc42b2c00df82390866732c10ea88ac1a8a59"
+  # TODO(release): pin edge, backend, fetcher, processor, osc, controller, nats
+  # and natsExporter by digest with scripts/pin-digests.py once the images are
+  # published and signed. Edge 5, backend 3 and OSC 4 are the first versions
+  # that take their configuration and purges from the Controller over NATS
+  # (docs/CONTROLLER.md); none of the earlier ones works with this chart.
+  # Fetcher 1.33.0, backend 3, OSC 4 and processor 3.32.0 are the first that
+  # keep origin credentials out of their logs.
+  edge: "5.0.0"
   varnish: "9.1.0-3@sha256:73b28221630218a1468675e0ebef415f7c01194e07caaf891acaadcaa2cf3475"
-  backend: "2.16.1@sha256:a3bcd3e81fbb1598a099c137bcde8edd6414ce426d591715ad2bf821d350cf56"
-  fetcher: "1.32.1@sha256:485cce0ecef64746030e16df5bc16444e0afb0be53fbfa84ecac4feafb527b72"
-  processor: "3.31.0@sha256:5ca36acc02689642d14337ab398f3bec65ca7cb593d6d27a09aecd4084b14163"
-  osc: "3.7.1@sha256:84380bb8999ec6c07fd463474c5fa8c777b277d033174e5648973fd2987b1e77"
+  backend: "3.0.0"
+  fetcher: "1.33.0"
+  processor: "3.32.0"
+  osc: "4.0.0"
+  controller: "1.2.0"
+  # The official NATS server image, mirrored and signed.
+  nats: "2.15.4"
+  # Optional NATS metrics exporter (nats.metrics.exporter.enabled), mirrored
+  # and signed.
+  natsExporter: "0.20.3"
 
 ###################################################
 # Deployment topology (ADR 0021)
@@ -161,10 +174,11 @@ priorityClass:
   varnishValue: 900000
 
 imageengine:
-  # Single source of truth for the emitter (MQTT/websocket) broker. The chart
-  # derives EDGE_EMITTER_SERVER / ORIGINCONF_EMITTER_SERVER / OSC_EMITTER_SERVER
-  # from this. Kube customers should keep the ScientiaMobile default so
-  # control-plane account changes propagate down into the cluster.
+  # Where a web-managed Controller (controller.mode) takes the configuration
+  # you manage in the ImageEngine Control Panel: the emitter broker, which
+  # pushes changes and purges, and the ImageEngine API, which the Controller
+  # reloads in full every controller.reloadInterval. Only the Controller
+  # connects to them; keep the defaults. Unused in unmanaged mode.
   emitterServer: "wss://emitter.eleven45.net:443"
   imageEngineApiUrl: "https://control-api.imageengine.io"
 
@@ -178,32 +192,33 @@ sentry:
   FETCHER_DSN: ""
   PROCESSOR_DSN: ""
   OSC_DSN: ""
+  CONTROLLER_DSN: ""
 
 secrets:
   imagePullSecretName: "ie-kube-image-pull"
 
 # NOTE ON <<SECRET: <name>.<key>>> PLACEHOLDERS
 # Several commented-out env vars below use a `<<SECRET: <secret-name>.<key>>>`
-# placeholder (e.g. "<<SECRET: ie-kube-emitter.KEY>>"). This is shorthand for
+# placeholder (e.g. "<<SECRET: ie-kube-fetcher.AWS_KEY>>"). This is shorthand for
 # "source this variable from the <key> key of the <secret-name> Secret." Any
 # variable under a <component>.env block may be given a MAP value instead of a
 # scalar; the map is rendered verbatim as the container env var's `valueFrom:`.
 # So the placeholder above becomes:
-#   edge:
+#   fetcher:
 #     env:
-#       EDGE_EMITTER_SERVER_KEY:
+#       IE_ORIGINFETCHER_AWS_ACCESS_KEY_ID:
 #         secretKeyRef:
-#           name: ie-kube-emitter
-#           key: KEY
+#           name: ie-kube-fetcher
+#           key: AWS_KEY
 # configMapKeyRef and fieldRef work the same way. The chart references Secrets by
 # name only — create them in the install namespace yourself. See CUSTOMIZATIONS.md.
 # Defining one of these variables also suppresses the chart's own definition of it,
-# so there is no duplicate env var. Note that overriding a component's API key
-# (EDGE_API_KEY / IE_BACKEND_IMAGEENGINE_API_KEY / IE_KUBE_API_KEY_RAW) means you
-# must also set that component's *_EMITTER_*_KEY vars: the chart's defaults for
-# those interpolate the API key, which Kubernetes can only resolve from a variable
-# defined earlier in the container, so the chart omits them rather than emit a
-# reference that would never resolve. See CUSTOMIZATIONS.md.
+# so there is no duplicate env var. Note that overriding the Controller's API key
+# (IE_CONTROLLER_API_KEY under controller.env) means you must also set
+# IE_CONTROLLER_EMITTER_KEY: the chart's default for it interpolates the API key,
+# which Kubernetes can only resolve from a variable defined earlier in the
+# container, so the chart omits it rather than emit a reference that would never
+# resolve. See CUSTOMIZATIONS.md.
 
 # Deployment identity — labels stamped on every structured log record and trace
 # span (mapped to ECS service.* / cloud.* / host.*). Friendly camelCase keys; the
@@ -373,6 +388,204 @@ clientIP:
 ###################################################
 
 ###################################################
+# ImageEngine Controller
+###################################################
+# The Controller is this deployment's one source of configuration: engine
+# settings, WAF, origin configuration and purges. It keeps them in the NATS
+# below and fans every change out to the edge, the backend and the object
+# storage cache, which have no other configuration input. It runs in every
+# topology (full, frontend-only and backend-only), one per release.
+# See docs/CONTROLLER.md.
+#
+# Its operator interfaces (REST API, web UI and MCP endpoint) listen on the
+# pod's loopback address only. No Service, Ingress or route exposes them;
+# reach them with:
+#   kubectl port-forward deploy/<release fullname>-controller 8080:8080
+controller:
+  # web-managed: configuration comes from the ImageEngine Control Panel, through
+  #              the emitter and the ImageEngine API (imageengine: above), with
+  #              the ie-kube-api-key Secret. The local interfaces show it
+  #              read-only, and can add side-loaded apps and purge.
+  # unmanaged:   you configure the deployment through the REST API, web UI or
+  #              MCP endpoint, or a seed file. No connection leaves the cluster
+  #              for configuration (air-gapped installs).
+  # This is the mode at first start; after that the Controller keeps the mode
+  # it has stored, so changing it here does not switch an existing install.
+  mode: web-managed
+  # One replica with single-node NATS; 2 recommended with nats.replicas: 3.
+  # Replicas share the work through a lease in NATS.
+  replicaCount: 1
+  minReadySeconds: 0
+  image:
+    repository: docker.scientiamobile.com/iekube/imageengine-controller.server
+  # The operator interfaces. Each can be turned off. With the REST API off, an
+  # unmanaged Controller cannot be changed until it is turned on again, and a
+  # web-managed one accepts no side-loaded apps.
+  interfaces:
+    rest:
+      enabled: true
+    ui:
+      enabled: true
+    mcp:
+      enabled: true
+      # Leave the MCP endpoint on but remove every operation that changes
+      # something (configuration writes, app registration, purges), so an
+      # agent can inspect the deployment without altering it.
+      readOnly: false
+  # Web-managed: how often the Controller reloads every engine's settings and
+  # origin configuration in full, which repairs a missed push (Go duration).
+  # In every mode, also how often it re-reads the credential keys and
+  # re-encrypts the stored origin credentials under the newest one.
+  reloadInterval: 300s
+  # Web-managed: the emitter channels. Keep the defaults.
+  emitter:
+    channels:
+      settings: production/imageengine/frontend/settings
+      originConf: production/imageengine/origin-conf/changes
+      deliveryPurge: production/imageengine/frontend/purge
+      objectPurge: production/imageengine/origin-cache/purge
+  # Optional seed file: an existing ConfigMap in the release namespace holding
+  # an export document under `key`. The Controller reads it at first start,
+  # when its store is empty, so a new cluster can be configured from a file
+  # kept in Git.
+  seed:
+    configMap: ""
+    key: seed.json
+  # Unmanaged: existing Secrets that origin credentials may reference instead
+  # of holding a value, so a seed file holds no secrets. Each is mounted into
+  # the Controller only, at /etc/imageengine/origin-credential-secrets/<name>.
+  originCredentialSecrets: []
+  # - origin-credentials-example
+  # The chart generates two Secrets on install and upgrade (see
+  # docs/CONTROLLER.md, "The generated Secrets"). To manage them yourself
+  # instead, name an existing Secret here and the chart uses it as it is:
+  #   natsAuth:       keys controller, edge, backend, osc and, where a backend
+  #                   runs, appworker: random passwords that start with a
+  #                   letter (docs/CONTROLLER.md)
+  #   credentialKeys: keys k1, k2, ... each a base64-encoded 32-byte key
+  existingSecrets:
+    natsAuth: ""
+    credentialKeys: ""
+  # The Job that generates those Secrets.
+  bootstrap:
+    resources:
+      requests:
+        memory: "32Mi"
+        cpu: "10m"
+      limits:
+        memory: "64Mi"
+  resources:
+    requests:
+      memory: "128Mi"
+      cpu: "100m"
+    limits:
+      memory: "512Mi"
+  # Optional scheduling priority (an existing PriorityClass).
+  priorityClassName: ""
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  # Optional NetworkPolicies (off by default):
+  #   enabled: only this release's edge and backend may reach the internal
+  #            listener (8081), and only the peers in metricsFrom the metrics
+  #            port. kubectl port-forward is not affected.
+  #   egress.enabled: the Controller may connect only to DNS, this release's
+  #            NATS, your OTLP collector (with otel.enabled), in web-managed
+  #            mode `egress.to` on `egress.ports`, and where a backend runs
+  #            its direct API (9190, for Try directives) and `egress.apps`. Use it with a default-deny egress posture; see
+  #            docs/CONTROLLER.md.
+  networkPolicy:
+    enabled: false
+    metricsFrom: []
+    # - namespaceSelector:
+    #     matchLabels:
+    #       kubernetes.io/metadata.name: monitoring
+    egress:
+      enabled: false
+      # Where the emitter and the ImageEngine API are (web-managed only).
+      to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports: [443]
+      # Where a backend runs: the apps, whose GET /api/v1/manifest the
+      # Controller fetches when one is registered without its manifest
+      # (docs/APPS.md). Default: any pod in the cluster, on any port (empty
+      # ports), and nothing outside it. Narrow it to your apps' namespaces and
+      # ports, or set to: [] and register apps with their manifest.
+      apps:
+        to:
+          - namespaceSelector: {}
+        ports: []
+      # Extra egress rules for the Controller, e.g. your Sentry server.
+      extra: []
+  # Extra Controller env vars, for example IE_CONTROLLER_LOGLEVEL (debug |
+  # info | warn | error). IE_CONTROLLER_SENTRY_ENV is derived from
+  # identity.environment. The chart sets IE_CONTROLLER_PURGE_MAX_BYTES (half
+  # of nats.persistence.size) and, where a backend runs,
+  # IE_CONTROLLER_APP_JOBS_MAX_BYTES (67108864, 64 MiB: the app job stream);
+  # both share the NATS volume, and the chart refuses limits that together
+  # take more than 70% of it.
+  env: {}
+
+###################################################
+# NATS
+###################################################
+# The deployment's message system: the Controller stores the configuration in
+# JetStream key-value buckets on NATS's volume, and the components read them
+# from it. Every topology runs it, so every topology needs a persistent volume,
+# frontend-only included. Clients authenticate with per-role passwords that the
+# chart generates (controller.existingSecrets.natsAuth). See docs/CONTROLLER.md.
+nats:
+  # 1 (default) or 3. Three nodes form a cluster that keeps working when one is
+  # lost; run controller.replicaCount: 2 with it. Choose at install: changing
+  # an existing installation between 1 and 3 is not supported in place yet.
+  replicas: 1
+  image:
+    repository: docker.scientiamobile.com/iekube/nats
+  persistence:
+    # Without persistence the store is an emptyDir: an unmanaged Controller
+    # then loses its configuration whenever the NATS pod is replaced.
+    enabled: true
+    storageClass: ""             # Leave empty to use the provider preset, or specify explicitly
+    size: "2Gi"                  # Per node. JetStream may use 80% of it.
+  resources:
+    requests:
+      memory: "128Mi"
+      cpu: "100m"
+    limits:
+      memory: "512Mi"
+  # NATS reports its own state as JSON on its monitoring port (8222). To scrape
+  # it with Prometheus, enable this exporter sidecar: it serves Prometheus
+  # metrics on the standard "metrics" port (9464), which the chart's PodMonitor
+  # and the scrape conventions in docs/MONITORING.md pick up. Off by default.
+  metrics:
+    exporter:
+      enabled: false
+      image:
+        repository: docker.scientiamobile.com/iekube/prometheus-nats-exporter
+      resources:
+        requests:
+          memory: "16Mi"
+          cpu: "10m"
+        limits:
+          memory: "64Mi"
+  # Optional scheduling priority (an existing PriorityClass).
+  priorityClassName: ""
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  # Empty: with three nodes, softly prefer one per Kubernetes node.
+  affinity: {}
+  # Optional NetworkPolicy (off by default): only this release's Controller,
+  # edge, backend, object storage cache and app worker may reach NATS (4222),
+  # only its NATS nodes the cluster port (6222), and only the peers in
+  # metricsFrom the exporter's metrics port (9464).
+  networkPolicy:
+    enabled: false
+    metricsFrom: []
+
+###################################################
 # ImageEngine Kube Edge Proxy Configuration
 ###################################################
 # Go edge proxy: traffic entry point, WURFL device detection, admission control.
@@ -440,18 +653,10 @@ edge:
     # GET/POST /api/v1/loglevel on the internal admin listener (EDGE_METRICS_ADDR), never the
     # customer-facing router.
     EDGE_LOGLEVEL: info
-    # Origin config source: "file" or "api"
-    EDGE_ORIGIN_CONF_SOURCE: api
-    # EDGE_ORIGIN_CONF_REFRESH_INTERVAL: 1h
-    # Emitter. EDGE_EMITTER_SERVER is derived from imageengine.emitterServer.
-    # EDGE_EMITTER_SERVER_KEY: "<<SECRET: ie-kube-emitter.KEY>>"
-    EDGE_EMITTER_CHANNEL: production/imageengine/frontend/settings
-    # EDGE_EMITTER_BAN_KEY: "<<SECRET: ie-kube-emitter.KEY>>"
-    EDGE_EMITTER_BAN_CHANNEL: production/imageengine/frontend/purge
-    # Origin config changes: the edge refreshes a changed engine at once instead
-    # of waiting for EDGE_ORIGIN_CONF_REFRESH_INTERVAL.
-    # EDGE_EMITTER_ORIGINCONF_KEY: "<<SECRET: ie-kube-emitter.KEY>>"
-    EDGE_EMITTER_ORIGINCONF_CHANNEL: production/imageengine/origin-conf/changes
+    # Engine settings, origin configuration and purges come from this
+    # release's Controller over NATS: EDGE_NATS_URL, EDGE_NATS_USER,
+    # EDGE_NATS_PASSWORD and EDGE_CONTROLLER_URL are set by the chart. See
+    # docs/CONTROLLER.md.
     # Edge WAF (request rules): off | detect | enforce. MAX_MODE caps every rule,
     # including the always-on ones; DEFAULT_MODE applies to engines without their
     # own WAF settings. detect records would-be blocks without blocking.
@@ -491,14 +696,12 @@ edge:
   # The edges of a release share the natural image widths they learn, so a new
   # or restarted edge starts warm instead of requesting uncapped variants that
   # miss every cache, and adding edges doesn't add cache misses. Adds a headless
-  # Service on the admin port, an edge PodDisruptionBudget, an emptyDir for the
-  # local snapshot, and a surge-only rollout. Needs an edge image with
-  # EDGE_WIDTH_SYNC_* support, and EDGE_WIDTH_CACHE_SIZE sized to fit
+  # Service on the admin port, an edge PodDisruptionBudget and an emptyDir for
+  # the local snapshot. Needs EDGE_WIDTH_CACHE_SIZE sized to fit
   # limits.memory: a new edge fills to its peers' size within seconds.
   # See docs/CUSTOMIZATIONS.md, "How do I turn on Edge Warm Start?".
-  # A surge-only rollout needs room in any namespace ResourceQuota for one
-  # extra edge pod, or a roll stalls. Run replicaCount 2 or more: the
-  # PodDisruptionBudget can't keep a drain from evicting a lone edge.
+  # Run replicaCount 2 or more: the PodDisruptionBudget can't keep a drain
+  # from evicting a lone edge.
   warmStart:
     enabled: false
     # emptyDir for the local snapshot (12 bytes per entry, 30 MB at 2.5M).
@@ -672,15 +875,21 @@ backend:
   # in-cluster Varnish -> backend hop. A backend-only install that serves remote
   # frontend tiers sets type: LoadBalancer here.
   #
-  # SECURITY: the backend's single listener (:8000) serves BOTH the data plane
-  # AND unauthenticated admin endpoints (POST /api/v1/loglevel,
-  # /api/v1/originreturn), and open-source Varnish cannot originate TLS to
+  # SECURITY: this Service publishes the backend's image port (:8000), which
+  # serves any image of any engine to whoever reaches it, without the edge's
+  # WAF and admission control, and open-source Varnish cannot originate TLS to
   # backends — so cross-region frontend->backend traffic is plain HTTP. A
   # backend LoadBalancer MUST therefore be private (internal LB reached over VPC
   # peering / VPN) or, at minimum, restricted via loadBalancerSourceRanges to
   # the frontend clusters' egress addresses. Never leave it open to the world.
   # Provider LB presets (e.g. the AWS internet-facing scheme) are NOT applied to
   # this Service; only the annotations you set below are rendered.
+  #
+  # The backend's other ports are never on this Service: the administrative
+  # routes (log level, origin return) are on its metrics port (9464), and the
+  # direct API for uploads (9190) has its own ClusterIP Service,
+  # <release>-backend-direct, with no authentication: never expose it outside
+  # the cluster (docs/APPS.md, "Uploads").
   service:
     type: ClusterIP            # ClusterIP | NodePort | LoadBalancer
     port: 80
@@ -714,25 +923,12 @@ backend:
     # IE_BACKEND_SENTRY_ENV is derived from imageengine.environment.
     # default is info (ADR 0009)
     # IE_BACKEND_LOGLEVEL:
-    # coreapi
-    # IE_BACKEND_COREAPI_CLIENT_SECRET: "<<SECRET: ie-kube-core-api.CLIENT_SECRET>>"
-    # CORE_API_HOST: "https://control-api.imageengine.io"
-    ### coredata
-    # intervel between coredata data refresh operations, 15 mins
-    COREDATA_REFRESH_INTERVAL: 300s
+    # Origin configuration and credentials come from this release's Controller
+    # over NATS: IE_BACKEND_NATS_URL, IE_BACKEND_NATS_USER,
+    # IE_BACKEND_NATS_PASSWORD, IE_BACKEND_CONTROLLER_URL and
+    # IE_BACKEND_CREDENTIAL_KEYS_DIR are set by the chart. See docs/CONTROLLER.md.
+    # The main domain stripped from engine addresses when looking one up.
     COREDATA_MAIN_DOMAIN: .imgeng.in
-    ### OriginConf
-    # Use the ImageEngine API to fetch origin configurations
-    IE_BACKEND_ORIGINCONFFILE_USE_API: true
-    # IE_BACKEND_ORIGINCONFFILE_1: "s3://your-bucket/origin-configs.json"
-    # IE_BACKEND_ORIGINCONFFILE_2: "s3://your-bucket/origin-configs-fallback.json"
-    ### Emitter env variables
-    # default is true
-    # ORIGINCONF_EMITTER_SERVER_ENABLE:
-    ORIGINCONF_EMITTER_CHANNEL: production/imageengine/origin-conf/changes
-    # ORIGINCONF_EMITTER_SERVER is derived from imageengine.emitterServer.
-    # default empty
-    # ORIGINCONF_EMITTER_CHANNEL_KEY: "<<SECRET: ie-kube-emitter.KEY>>"
     # default:1000
     IE_ORIGINFETCHER_MAX_CONN: 5000
     # default:15s
@@ -750,6 +946,17 @@ backend:
     # IE_PROCESSOR_TIMEOUT:
     # Default to 50000
     # IE_PROCESSOR_ENQUEUEIMAGE_QUEUE_SIZE:
+    # Apps (docs/APPS.md). The direct API (IE_BACKEND_DIRECT_BIND_HOSTPORT,
+    # 0.0.0.0:9190) is set by the chart. The largest upload it accepts on
+    # POST /api/v1/upload, in bytes; a bigger one is answered 413.
+    # default:209715200 (200 MiB)
+    # IE_BACKEND_UPLOAD_MAX_BYTES:
+    # Uploads running at once (each is held in memory); over it an upload is
+    # answered 503 with Retry-After. default:4
+    # IE_BACKEND_UPLOAD_MAX_CONCURRENT:
+    # How long an upload waits for its job: processor.env's
+    # IE_PROCESSOR_JOB_TIMEOUT when set there, unless set here. default:900s
+    # IE_PROCESSOR_JOB_TIMEOUT:
     ### statsd env variables
     # Disabled by default: this chart no longer ships a bundled syslog receiver
     # (ADR 0009). Set to true and point IE_BACKEND_STATSD_SYSLOG_ADDRESS at your
@@ -764,6 +971,53 @@ backend:
     # IE_BACKEND_STATSD_SAMPLE_RATE:
     # default:1s
     # IE_BACKEND_STATSD_MIDDLEWARE_DATA_INTERVAL:
+
+###################################################
+# ImageEngine Kube App Worker Configuration
+###################################################
+# Runs the out-of-band work of ImageEngine Kube Apps (docs/APPS.md): when the
+# backend stores an origin image, the worker calls each app that asked to see
+# it (an origin_stored hook) and writes the app's answer beside the image in
+# the object storage cache. It runs wherever the backend runs
+# (backendStack.enabled) and stays idle while no such app is enabled.
+# It is a second program in the backend image (backend.image.repository at
+# images.backend), so it has no image of its own, and no Service: the
+# PodMonitor scrapes its metrics port (9464) like the other pods.
+appWorker:
+  replicaCount: 1
+  minReadySeconds: 0
+  resources:
+    requests:
+      memory: "128Mi"
+      cpu: "100m"
+    # It holds one origin image (and the app's answer) per running job.
+    limits:
+      memory: "1Gi"
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  # Extra app worker env vars; any setting of the worker may be set here
+  # (docs/APPS.md, "Settings"). The chart sets IE_APPWORKER_NATS_URL,
+  # IE_APPWORKER_NATS_USER (appworker), IE_APPWORKER_NATS_PASSWORD (the
+  # appworker key of the NATS auth Secret only), IE_APPWORKER_METRICS_ADDR
+  # (0.0.0.0:9464), OSCCLIENT_SRV_NAME, OSCCLIENT_HASH, IE_PROCESSOR_URL and
+  # the identity (ENVIRONMENT, HOST_ID, ...); IE_APPWORKER_SENTRY_DSN comes
+  # from sentry.BACKEND_DSN and IE_APPWORKER_SENTRY_ENV from
+  # imageengine.environment. The cache client's settings in backend.env
+  # (IE_OSC_URL, IE_OSC_TIMEOUT, IE_OSC_MAX_CONN, OSCCLIENT_SRV_PORTNAME,
+  # OSCCLIENT_MAINDOMAIN, OSCCLIENT_ENVCONFIG) are copied here unless set here.
+  # The pod's terminationGracePeriodSeconds is IE_APPWORKER_SHUTDOWN_TIMEOUT
+  # (default 25s) plus 15 s.
+  # default:info
+  # IE_APPWORKER_LOGLEVEL:
+  # Jobs one pod runs at once. default:8
+  # IE_APPWORKER_CONCURRENCY:
+  # The longest an app's call may take. default:600s
+  # IE_APPWORKER_HOOK_TIMEOUT_MAX:
+  # The Processor's timeout, also the limit of one conversion. default:60s
+  # IE_PROCESSOR_TIMEOUT:
+  env: {}
 
 ###################################################
 # ImageEngine Kube Origin Fetcher Configuration
@@ -901,9 +1155,28 @@ processor:
   tolerations: []
   affinity: {}
   env:
-    # HTTP Server timeouts
+    # HTTP Server timeouts. The write timeout counts from the start of a
+    # request, so it must not be shorter than IE_PROCESSOR_JOB_TIMEOUT (below):
+    # the job's 900s plus a minute to read the request and write the answer.
+    # The chart refuses a write timeout shorter than the job timeout.
     IE_PROCESSOR_HTTP_READ_TIMEOUT: 15m
-    IE_PROCESSOR_HTTP_WRITE_TIMEOUT: 15m
+    IE_PROCESSOR_HTTP_WRITE_TIMEOUT: 16m
+    # Apps (docs/APPS.md, "Time limits"). Defaults shown.
+    # The deadline of a job with apps, from when the Processor accepts it.
+    # IE_PROCESSOR_JOB_TIMEOUT: 900s
+    # The cap on one call of an app (an app's own timeout_seconds is shorter).
+    # IE_PROCESSOR_HOOK_TIMEOUT_MAX: 600s
+    # The JPEG XL the Processor writes for an app that reads it: 0 is lossless;
+    # a value above 0 is the lossy form's distance (higher loses more).
+    # IE_PROCESSOR_HOOK_JXL_DISTANCE: 0
+    # The largest answer an app may give, in MiB.
+    # IE_PROCESSOR_HOOK_MAX_RESPONSE_SIZE_IN_MB: 200
+    # The largest image, in pixels, converted for an app or accepted back from one.
+    # IE_PROCESSOR_HOOK_MAX_PIXELS: 50000000
+    # Jobs with apps in flight per pod (they hold no CPU worker while they wait
+    # on an app), and calls in flight to any one app.
+    # IE_PROCESSOR_HOOK_MAX_JOBS: 64
+    # IE_PROCESSOR_HOOK_MAX_CALLS_PER_APP: 16
     # default:info (ADR 0009)
     # IE_PROCESSOR_LOGLEVEL
     # Object Storage Cache
@@ -1036,11 +1309,13 @@ objectStorageCache:
     # objectStorageCache.storagePath (which also sets the volume mount path).
     #OSC_FS_STORAGE_SHARD_PATH_DEPTH: 2
     # Sentry env variables. OSC_SENTRY_ENV is derived from imageengine.environment.
-    # Emitter env variables. OSC_EMITTER_SERVER is derived from imageengine.emitterServer.
-    # OSC_EMITTER_CHANNEL_KEY: "<<SECRET: ie-kube-emitter.KEY>>"
-    OSC_EMITTER_CHANNEL: production/imageengine/origin-cache/purge
-    # OSC_EMITTER_RESULT_CHANNEL_KEY: "<<SECRET: ie-kube-emitter.KEY>>"
-    OSC_EMITTER_RESULT_CHANNEL: production/imageengine/origin-cache/purge-result
+    # Purges come from this release's Controller over NATS: OSC_NATS_URL,
+    # OSC_NATS_USER and OSC_NATS_PASSWORD are set by the chart.
+    # Apps' metadata stored beside an origin image (docs/APPS.md): the largest
+    # value, and the most in all for one image, in bytes. A bigger write is
+    # refused (413).
+    # OSC_APPMETA_MAX_VALUE_BYTES: 65536
+    # OSC_APPMETA_MAX_BYTES: 262144
     # statsd env variables
     # Disabled by default: this chart no longer ships a bundled syslog receiver
     # (ADR 0009). Set to true and point OSC_STATSD_SYSLOG_ADDRESS at your own

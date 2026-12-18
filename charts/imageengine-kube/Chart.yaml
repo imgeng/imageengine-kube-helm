@@ -2,7 +2,7 @@ apiVersion: v2
 name: imageengine-kube
 description: ImageEngine - cloud-native image optimization
 type: application
-version: 1.12.2
+version: 1.13.0
 kubeVersion: ">=1.30.0-0"
 home: https://imageengine.io
 sources:
@@ -25,7 +25,35 @@ annotations:
     fingerprint: C3A55111ED91FEDE4A82A4B4463266060957C4B3
     url: https://kube.imageengine.io/pubkey.asc
   artifacthub.io/changes: |
-    - kind: security
-      description: "Edge 4.14.1, backend 2.16.1, fetcher 1.32.1 and OSC 3.7.1: every image the chart pins now passes the fixable CRITICAL/HIGH scan gate. The edge, backend and fetcher move to Debian 13 distroless bases: the Debian 12 ones no longer get Debian's fixes, and still shipped the libc6 CVE-2026-136270 and libssl3 CVE-2026-84782. OSC also moves to Debian 13. The backend, fetcher and OSC are rebuilt with Go 1.27.5 and golang.org/x/net 0.65.0 for standard library and x/net CVEs."
-    - kind: fixed
-      description: "Fetcher 1.32.1: StatsD counts a fetch blocked by the SSRF check as ip_invalid instead of unknown."
+    - kind: added
+      description: "The ImageEngine Controller (Controller 1.2.0) and its NATS now run in every installation (full, frontend-only and backend-only). The Controller is the deployment's one source of configuration: it takes engine settings, WAF, origin configuration and purges from the ImageEngine Control Panel (web-managed, the default) or from you (controller.mode: unmanaged, for air-gapped installs) and hands them to the edge, the backend and the object storage cache over NATS. See docs/CONTROLLER.md."
+    - kind: added
+      description: "New requirement: NATS needs a 2Gi persistent volume (nats.persistence) in every topology, frontend-only included, which had none before."
+    - kind: changed
+      description: "Configuration traffic now leaves the cluster from the Controller only: the edge, the backend and the object storage cache no longer connect to the emitter or the ImageEngine API, and only the Controller receives the ie-kube-api-key Secret. Allow-lists and egress policies for emitter.eleven45.net and control-api.imageengine.io can be narrowed to the Controller pod."
+    - kind: added
+      description: "No new step to install or upgrade: a pre-install and pre-upgrade Job generates the NATS passwords and the origin-credential encryption key as two Secrets (<release>-imageengine-kube-nats-auth and -credential-keys), never changes them afterwards, and leaves them in place on uninstall. Supply your own with controller.existingSecrets. Back up the credential-key Secret of an unmanaged installation."
+    - kind: added
+      description: "The Controller's REST API, web UI and MCP endpoint listen on the pod's loopback address only; reach them with kubectl port-forward deploy/<release>-imageengine-kube-controller 8080:8080. Each can be turned off (controller.interfaces), and the MCP endpoint can be made read-only."
+    - kind: changed
+      description: "Component images: edge 5.0.0, backend 3.0.0 and object storage cache 4.0.0, the first versions that take their configuration and purges from the Controller over NATS (none of the earlier versions works with this chart), processor 3.32.0 and origin fetcher 1.33.0."
+    - kind: changed
+      description: "The edge and the backend roll out surge-only (maxUnavailable: 0): a new pod is not ready until its configuration has arrived from NATS, and an old pod is removed only once its replacement is ready, so an upgrade from 1.12 keeps serving while NATS and the Controller start. Each roll needs room for one extra edge pod and one extra backend pod in a namespace ResourceQuota. They also gain liveness probes on endpoints that never depend on NATS (edge /livez on 9464, backend /api/v1/live on 8000); readiness stays on /health and /api/v1/health. See docs/CONTROLLER.md, \"What you see during the upgrade\"."
+    - kind: removed
+      description: "Removed values: edge.uas (source, refreshInterval, fileConfigMap) and the components' emitter, API key, ImageEngine API, CoreAPI, origin-configuration file, S3 credential and refresh settings (EDGE_EMITTER_*, EDGE_ORIGIN_CONF_*, EDGE_UAS_*, EDGE_API_*, EDGE_COREAPI_*, the edge's AWS_* keys and its old IEE_*/IE_API_*/IE_ORIGIN_CONF_* names, ORIGINCONF_EMITTER_*, IE_BACKEND_ORIGINCONFFILE_*, IE_BACKEND_IMAGEENGINE_API_*, IE_BACKEND_COREAPI_*, IE_BACKEND_AWS_*, CORE_API_HOST, COREDATA_REFRESH_INTERVAL, COREDATA_CACHESIZE, OSC_EMITTER_*, and HOST of the object storage cache). An install that still sets one to a non-default value fails with a message naming its replacement; one at its old default is left out of the pod. Settings files are now read by the Controller (IE_CONTROLLER_SETTINGS_SOURCE / IE_CONTROLLER_ORIGIN_CONF_SOURCE: file) or replaced by its seed file (controller.seed.configMap). See docs/CONTROLLER.md, \"Moving from an earlier chart version\"."
+    - kind: added
+      description: "Optional NetworkPolicies for NATS and the Controller (nats.networkPolicy, controller.networkPolicy), including Controller egress limited to the emitter and the ImageEngine API in web-managed mode and to nothing outside the cluster in unmanaged mode. Optional Prometheus exporter for NATS (nats.metrics.exporter)."
+    - kind: changed
+      description: "The backend and object storage cache pods gain the app.kubernetes.io/instance label, which the new NetworkPolicies select on. The OpenTelemetry egress NetworkPolicy no longer selects the NATS pods."
+    - kind: added
+      description: "ImageEngine Kube Apps: containers you deploy yourself that ImageEngine calls while it processes images (a watermark, a background remover, a classifier), registered and enabled per engine through the Controller. Wherever the backend runs, an app worker Deployment (one replica, a second program of the backend image; appWorker values) runs apps' work on stored images, with its own NATS role, appworker. With no app registered nothing changes. See docs/APPS.md."
+    - kind: added
+      description: "The backend's direct API for uploads (POST /api/v1/upload, port 9190) on a ClusterIP Service, <release>-backend-direct. It has no authentication: the chart puts it behind no Ingress, route or load balancer. IE_BACKEND_UPLOAD_MAX_BYTES (200 MiB) limits an upload."
+    - kind: added
+      description: "The Controller's Try directives page (Controller 1.2.0) processes an operator's image through this release's backend direct API, with the directives and apps they choose: IE_CONTROLLER_BACKEND_DIRECT_URL is set to <release>-backend-direct wherever a backend runs, and the Controller's optional egress policy allows it."
+    - kind: changed
+      description: "The backend's administrative routes (log level, origin return) are on its metrics port (9464), no longer on its image port (8000). The Processor pods gain the app.kubernetes.io/instance label, so that an app's NetworkPolicy can select exactly the Processor, the app worker and the Controller of a release."
+    - kind: changed
+      description: "IE_PROCESSOR_HTTP_WRITE_TIMEOUT is 16m (was 15m), longer than the Processor's 900s job timeout; the chart refuses a write timeout shorter than IE_PROCESSOR_JOB_TIMEOUT. The Controller's app job stream (IE_CONTROLLER_APP_JOBS_MAX_BYTES, 64 MiB) shares the NATS volume with the purge stream; the chart refuses limits that together take more than 70% of nats.persistence.size (anything under 320Mi with the defaults)."
+    - kind: changed
+      description: "The NATS auth Secret gains the key appworker. The generated Secret gets it from the bootstrap Job on upgrade, with no other key changed; a Secret of your own (controller.existingSecrets.natsAuth) must have it before the upgrade, which install and upgrade check. controller.networkPolicy.egress.apps lets the Controller fetch app manifests (default: any pod in the cluster)."

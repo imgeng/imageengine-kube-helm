@@ -172,8 +172,8 @@ cert-manager works the same on a self-managed cluster as anywhere else:
 Worker nodes need outbound access to:
 
 - `docker.scientiamobile.com` (image pull).
-- `https://control-api.imageengine.io` (origin config API).
-- `wss://emitter.eleven45.net:443` (config and purge emitter).
+- `https://control-api.imageengine.io` (engine settings and origin configuration; the Controller pod only, web-managed mode).
+- `wss://emitter.eleven45.net:443` (configuration changes and purges; the Controller pod only, web-managed mode).
 - Your image origins (whatever the fetcher will pull from).
 
 If you're behind a strict firewall or HTTP proxy, allow-list those before installing.

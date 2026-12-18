@@ -91,9 +91,11 @@ Backend Service. type is ClusterIP by default (in-cluster edge/varnish -> backen
 hop). A backend-only install serving remote frontend tiers sets
 backend.service.type: LoadBalancer. Provider LB presets are intentionally NOT
 merged here — only backend.service.annotations are rendered — so a backend LB
-defaults private. SECURITY: the backend listener carries unauthenticated admin
-endpoints and Varnish speaks plain HTTP, so a backend LoadBalancer must be
-private or source-range restricted (ADR 0021; see docs/TOPOLOGIES.md).
+defaults private. SECURITY: the backend serves any image of any engine to
+whoever reaches it, without the edge's WAF and admission control, and Varnish
+speaks plain HTTP, so a backend LoadBalancer must be private or source-range
+restricted (ADR 0021; see docs/TOPOLOGIES.md). It publishes the image port
+only: never the direct API (9190) or the metrics and admin port (9464).
 */}}
 apiVersion: v1
 kind: Service
@@ -126,6 +128,32 @@ spec:
   selector:
     app: {{ include "imageengine.name" . }}
     tier: backend
+
+---
+{{/*
+The backend's direct API (docs/APPS.md, "Uploads"): POST /api/v1/upload for
+services inside the cluster. Always ClusterIP, in every backend topology, and
+deliberately not configurable: the direct API has no authentication in this
+release, so the chart attaches it to no Ingress, route, gateway or load
+balancer. Restrict who may call it with a NetworkPolicy.
+*/}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "imageengine.fullname" . }}-backend-direct
+  labels:
+    app: {{ include "imageengine.name" . }}
+    tier: backend
+spec:
+  type: ClusterIP
+  ports:
+    - name: direct
+      port: 9190
+      targetPort: direct
+  selector:
+    app: {{ include "imageengine.name" . }}
+    tier: backend
+    app.kubernetes.io/instance: {{ .Release.Name | quote }}
 
 ---
 apiVersion: v1

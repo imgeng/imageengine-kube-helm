@@ -1,0 +1,231 @@
+# The global Controller's NATS: the Controller keeps the fleet's
+# configuration in JetStream key-value buckets on this volume. One node by
+# default; nats.replicas: 3 forms a cluster that keeps working when one node
+# is lost.
+{{- $replicas := int .Values.nats.replicas }}
+{{- $full := include "imageengine.fullname" . }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $full }}-nats
+  labels:
+    app: {{ include "imageengine.name" . }}
+    tier: nats
+spec:
+  serviceName: {{ $full }}-nats-headless
+  replicas: {{ $replicas }}
+  # The nodes of a cluster find each other through the headless Service; start
+  # them together so that they can form the cluster.
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "nats") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "nats") | nindent 8 }}
+      annotations:
+        # Restart NATS when its configuration changes.
+        checksum/config: {{ include (print $.Template.BasePath "/nats-configmap.yaml") . | sha256sum }}
+        {{- with .Values.nats.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with .Values.nats.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      imagePullSecrets:
+        - name: {{ .Values.secrets.imagePullSecretName }}
+      {{- with .Values.nats.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.nats.affinity }}
+      affinity:
+        {{- toYaml .Values.nats.affinity | nindent 8 }}
+      {{- else if eq $replicas 3 }}
+      # Default: softly keep the three nodes on different Kubernetes nodes, so
+      # one node loss leaves a quorum. Soft so scheduling never blocks on a
+      # small cluster. Override via nats.affinity.
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "nats") | nindent 20 }}
+      {{- end }}
+      {{- with .Values.nats.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if eq $replicas 3 }}
+      # Lame-duck mode (preStop) moves clients to the other nodes before this
+      # one stops; it takes up to lame_duck_duration (30s).
+      terminationGracePeriodSeconds: 60
+      {{- end }}
+      containers:
+        - name: nats
+          image: "{{ .Values.nats.image.repository }}:{{ .Values.images.nats }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          args:
+            - --config
+            - /etc/nats-config/nats.conf
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop:
+              - ALL
+          resources:
+            {{- toYaml .Values.nats.resources | nindent 12 }}
+          ports:
+            - containerPort: 4222
+              name: client
+            - containerPort: 6222
+              name: cluster
+            - containerPort: 8222
+              name: monitor
+          env:
+            - name: NATS_SERVER_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            {{- with include "imageengine.memoryBytes" (dig "resources" "limits" "memory" "" .Values.nats) }}
+            # Keep the Go heap inside the container's memory limit (90% of it).
+            - name: GOMEMLIMIT
+              value: {{ printf "%.0f" (mulf (float64 .) 0.9) | quote }}
+            {{- end }}
+            {{- range list "controller" }}
+            - name: NATS_PASSWORD_{{ upper . }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "imageengine.natsAuthSecret" $ }}
+                  key: {{ . }}
+            {{- end }}
+            {{- if eq $replicas 3 }}
+            # The nodes authenticate to each other with the controller
+            # password, which already grants full access; see nats.conf.
+            {{- range $i := until 3 }}
+            - name: NATS_ROUTE_{{ $i }}
+              value: "nats://route:$(NATS_PASSWORD_CONTROLLER)@{{ $full }}-nats-{{ $i }}.{{ $full }}-nats-headless:6222"
+            {{- end }}
+            {{- end }}
+          # /healthz answers once the server and JetStream are up. A starting
+          # node of a cluster may first catch up with the others, so the
+          # startup probe allows it up to 15 minutes.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: monitor
+            periodSeconds: 10
+            failureThreshold: 90
+          readinessProbe:
+            httpGet:
+              path: /healthz?js-server-only=true
+              port: monitor
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz?js-enabled-only=true
+              port: monitor
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          {{- if eq $replicas 3 }}
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/nats-server", "--signal", "ldm=/var/run/nats/nats.pid"]
+          {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nats-config
+              readOnly: true
+            - name: pid
+              mountPath: /var/run/nats
+            - name: nats-data
+              mountPath: /data
+        {{- if .Values.nats.metrics.exporter.enabled }}
+        # Optional: NATS serves its monitoring data as JSON, not in Prometheus
+        # format. This exporter translates it on the standard metrics port.
+        - name: metrics-exporter
+          image: "{{ .Values.nats.metrics.exporter.image.repository }}:{{ .Values.images.natsExporter }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          args:
+            - -port=9464
+            - -varz
+            - -connz
+            - -routez
+            - -healthz
+            - -jsz=all
+            - http://localhost:8222
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop:
+              - ALL
+          resources:
+            {{- toYaml .Values.nats.metrics.exporter.resources | nindent 12 }}
+          ports:
+            - containerPort: 9464
+              name: metrics
+        {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $full }}-nats-config
+        - name: pid
+          emptyDir:
+            sizeLimit: 1Mi
+        {{- if not .Values.nats.persistence.enabled }}
+        - name: nats-data
+          emptyDir:
+            sizeLimit: {{ .Values.nats.persistence.size }}
+        {{- end }}
+  {{- if .Values.nats.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: nats-data
+        labels:
+          app: {{ include "imageengine.name" . }}
+          tier: nats
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: {{ .Values.nats.persistence.size }}
+        storageClassName: {{ include "imageengine.storageClassFor" (dict "ctx" . "explicit" .Values.nats.persistence.storageClass) }}
+  {{- end }}
+{{- if eq $replicas 3 }}
+---
+# Keep a quorum of the three NATS nodes through drains and node upgrades.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $full }}-nats
+  labels:
+    app: {{ include "imageengine.name" . }}
+    tier: nats
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "nats") | nindent 6 }}
+{{- end }}

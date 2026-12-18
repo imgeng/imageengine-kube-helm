@@ -1,0 +1,97 @@
+{{- /*
+Controller validation. Renders no resources; it aborts the install with a
+clear message on a setting the chart can no longer honour.
+
+The edge, the backend and the object storage cache take their configuration
+and purges from the Controller only (docs/CONTROLLER.md). Their own emitter,
+API key, ImageEngine API, CoreAPI, configuration-file, S3-credential and
+refresh settings (and the edge's old names for them) are gone:
+the new component images ignore them. A value that would now be silently
+ignored, but changes what the deployment does, fails here and says where it
+moved. A key still at its old default (for example one copied from an older
+values.yaml) is harmless and passes; the component templates leave it out of
+the pod (imageengine.keptEnv). The list is imageengine.removedEnv.
+*/ -}}
+{{- $mode := .Values.controller.mode | default "web-managed" }}
+{{- if not (has $mode (list "web-managed" "unmanaged")) }}
+{{- fail (printf "\n\nImageEngine: controller.mode must be web-managed or unmanaged, not %q. See docs/CONTROLLER.md." $mode) }}
+{{- end }}
+
+{{- range .Values.controller.originCredentialSecrets }}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,57}[a-z0-9])?$" (toString .)) }}
+{{- fail (printf "\n\nImageEngine: controller.originCredentialSecrets entry %q must be a Secret name of lowercase letters, digits and '-', at most 59 characters." (toString .)) }}
+{{- end }}
+{{- end }}
+
+{{- /* A NATS auth Secret of your own (controller.existingSecrets.natsAuth)
+       needs a key per role this release's NATS knows: without one, the NATS
+       pods cannot start. The chart can see the Secret only at install and
+       upgrade (lookup); under helm template it is not checked. The generated
+       Secret needs nothing here: its bootstrap Job adds missing keys, such as
+       appworker, before the upgrade. */ -}}
+{{- with dig "existingSecrets" "natsAuth" "" .Values.controller }}
+{{- $secret := lookup "v1" "Secret" $.Release.Namespace . }}
+{{- if $secret }}
+{{- $missing := list }}
+{{- range include "imageengine.natsRoleNames" $ | splitList " " }}
+{{- if not (hasKey (default (dict) $secret.data) .) }}{{ $missing = append $missing . }}{{ end }}
+{{- end }}
+{{- if $missing }}
+{{- fail (printf "\n\nImageEngine: the NATS auth Secret %s (controller.existingSecrets.natsAuth) has no key %s. Add a random password for each (letters and digits, starting with a letter; see docs/CONTROLLER.md, \"The generated Secrets\"), then install or upgrade again. The appworker key is new in chart 1.13.0, for the app worker." . (join ", " $missing)) }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- $seed := "set it in the Controller instead: in web-managed mode, files are IE_CONTROLLER_SETTINGS_SOURCE / IE_CONTROLLER_ORIGIN_CONF_SOURCE=file with IE_CONTROLLER_SETTINGS_FILE_1 / IE_CONTROLLER_ORIGIN_CONF_FILE_1 under controller.env; or unmanaged mode with a seed file (controller.seed.configMap)" }}
+{{- $emitter := "the Controller is now the only emitter client: set it under controller.emitter.channels, or as the matching IE_CONTROLLER_EMITTER_* variable under controller.env" }}
+{{- $apikey := "only the Controller reads the API key now: to take it from another Secret, set IE_CONTROLLER_API_KEY (and IE_CONTROLLER_EMITTER_KEY) under controller.env" }}
+{{- $reload := "the Controller now runs the periodic full reload: set controller.reloadInterval" }}
+{{- $gone := "the component no longer reads it; remove it" }}
+{{- $coreapi := "only the Controller reads CoreAPI settings now (IE_CONTROLLER_COREAPI_HOST, _CLIENT_ID and _CLIENT_SECRET under controller.env); remove it" }}
+{{- $s3 := "only the Controller reads configuration files now: give it S3 credentials as AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY under controller.env, or a pod role" }}
+
+{{- $hints := dict
+  "seed" $seed "emitter" $emitter "apikey" $apikey "reload" $reload "gone" $gone
+  "coreapi" $coreapi "s3" $s3
+  "apiurl" "set imageengine.imageEngineApiUrl, which the Controller uses"
+  "emitterserver" "set imageengine.emitterServer, which the Controller uses" }}
+{{- $removed := include "imageengine.removedEnv" . | fromYaml }}
+{{- $problems := list }}
+{{- range $component, $keys := $removed.keys }}
+{{- $env := default (dict) (get $.Values $component).env }}
+{{- range $key, $rule := $keys }}
+{{- if hasKey $env $key }}
+{{- $v := get $env $key }}
+{{- $ok := index $rule 0 }}
+{{- if or (kindIs "map" $v) (and (ne (toString $v) $ok) (ne (toString $v) "")) }}
+{{- $problems = append $problems (printf "  - %s.env.%s: %s." $component $key (get $hints (index $rule 1))) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- /* The edge's old names for the removed settings, by prefix. */ -}}
+{{- range $component, $prefixes := $removed.prefixes }}
+{{- range $key, $v := default (dict) (get $.Values $component).env }}
+{{- range $prefixes }}
+{{- if and (hasPrefix . $key) (or (kindIs "map" $v) (ne (toString $v) "")) }}
+{{- $problems = append $problems (printf "  - %s.env.%s: an old name of a removed setting; %s." $component $key $gone) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- $uas := default (dict) .Values.edge.uas }}
+{{- if $uas.fileConfigMap }}
+{{- $problems = append $problems (printf "  - edge.uas.fileConfigMap: %s." $seed) }}
+{{- end }}
+{{- if and $uas.source (ne (toString $uas.source) "api") }}
+{{- $problems = append $problems (printf "  - edge.uas.source: %s." $seed) }}
+{{- end }}
+{{- if and $uas.refreshInterval (ne (toString $uas.refreshInterval) "300s") }}
+{{- $problems = append $problems (printf "  - edge.uas.refreshInterval: %s." $reload) }}
+{{- end }}
+
+{{- if $problems }}
+{{- fail (printf "\n\nImageEngine: since chart 1.13.0 the edge, the backend and the object storage cache take their configuration and purges from the ImageEngine Controller, and these values are no longer used:\n%s\nSee docs/CONTROLLER.md, \"Moving from an earlier chart version\"." (join "\n" $problems)) }}
+{{- end }}

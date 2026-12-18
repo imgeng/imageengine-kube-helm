@@ -1,0 +1,5 @@
+# The purge stream (half of the volume) and the app job stream (64 MiB) need
+# at least 320Mi.
+nats:
+  persistence:
+    size: 256Mi

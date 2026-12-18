@@ -1,0 +1,15 @@
+{{- if gt (int .Values.controller.replicaCount) 1 }}
+# With two or more replicas, keep one through drains and node upgrades.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "imageengine.fullname" . }}-controller
+  labels:
+    app: {{ include "imageengine.name" . }}
+    tier: controller
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "controller") | nindent 6 }}
+{{- end }}

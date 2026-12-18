@@ -29,6 +29,9 @@ spec:
       labels:
         app: {{ include "imageengine.name" . }}
         tier: object-storage
+        # Not in the (immutable) StatefulSet selector; lets the chart's
+        # NetworkPolicies select only this release's cache shards.
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
       {{- with .Values.objectStorageCache.podAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
@@ -128,23 +131,13 @@ spec:
           env:
             - name: OSC_BIND_HOSTPORT
               value: "0.0.0.0:8000"
-            {{- $oscEnv := default (dict) .Values.objectStorageCache.env }}
+            {{- $oscEnv := dict }}{{- include "imageengine.keptEnv" (dict "ctx" $ "component" "objectStorageCache" "out" $oscEnv) }}
             {{- include "imageengine.derivedEnv" (dict "name" "OSC_SENTRY_DSN" "value" .Values.sentry.OSC_DSN "env" $oscEnv) | nindent 12 }}
-            # Secrets
-            {{- include "imageengine.secretEnv" (dict "name" "IE_KUBE_API_KEY_RAW" "secret" "ie-kube-api-key" "key" "KEY" "env" $oscEnv) | nindent 12 }}
-            {{- /* $(IE_KUBE_API_KEY_RAW) only resolves against a var defined EARLIER in
-                   this list. An operator-supplied one renders further down (with the
-                   rest of objectStorageCache.env), so skip these fallbacks in that case
-                   instead of emitting an unresolvable literal. */}}
-            {{- if not (hasKey $oscEnv "IE_KUBE_API_KEY_RAW") }}
-            {{- include "imageengine.derivedEnv" (dict "name" "OSC_EMITTER_CHANNEL_KEY" "value" "api-key:$(IE_KUBE_API_KEY_RAW)" "env" $oscEnv) | nindent 12 }}
-            # TODO: we can't send messages with a api-key, the app needs to deal with this
-            {{- include "imageengine.derivedEnv" (dict "name" "OSC_EMITTER_RESULT_CHANNEL_KEY" "value" "api-key:$(IE_KUBE_API_KEY_RAW)" "env" $oscEnv) | nindent 12 }}
-            {{- end }}
+            # Purges: this release's NATS.
+            {{- include "imageengine.natsEnv" (dict "ctx" $ "prefix" "OSC" "role" "osc" "env" $oscEnv) | nindent 12 }}
             # Env vars for statistics
             {{- include "imageengine.identityEnv" $ | nindent 12 }}
             {{- include "imageengine.derivedEnv" (dict "name" "OSC_SENTRY_ENV" "value" (include "imageengine.appEnv" $) "env" $oscEnv) | nindent 12 }}
-            {{- include "imageengine.derivedEnv" (dict "name" "OSC_EMITTER_SERVER" "value" $.Values.imageengine.emitterServer "env" $oscEnv) | nindent 12 }}
             {{- include "imageengine.derivedEnv" (dict "name" "OSC_FS_STORAGE_PATH" "value" $.Values.objectStorageCache.storagePath "env" $oscEnv) | nindent 12 }}
             {{- include "imageengine.otelEnv" (dict "ctx" $ "enableVar" "OSC_OTEL_ENABLED") | nindent 12 }}
             # Env vars below this line are from values.yaml

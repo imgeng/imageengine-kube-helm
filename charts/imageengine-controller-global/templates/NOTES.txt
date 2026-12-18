@@ -1,0 +1,64 @@
+{{- $full := include "imageengine.fullname" . }}
+{{- $ctrlMode := .Values.controller.mode | default "unmanaged" }}
+{{- $ifaces := default (dict) .Values.controller.interfaces }}
+{{- $rest := dig "rest" "enabled" true $ifaces }}
+{{- $ui := dig "ui" "enabled" true $ifaces }}
+{{- $mcp := dig "mcp" "enabled" true $ifaces }}
+The global ImageEngine Controller is installed as {{ .Release.Name }} in namespace {{ .Release.Namespace }}.
+{{- if eq $ctrlMode "unmanaged" }}
+It is UNMANAGED: you configure the fleet through its interfaces (or
+controller.seed.configMap).
+{{- else }}
+It is WEB-MANAGED: it follows your ImageEngine Control Panel, and its own
+interfaces show the configuration read-only.
+{{- end }}
+
+The Controller starts once its link certificate exists. Create the TLS Secret
+{{ include "imageengine.linkTlsSecret" . }} for the address clusters will use, if you have not
+already (README.md, "TLS for the link"):
+
+  kubectl --namespace {{ .Release.Namespace }} create secret tls {{ include "imageengine.linkTlsSecret" . }} --cert=tls.crt --key=tls.key
+
+Watch it start:
+
+  kubectl --namespace {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }} -w
+{{- if or $rest $ui $mcp }}
+
+Its operator interfaces listen only inside the pod. Reach them with
+port-forwarding:
+
+  kubectl --namespace {{ .Release.Namespace }} port-forward deploy/{{ $full }}-controller 8080:8080
+{{- if $ui }}
+
+  Web UI:        http://localhost:8080/
+{{- end }}
+{{- if $rest }}
+  REST API:      http://localhost:8080/api/v1/
+{{- end }}
+{{- if $mcp }}
+  MCP endpoint:  http://localhost:8080/mcp{{ if dig "mcp" "readOnly" false $ifaces }} (read-only){{ end }}
+{{- end }}
+{{- else }}
+
+All of its operator interfaces are turned off (controller.interfaces).
+{{- end }}
+
+Clusters join at the link address:
+{{- if .Values.link.ingress.enabled }}
+  https://{{ .Values.link.ingress.host }}
+{{- else if eq (.Values.link.service.type | default "ClusterIP") "LoadBalancer" }}
+  https://<the address of Service {{ $full }}-link>{{ if ne (int (.Values.link.service.port | default 443)) 443 }}:{{ .Values.link.service.port }}{{ end }}
+  (kubectl --namespace {{ .Release.Namespace }} get service {{ $full }}-link)
+{{- else }}
+  https://{{ $full }}-link.{{ .Release.Namespace }}.svc{{ if ne (int (.Values.link.service.port | default 443)) 443 }}:{{ .Values.link.service.port }}{{ end }} (inside this Kubernetes cluster only;
+  publish it with link.ingress or link.service.type: LoadBalancer)
+{{- end }}
+Create a join key on this Controller, then join from each cluster's
+Controller (README.md, "Joining a cluster").
+
+NATS and the Controller use two Secrets: {{ include "imageengine.natsAuthSecret" . }}
+(NATS passwords) and {{ include "imageengine.credentialKeysSecret" . }} (the
+origin-credential key). Those the chart generates stay in place after
+helm uninstall. Back up {{ include "imageengine.credentialKeysSecret" . }} and
+export the configuration regularly: this Controller holds the only copy of the
+fleet's configuration.
