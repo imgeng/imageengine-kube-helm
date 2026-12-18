@@ -632,8 +632,10 @@ edge:
 backend:
   kv: [ie_origin, ie_origin_secrets, ie_apps, ie_sideapps]
   streams: {}
-  # The storage events of apps (IE_APP_JOBS), and nothing else of that stream.
-  publish: ["ie.status.backend.*", "ie.app.event.>"]
+  # The storage events of apps (IE_APP_JOBS), and the origin_stored jobs it
+  # queues again for an origin missing an app's metadata (ADR 0026, decision
+  # 11); nothing else of that stream.
+  publish: ["ie.status.backend.*", "ie.app.event.>", "ie.app.job.origin_stored"]
 osc:
   kv: []
   streams: {IE_PURGE: ie.purge.object}

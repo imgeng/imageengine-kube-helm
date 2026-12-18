@@ -173,7 +173,8 @@ data:
             "$JS.API.DIRECT.GET.KV_ie_sideapps.>",
             "$JS.FC.KV_ie_sideapps.>",
             "ie.status.backend.*",
-            "ie.app.event.>"
+            "ie.app.event.>",
+            "ie.app.job.origin_stored"
           ]}
           subscribe: {allow: ["_INBOX_backend.>"]}
         }}
@@ -729,7 +730,7 @@ spec:
         app.kubernetes.io/instance: "t"
       annotations:
         # Restart NATS when its configuration changes.
-        checksum/config: 63a8486e061b71b62689808717b9d732baa3b897c0c5356ea75e285552f002ea
+        checksum/config: dfbbf02e393577a4beffe55ad670e1b9c6f13369ed02db65ef27b93417760e35
     spec:
       automountServiceAccountToken: false
       securityContext:
