@@ -20,13 +20,13 @@ images:
   # (docs/CONTROLLER.md); none of the earlier ones works with this chart.
   # Fetcher 1.33.0, backend 3, OSC 4 and processor 3.32.0 are the first that
   # keep origin credentials out of their logs.
-  edge: "5.0.0"
+  edge: "5.0.2"
   varnish: "9.1.0-3@sha256:73b28221630218a1468675e0ebef415f7c01194e07caaf891acaadcaa2cf3475"
-  backend: "3.0.0"
+  backend: "3.0.1"
   fetcher: "1.33.0"
-  processor: "3.32.0"
-  osc: "4.0.0"
-  controller: "1.2.0"
+  processor: "3.32.1"
+  osc: "4.0.1"
+  controller: "1.3.1"
   # The official NATS server image, mirrored and signed.
   nats: "2.15.4"
   # Optional NATS metrics exporter (nats.metrics.exporter.enabled), mirrored
