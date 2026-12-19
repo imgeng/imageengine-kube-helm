@@ -618,6 +618,8 @@ NATS ConfigMap renders this, and nothing else does.
   streams:   stream -> the one subject of it the role reads with an ordered consumer
   consumers: stream -> durable pull consumers (made by the Controller) the role
              binds to, fetches from and acknowledges on
+  kvWrite:   key-value buckets the role gets keys from and writes (create,
+             update, delete a key), with no watch
   publish:   plain subjects the role may publish
 Each role subscribes only to its own inbox prefix, _INBOX_<role>.>, so it
 cannot read another role's replies. The controller role is not listed: it
@@ -632,20 +634,24 @@ edge:
 backend:
   kv: [ie_origin, ie_origin_secrets, ie_apps, ie_sideapps]
   streams: {}
-  # The storage events of apps (IE_APP_JOBS), and the origin_stored jobs it
+  # The storage events of apps (IE_APP_JOBS), the origin_stored jobs it
   # queues again for an origin missing an app's metadata (ADR 0026, decision
-  # 11); nothing else of that stream.
-  publish: ["ie.status.backend.*", "ie.app.event.>", "ie.app.job.origin_stored"]
+  # 11) and the out-of-band pre_transform jobs (ADR 0036); nothing else of
+  # that stream.
+  publish: ["ie.status.backend.*", "ie.app.event.>", "ie.app.job.origin_stored", "ie.app.job.pre_transform"]
 osc:
   kv: []
   streams: {IE_PURGE: ie.purge.object}
   publish: [ie.purge.ack.object, "ie.status.osc.*"]
-# The app worker (docs/APPS.md): it fetches from the two durable consumers the
-# Controller creates on IE_APP_JOBS and can create or change none.
+# The app worker (docs/APPS.md): it fetches from the three durable consumers
+# the Controller creates on IE_APP_JOBS and can create or change none. It
+# holds its leases on out-of-band transform jobs (ADR 0036) in ie_app_leases,
+# which the Controller creates and which holds no configuration.
 appworker:
   kv: [ie_apps, ie_sideapps]
   streams: {}
-  consumers: {IE_APP_JOBS: [events, jobs]}
+  consumers: {IE_APP_JOBS: [events, jobs, transforms]}
+  kvWrite: [ie_app_leases]
   publish: ["ie.app.job.>", "ie.status.appworker.*"]
 {{- end -}}
 
@@ -693,6 +699,12 @@ authorization {
 {{- range $c := $names }}{{ $pub = append $pub (printf "$JS.API.CONSUMER.INFO.%s.%s" $s $c) }}{{ end }}
 {{- range $c := $names }}{{ $pub = append $pub (printf "$JS.API.CONSUMER.MSG.NEXT.%s.%s" $s $c) }}{{ end }}
 {{- range $c := $names }}{{ $pub = append $pub (printf "$JS.ACK.%s.%s.>" $s $c) }}{{ end }}
+{{- end }}
+{{- /* A bucket the role writes: look it up, get a key, and put or delete a
+       key by publishing on $KV.<b>.<key>. No watch, and no subscription to
+       $KV.<b>.>. */ -}}
+{{- range $b := (default (list) $r.kvWrite) }}
+{{- $pub = concat $pub (list (printf "$JS.API.STREAM.INFO.KV_%s" $b) (printf "$JS.API.DIRECT.GET.KV_%s.>" $b) (printf "$KV.%s.>" $b)) }}
 {{- end }}
 {{- $pub = concat $pub $r.publish }}
     {user: {{ $role }}, password: $NATS_PASSWORD_{{ upper $role }}, permissions: {

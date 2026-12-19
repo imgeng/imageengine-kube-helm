@@ -17,6 +17,12 @@
 {{- range list "IE_OSC_URL" "IE_OSC_TIMEOUT" "IE_OSC_MAX_CONN" "OSCCLIENT_SRV_PORTNAME" "OSCCLIENT_MAINDOMAIN" "OSCCLIENT_ENVCONFIG" }}
 {{- if and (hasKey $backendEnv .) (not (hasKey $env .)) }}{{ $_ := set $env . (get $backendEnv .) }}{{ end }}
 {{- end }}
+{{- /* A transform job's returned image is checked against the Processor's
+       pixel limit (IE_PROCESSOR_HOOK_MAX_PIXELS), so the worker takes the
+       Processor's value when processor.env sets it, unless appWorker.env sets
+       IE_APPWORKER_MAX_PIXELS. */ -}}
+{{- $processorEnv := default (dict) .Values.processor.env }}
+{{- if and (hasKey $processorEnv "IE_PROCESSOR_HOOK_MAX_PIXELS") (not (hasKey $env "IE_APPWORKER_MAX_PIXELS")) }}{{ $_ := set $env "IE_APPWORKER_MAX_PIXELS" (get $processorEnv "IE_PROCESSOR_HOOK_MAX_PIXELS") }}{{ end }}
 {{- /* On SIGTERM the worker stops taking jobs and gives running ones up to
        IE_APPWORKER_SHUTDOWN_TIMEOUT (25s) to finish, then closes its
        listener: the pod gets that plus 15 s. */ -}}
@@ -149,7 +155,8 @@ spec:
             {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_APPWORKER_SENTRY_DSN" "value" .Values.sentry.BACKEND_DSN "env" $env) | nindent 12 }}
             {{- include "imageengine.identityEnv" $ | nindent 12 }}
             {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_APPWORKER_SENTRY_ENV" "value" (include "imageengine.appEnv" $) "env" $env) | nindent 12 }}
-            # Env vars below this line are from values.yaml (appWorker.env, and
-            # the cache client's settings from backend.env)
+            # Env vars below this line are from values.yaml (appWorker.env, the
+            # cache client's settings from backend.env, and
+            # IE_APPWORKER_MAX_PIXELS from processor.env)
             {{- include "imageengine.renderEnv" $env | nindent 12 }}
 {{- end }}

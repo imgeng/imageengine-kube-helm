@@ -990,7 +990,11 @@ appWorker:
     requests:
       memory: "128Mi"
       cpu: "100m"
-    # It holds one origin image (and the app's answer) per running job.
+    # It holds one origin image (and the app's answer) per running job. An
+    # out-of-band transform job (docs/APPS.md) holds its input and the app's
+    # answer, up to IE_APPWORKER_TRANSFORM_RESPONSE_MAX_BYTES (200 MiB) each:
+    # raise the limit with IE_APPWORKER_TRANSFORM_CONCURRENCY when an engine
+    # runs an app out-of-band on large images.
     limits:
       memory: "1Gi"
   podAnnotations: {}
@@ -1011,10 +1015,25 @@ appWorker:
   # (default 25s) plus 15 s.
   # default:info
   # IE_APPWORKER_LOGLEVEL:
-  # Jobs one pod runs at once. default:8
+  # Analysis jobs one pod runs at once. default:8
   # IE_APPWORKER_CONCURRENCY:
   # The longest an app's call may take. default:600s
   # IE_APPWORKER_HOOK_TIMEOUT_MAX:
+  # Out-of-band transform jobs (ADR 0036), beside the analysis jobs:
+  # how many one pod runs at once, default:2
+  # IE_APPWORKER_TRANSFORM_CONCURRENCY:
+  # the longest one call may take, default:1800s
+  # IE_APPWORKER_TRANSFORM_TIMEOUT_MAX:
+  # the largest answer read from the app, default:209715200 (200 MiB)
+  # IE_APPWORKER_TRANSFORM_RESPONSE_MAX_BYTES:
+  # the most pixels of the image the app returns; the chart copies
+  # processor.env's IE_PROCESSOR_HOOK_MAX_PIXELS here unless set. default:50000000
+  # IE_APPWORKER_MAX_PIXELS:
+  # how long a refused, invalid or dropped job's failure marker stops
+  # requests from queueing it again. default:1h
+  # IE_APPWORKER_FAILURE_TTL:
+  # Calls in flight to one app per pod, analysis and transform jobs together. default:8
+  # IE_APPWORKER_MAX_CALLS_PER_APP:
   # The Processor's timeout, also the limit of one conversion. default:60s
   # IE_PROCESSOR_TIMEOUT:
   env: {}

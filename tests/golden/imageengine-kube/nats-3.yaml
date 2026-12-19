@@ -152,7 +152,8 @@ data:
             "$JS.FC.KV_ie_sideapps.>",
             "ie.status.backend.*",
             "ie.app.event.>",
-            "ie.app.job.origin_stored"
+            "ie.app.job.origin_stored",
+            "ie.app.job.pre_transform"
           ]}
           subscribe: {allow: ["_INBOX_backend.>"]}
         }}
@@ -181,10 +182,16 @@ data:
             "$JS.FC.KV_ie_sideapps.>",
             "$JS.API.CONSUMER.INFO.IE_APP_JOBS.events",
             "$JS.API.CONSUMER.INFO.IE_APP_JOBS.jobs",
+            "$JS.API.CONSUMER.INFO.IE_APP_JOBS.transforms",
             "$JS.API.CONSUMER.MSG.NEXT.IE_APP_JOBS.events",
             "$JS.API.CONSUMER.MSG.NEXT.IE_APP_JOBS.jobs",
+            "$JS.API.CONSUMER.MSG.NEXT.IE_APP_JOBS.transforms",
             "$JS.ACK.IE_APP_JOBS.events.>",
             "$JS.ACK.IE_APP_JOBS.jobs.>",
+            "$JS.ACK.IE_APP_JOBS.transforms.>",
+            "$JS.API.STREAM.INFO.KV_ie_app_leases",
+            "$JS.API.DIRECT.GET.KV_ie_app_leases.>",
+            "$KV.ie_app_leases.>",
             "ie.app.job.>",
             "ie.status.appworker.*"
           ]}
@@ -620,8 +627,9 @@ spec:
             
             - name: IE_APPWORKER_SENTRY_ENV
               value: "testing"
-            # Env vars below this line are from values.yaml (appWorker.env, and
-            # the cache client's settings from backend.env)
+            # Env vars below this line are from values.yaml (appWorker.env, the
+            # cache client's settings from backend.env, and
+            # IE_APPWORKER_MAX_PIXELS from processor.env)
 ---
 # Source: imageengine-kube/templates/backend-deployment.yaml
 # ImageEngine Kube Backend Deployment
@@ -1453,7 +1461,7 @@ spec:
         app.kubernetes.io/instance: "t"
       annotations:
         # Restart NATS when its configuration changes.
-        checksum/config: 14804da839e0ad2c160832e87e9515ff1591a85f524d898078c37e8074633d11
+        checksum/config: c55611aa745a7c180b4c309a7227ebb37bcde10e394b0f7f497beaa0f64229f2
     spec:
       automountServiceAccountToken: false
       securityContext:

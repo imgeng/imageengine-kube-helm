@@ -60,6 +60,9 @@ APPWORKER_SETTINGS = {
     "IE_APPWORKER_HOOK_TIMEOUT_MAX", "IE_APPWORKER_RESPONSE_MAX_BYTES",
     "IE_APPWORKER_METADATA_VALUE_MAX_BYTES", "IE_APPWORKER_METADATA_PATCH_MAX_BYTES",
     "IE_APPWORKER_SHUTDOWN_TIMEOUT", "IE_APPWORKER_SENTRY_DSN", "IE_APPWORKER_SENTRY_ENV",
+    "IE_APPWORKER_TRANSFORM_CONCURRENCY", "IE_APPWORKER_TRANSFORM_TIMEOUT_MAX",
+    "IE_APPWORKER_TRANSFORM_RESPONSE_MAX_BYTES", "IE_APPWORKER_MAX_PIXELS",
+    "IE_APPWORKER_FAILURE_TTL", "IE_APPWORKER_MAX_CALLS_PER_APP",
 }
 # The object storage cache client's settings, which the app worker takes from
 # the backend.
@@ -374,9 +377,12 @@ def main():
         # client, a grace period longer than its shutdown bound, and no way to
         # the Controller's internal listener (it has no use for it).
         backend_env = {}
+        processor_env = {}
         for d, spec, labels in workloads:
             if labels.get("tier") == "backend":
                 backend_env = {e["name"]: e for c in containers(spec) for e in env_of(c)}
+            if labels.get("tier") == "processor":
+                processor_env = {e["name"]: e for c in containers(spec) for e in env_of(c)}
         for d, spec, labels in workloads:
             if labels.get("tier") != "app-worker":
                 continue
@@ -393,6 +399,12 @@ def main():
             for n in ("OSCCLIENT_SRV_NAME", "OSCCLIENT_HASH"):
                 if n in backend_env and env.get(n) != backend_env[n]:
                     problem("%s: %s is %r, the backend's is %r" % (name, n, env.get(n), backend_env[n]))
+            # A transform job's returned image is held to the Processor's
+            # pixel limit.
+            pmax = (processor_env.get("IE_PROCESSOR_HOOK_MAX_PIXELS") or {}).get("value")
+            wmax = (env.get("IE_APPWORKER_MAX_PIXELS") or {}).get("value")
+            if pmax is not None and wmax != pmax:
+                problem("%s: IE_APPWORKER_MAX_PIXELS is %r, the Processor's IE_PROCESSOR_HOOK_MAX_PIXELS is %r" % (name, wmax, pmax))
             raw = (env.get("IE_APPWORKER_SHUTDOWN_TIMEOUT") or {}).get("value")
             bound = go_duration_seconds(raw) if raw else APPWORKER_SHUTDOWN_DEFAULT
             grace = spec.get("terminationGracePeriodSeconds")
@@ -475,6 +487,22 @@ def main():
             have = {e["name"] for c in containers(spec) for e in env_of(c) if e["name"].startswith("NATS_PASSWORD_")}
             if have != wanted:
                 problem("%s: NATS passwords in the environment %s, the configuration names %s" % (d["metadata"]["name"], sorted(have), sorted(wanted)))
+
+        # Only the Controller writes configuration: no component role may
+        # publish to $KV.> except the app worker to its leases bucket
+        # (imageengine-lib PERMISSIONS.md, ADR 0036), and each subscribes to
+        # its own inbox only.
+        for d in docs:
+            if d.get("kind") != "ConfigMap" or not d["metadata"]["name"].endswith("-nats-config"):
+                continue
+            conf = d["data"]["nats.conf"]
+            for m in re.finditer(r"\{user: (\w+), password: [^,\n]+, permissions: \{\s*publish: \{allow: \[(.*?)\]\}\s*subscribe: \{allow: \[(.*?)\]\}", conf, re.S):
+                role, pub, sub = m.group(1), re.findall(r'"([^"]+)"', m.group(2)), re.findall(r'"([^"]+)"', m.group(3))
+                for s in pub:
+                    if s.startswith("$KV.") and not (role == "appworker" and s == "$KV.ie_app_leases.>"):
+                        problem("NATS role %s may publish %s" % (role, s))
+                if sub != ["_INBOX_%s.>" % role]:
+                    problem("NATS role %s subscribes to %s, not only its own inbox" % (role, sub))
 
     # Each topology uses its own tier's addresses only.
     if args.chart == "imageengine-kube":
