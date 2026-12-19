@@ -132,7 +132,7 @@ svg text{paint-order:stroke;stroke:var(--halo);stroke-width:5px;stroke-linejoin:
 .pick{font-size:24px;margin:0 0 8px}
 .pick-note{color:var(--text-dim);font-size:15px;margin:0 0 22px}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:16px;list-style:none;margin:0;padding:0}
-@media(min-width:1100px){.cards{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media(min-width:1100px){.cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .card{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:8px;width:100%;height:100%;background:var(--surface);border:1px solid var(--line-card);border-radius:13px;padding:20px;cursor:pointer;color:var(--text);transition:border-color .15s}
 .card:hover{border-color:var(--accent)}
 .card h3{font-family:var(--font-display);font-weight:600;font-size:16px;line-height:1.3;margin:0}
@@ -207,7 +207,7 @@ svg text{paint-order:stroke;stroke:var(--halo);stroke-width:5px;stroke-linejoin:
    <div class="ov">
     <div class="ob side"><svg class="oi" viewBox="-17 -17 34 34" aria-hidden="true"><path d="M-11-8h22v13h-22Z M-4 9h8 M0 5v4"/></svg><h3>Your visitors</h3><p>Phones, laptops and apps, all using the same image URLs.</p></div>
     <div class="oa"><span>One URL</span><svg class="arr" viewBox="0 0 80 16" aria-hidden="true"><path d="M3 8h74M70 2l7 6-7 6M10 2 3 8l7 6"/></svg><span class="fmts"><b>JPEG XL</b><b>AVIF</b><b>WebP</b></span></div>
-    <div class="ob kube"><svg class="oi" viewBox="-17 -17 34 34" aria-hidden="true"><path d="M0-10 10-5 0 0-10-5Z M-10 0 0 5 10 0 M-10 5 0 10 10 5"/></svg><h3>ImageEngine Kube Platform</h3><p>In your Kubernetes cluster. It works out what each device needs, then resizes, encodes and caches the image.</p><ul class="parts"><li>Edge cache</li><li>Processor</li><li>Origin cache</li><li class="soon">Marketplace apps, Q2 2027</li></ul></div>
+    <div class="ob kube"><svg class="oi" viewBox="-17 -17 34 34" aria-hidden="true"><path d="M0-10 10-5 0 0-10-5Z M-10 0 0 5 10 0 M-10 5 0 10 10 5"/></svg><h3>ImageEngine Kube Platform</h3><p>In your Kubernetes cluster. It works out what each device needs, then resizes, encodes and caches the image.</p><ul class="parts"><li>Edge cache</li><li>Processor</li><li>Origin cache</li><li>Controller + NATS</li><li>Apps</li><li class="soon">Marketplace apps, Q2 2027</li></ul></div>
     <div class="oa"><span>Originals,</span><svg class="arr" viewBox="0 0 80 16" aria-hidden="true"><path d="M3 8h74M70 2l7 6-7 6M10 2 3 8l7 6"/></svg><span>fetched once</span></div>
     <div class="ob side"><svg class="oi" viewBox="-17 -17 34 34" aria-hidden="true"><path d="M-9-9h18v7h-18Z M-9 2h18v7h-18Z M-5-5.5v.1 M-5 5.5v.1"/></svg><h3>Your images</h3><p>Stay where they are, on your web server or object storage.</p></div>
    </div>
@@ -256,12 +256,12 @@ svg text{paint-order:stroke;stroke:var(--halo);stroke-width:5px;stroke-linejoin:
     <div class="wrap section">
       <div class="eyebrow">Deployment</div>
       <h2 class="section-title">One chart, sized tier by tier.</h2>
-      <p class="lede">Every station on the map is a separate workload in your cluster, so caching, storage, fetching and encoding grow independently as your traffic does.</p>
+      <p class="lede">Scale caching, fetching and encoding independently. Each release has its own Controller and NATS store, including a frontend-only release.</p>
       <div class="cols">
         <div class="tile">
           <div class="tile-title">Runs where you run</div>
           <div class="tile-desc">
-          <p>One Helm chart with provider presets, on arm64 or x86-64 nodes, including air-gapped clusters configured from files.</p>
+          <p>One Helm chart with provider presets, on arm64 or x86-64 nodes, including air-gapped clusters with an unmanaged Controller.</p>
           <ul class="prov"><li>On-premise</li><li>AWS</li><li>Azure</li><li>Google Cloud</li><li>DigitalOcean</li><li>Linode</li></ul>
           <p>A split topology puts the Edge Cache in each region and shares one backend stack.</p>
           </div>
@@ -270,7 +270,7 @@ svg text{paint-order:stroke;stroke:var(--halo);stroke-width:5px;stroke-linejoin:
           <div class="tile-title">Visible at every hop</div>
           <div class="tile-desc">
           <ul>
-          <li>Prometheus metrics from every component.</li>
+          <li>Prometheus metrics for the pipeline and app worker, with an optional NATS exporter.</li>
           <li>OpenTelemetry traces across the pipeline, opt-in.</li>
           <li>Structured JSON logs and Server-Timing on every response.</li>
           </ul>
@@ -290,11 +290,18 @@ svg text{paint-order:stroke;stroke:var(--halo);stroke-width:5px;stroke-linejoin:
     </div>
   </div>
 
+  <div class="wrap section-compact" id="apps-guide">
+    <div class="eyebrow">Chart 1.13.0</div>
+    <h2 class="section-title">Run your own Apps</h2>
+    <p class="lede">Deploy a container, register its manifest with the Controller and enable it for an engine. Use Try directives in the Controller UI to test the result. The chart includes the worker in full and backend installations. You supply the Apps.</p>
+    <p class="fine-print">The backend’s direct API accepts uploads with <code>inspect=true</code> to return analysis results alongside the image. This unauthenticated ClusterIP service on port 9190 must stay private. Restrict access to trusted clients. Backend administration moved from port 8000 to the metrics listener on 9464. See the <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/APPS.md">Apps guide</a> for examples and network policies.</p>
+  </div>
+
   <!-- marketplace -->
   <div class="wrap section" id="marketplace">
     <div class="eyebrow">Roadmap</div>
     <h2 class="section-title">A marketplace of apps.</h2>
-    <p class="lede">Coming in Q2 2027. Apps are containers that run in your cluster and hook into each stage of a request: when the original arrives, after it is stored, and around the transform. Install them from the Marketplace or write your own, and the same pipeline can tag, crop, watermark, convert 3D models or generate new backgrounds. Here are some of the apps it is built for.</p>
+    <p class="lede">The Marketplace is planned for Q2 2027. These examples show what you might install from the catalog or build yourself using the Apps support in chart 1.13.0.</p>
     <p><button class="xbtn pri try" id="try">Play the generative AI example →</button></p>
     <div class="grid4" id="mkt"></div>
     <p class="fine-print">Roadmap items are plans and may change. Already in ImageEngine Kube today, with no app: hotlink protection and bot-aware admission control at the edge.</p>
@@ -316,17 +323,17 @@ const C={
  users:{name:'End users',sub:'Browsers, apps',kind:'ext',g:'screen',zone:'Internet',role:'The people loading your pages, on every kind of device and network.',pts:['Every device gets an image made for it, from the same URL: the right width for its screen, the best format its browser accepts, and a quality suited to its screen density and network.','Browsers that send no client hints still get a correctly sized image: device detection fills the gap.'],facts:[['Receives','Optimized images through your CDN']]},
  cdn:{name:'Customer CDN',sub:'Optional',kind:'ext',g:'cloud',zone:'Internet',role:'Keep the CDN you already use, or run without one.',pts:['ImageEngine recognises CloudFront, Cloudflare, Fastly, Akamai, Azure and Edgio in front of it and switches to a sizing method that is safe for that CDN’s cache.','Responses carry cache headers your CDN can follow.'],facts:[['Required','No']]},
  ingress:{name:'Ingress',sub:'Load balancer',kind:'ext',g:'shuffle',zone:'Your infrastructure',role:'Your entry point into the cluster.',pts:['Kubernetes Ingress, a Gateway API HTTPRoute or a cloud load balancer.','PROXY protocol or a trusted-proxy setting passes the real client IP to the Edge Cache.','HTTP/3 terminates here.'],facts:[['Runs in','Your infrastructure']]},
- edge:{name:'Edge cache',sub:'Decides and caches',kind:'pod',g:'layers',zone:'ImageEngine Kube',role:'The front of the pipeline: decides what each device should get, protects the service, and serves popular images from cache.',pts:['Device detection plus client hints: screen width, pixel density and form factor.','Picks the best format the browser accepts (JPEG XL, AVIF, WebP and more) and a quality for the screen and network.','Applies URL directives and your account settings, and never asks for a copy wider than the original, so oversize requests share one cached image.','Admission control: real visitors keep reserved capacity and bots are shed first under load, with a fair share per client.','Hotlink protection, CORS, and compression for text and SVG.','Caches optimized images in memory and on disk, spread over its shards so added capacity holds more images instead of copies.'],facts:[['Cache','Sharded, memory and disk'],['Talks to','The backend and the control plane']]},
+ edge:{name:'Edge cache',sub:'Decides and caches',kind:'pod',g:'layers',zone:'ImageEngine Kube',role:'The front of the pipeline: decides what each device should get, protects the service, and serves popular images from cache.',pts:['Device detection plus client hints: screen width, pixel density and form factor.','Picks the best format the browser accepts (JPEG XL, AVIF, WebP and more) and a quality for the screen and network.','Applies URL directives and your account settings, and never asks for a copy wider than the original, so oversize requests share one cached image.','Admission control: real visitors keep reserved capacity and bots are shed first under load, with a fair share per client.','Hotlink protection, CORS, and compression for text and SVG.','Caches optimized images in memory and on disk, spread over its shards so added capacity holds more images instead of copies.'],facts:[['Cache','Sharded, memory and disk'],['Talks to','Backend and local NATS']]},
  backend:{name:'Backend',sub:'Orchestrator',kind:'pod',g:'cube',zone:'ImageEngine Kube',role:'Runs each cache miss from start to finish.',pts:['Validates the account, parses directives and computes cache keys.','Checks Origin Cache, then calls the fetcher and processor as needed.','Sets browser and CDN TTLs with up to 10% jitter, so objects cached together do not expire together.','Can serve the original right away with a short TTL while the optimized image is produced.'],facts:[['Scaling','Optional CPU autoscaling']]},
  fetcher:{name:'Origin fetcher',sub:'Gets originals',kind:'pod',g:'cube',zone:'ImageEngine Kube',role:'The only component that talks to your origin.',pts:['Downloads originals and stores them in Origin Cache with their metadata.','Computes the origin TTL from your origin’s cache headers, with your minimum.','One fetch per object, however many requests are waiting for it.','Refuses private-network addresses, checked at every redirect hop.'],facts:[['Scaling','Optional CPU autoscaling']]},
  processor:{name:'Processor',sub:'Crop, Resize,\nConvert, Optimize',kind:'pod',g:'cube',zone:'ImageEngine Kube',role:'Turns originals into the copy each device needs.',pts:['Resizing, cropping, fit and quality from directives and settings.','Encodes JPEG XL, AVIF, WebP, HEIC, JPEG 2000, JPEG XR, animated WebP and PNG, and MP4, plus JPEG and PNG.','Never serves a copy larger than the original.','Writes every optimized image to Origin Cache.'],facts:[['Scaling','Optional CPU autoscaling, apart from fetching']]},
  osc:{name:'Origin cache',sub:'On-disk cache',kind:'pod',g:'cyl',zone:'ImageEngine Kube',role:'Persistent cache for originals and optimized images.',pts:['Keeps originals and optimized copies with their metadata on persistent volumes.','Spread over shards by consistent hashing, one volume per shard.','A restarted Edge Cache refills from here, not from your origin.','Purges become ban rules, held in memory and snapshotted to disk.'],facts:[['Default','4 shards × 10 GiB, a starting point'],['Size from','Originals plus their variants']]},
  pv:{name:'Storage',sub:'PVC per shard',kind:'store',g:'cyl',zone:'ImageEngine Kube',role:'Your persistent volumes, in the storage class you choose.',pts:['One PersistentVolumeClaim per Origin Cache shard.','Plan the total from your originals plus their optimized variants, with free-space headroom.','Changing the shard count remaps part of the keys; those refill as cold misses.'],facts:[['Runs in','Your cluster']]},
  origin:{name:'Origin',sub:'Your images',kind:'ext',g:'server',zone:'Your infrastructure',role:'Where your images live today: a web server or object storage.',pts:['Nothing moves. The fetcher reads from it on a miss.','Originals are kept in Origin Cache, so another size or format of the same image does not go back to your origin.'],facts:[['Contacted by','Origin fetcher only']]},
- control:{name:'Control panel',sub:'Settings and purges',kind:'ext',g:'radio',zone:'ImageEngine cloud',role:'Account settings, purges and credentials, managed in the ImageEngine Control Panel at control.imageengine.io.',pts:['Settings and purges arrive live over a message broker.','Backends load account and origin configuration from the ImageEngine API.','Air-gapped clusters work too: configuration comes from files you supply instead of the live connection.','Your images, processing and caches stay in your cluster.'],facts:[['Runs in','ImageEngine cloud'],['Air-gapped','Configuration files']]},
- apps:{name:'Marketplace apps',sub:'Coming Q2 2027',kind:'plan',g:'plus',zone:'Coming Q2 2027',role:'Containers that add your own features to the pipeline, from the Marketplace or written by you. Coming in Q2 2027.',pts:['Apps hook named stages of a request: when the original arrives, after it is stored, and before, during and after the transform.','They run inline or in the background, and can register their own URL directives.','Open source, your own, or from third-party vendors, running in your cluster.','The App: Generative AI scenario shows one example of what an app can do.'],facts:[['Availability','Q2 2027'],['See','Marketplace, below']]}
+ control:{name:'Controller',sub:'+ NATS',kind:'pod',g:'radio',zone:'In your cluster',role:'The Controller publishes configuration and purges through local NATS JetStream.',pts:['In web-managed mode only the Controller connects to the ImageEngine API and emitter for configuration.','In unmanaged mode use a seed file or the local operator interfaces. A separate global Controller can manage multiple deployments.','Edge, backend and origin cache pods consume updates from NATS. Existing pods can use their last settings during an outage.','The Controller reports component status and purge acknowledgements.'],facts:[['NATS storage','2 GiB per node by default'],['Operator UI','Loopback, port 8080']]},
+ apps:{name:'Apps',sub:'Optional hooks',kind:'pod',g:'plus',zone:'Your deployment',role:'Extend image processing with containers you deploy and enable per engine.',pts:['Register the App with the Controller. No Apps are installed by default.','The Processor calls inline hooks during a transform.','The app worker consumes jobs from NATS for analysis and background transforms. It runs wherever the backend runs.','An analysis App can attach results to the stored original for later requests.'],facts:[['Chart','1.13.0'],['Marketplace','Planned for Q2 2027']]}
 };
-const E=[['users','cdn','data'],['cdn','ingress','data'],['ingress','edge','data'],['edge','backend','data'],['backend','osc','data'],['backend','fetcher','data'],['backend','processor','data'],['fetcher','origin','data'],['fetcher','osc','data'],['processor','osc','data'],['osc','pv','data'],['control','edge','ctrl'],['control','backend','ctrl'],['control','osc','ctrl'],['apps','processor','app']];
+const E=[['users','cdn','data'],['cdn','ingress','data'],['ingress','edge','data'],['edge','backend','data'],['backend','osc','data'],['backend','fetcher','data'],['backend','processor','data'],['fetcher','origin','data'],['fetcher','osc','data'],['processor','osc','data'],['osc','pv','data'],['control','edge','ctrl'],['control','backend','ctrl'],['control','osc','ctrl'],['apps','processor','app'],['apps','osc','app']];
 const PX='Example figures; actual savings depend on the image.';
 const J=[
  {id:'edge-hit',blurb:'A popular image is served straight from the Edge Cache, with no backend work.',name:'Already in the Edge Cache',kick:'A popular image, served straight from the edge',steps:[
@@ -340,11 +347,12 @@ const J=[
   {p:['origin','fetcher','osc'],r:'ooo',t:'Keep the original',d:'The original and its metadata go into Origin Cache, with a TTL computed from your origin’s cache headers and your minimum settings. Every later size and format starts from this copy.'},
   {p:['fetcher','backend','processor','osc'],r:'oopp',t:'Optimize and keep',d:'The processor resizes and encodes for this device, and stores the result in Origin Cache.'},
   {p:['processor','backend','edge','ingress','cdn','users'],r:'pppppp',t:'Delivered and cached',d:'The backend adds cache headers, the Edge Cache keeps a copy, and the browser gets an image made for its screen.'}]},
- {id:'purge',blurb:'A purge or settings change reaches every cache in your cluster, live.',name:'Purge or change settings',kick:'Changes reach every cache live',steps:[
-  {p:['control'],t:'You make a change',d:'A purge or a settings change in the ImageEngine Control Panel (control.imageengine.io) is published on ImageEngine’s message broker.'},
-  {p:['control','edge'],t:'Edge Cache',d:'The Edge Cache applies settings and purges as they arrive. A settings change can carry a transition time, so requests move to the new setting gradually instead of emptying the cache at once.'},
-  {p:['control','osc'],t:'Origin Cache',d:'Origin Cache adds a ban rule, held in memory and snapshotted to disk. Banned objects are fetched again on their next request.'},
-  {p:['control','backend'],t:'Backends',d:'Account and origin changes reach the backends, which reload the configuration from the ImageEngine API.'}]},
+ {id:'purge',blurb:'Follow a purge through the Controller and NATS to both cache layers.',name:'Purge or change settings',kick:'How a deployment receives updates',steps:[
+  {p:['control'],t:'Submit the change',d:'In web-managed mode, the Controller receives Control Panel changes through the emitter and retrieves configuration from the ImageEngine API. In unmanaged mode, use the local Controller interfaces.'},
+  {p:['control'],t:'Publish to local NATS',d:'The Controller writes settings to JetStream key-value buckets and publishes purge requests to a stream. A full purge targets both delivery and object caches.'},
+  {p:['control','edge'],t:'Clear delivery copies',d:'Each edge receives the delivery purge from NATS and sends it to its Varnish shards.'},
+  {p:['control','osc'],t:'Ban matching objects',d:'Each origin cache shard records the ban and acknowledges the purge. A restarted shard can replay missed requests from the stream.'},
+  {p:['control','backend'],t:'Apply configuration changes',d:'For an engine configuration change, backends read the updated origin settings and credentials from NATS. The Controller tracks which components have applied the change.'}]},
  {id:'pixel',blurb:'Chrome on a Pixel asks for a photo and gets a resized JPEG XL, over 99% smaller than the original.',name:'A Pixel gets JPEG XL',kick:'One URL, an image made for this phone',note:PX,steps:[
   {p:['users','cdn','ingress','edge'],t:'Chrome on a Pixel asks for hero.jpg',d:'The page uses the same image URL for every device. The request reaches the Edge Cache through your CDN and load balancer.'},
   {p:['edge'],t:'Decide what this phone should get',d:'Device detection sees a phone with a 1080-pixel-wide, high-density screen. Chrome’s Accept header lists JPEG XL, so that is the format; a browser that doesn’t would get AVIF or WebP. Quality is set for the screen density, and your settings and directives are applied.'},
@@ -352,13 +360,19 @@ const J=[
   {p:['backend','osc','backend'],r:'.OO',t:'The original is already here',d:'The 3000 × 2000 JPEG original, 1.2 MB and only lightly compressed, was fetched from your origin earlier and kept in Origin Cache.',bars:[['Original JPEG, 3000 wide',1200]]},
   {p:['backend','processor','osc'],r:'OXX',t:'Resize and encode',d:'The processor resizes to 1080 × 720 and encodes JPEG XL: about 8 KB, less than 1% of the original’s size, and it looks the same on this screen. The result is kept in Origin Cache.',bars:[['Original JPEG, 3000 wide',1200],['JPEG XL for this Pixel, 1080 wide',8]]},
   {p:['processor','backend','edge','ingress','cdn','users'],r:'XXXXXX',t:'Delivered, and cached at the edge',d:'Same URL, under 1% of the bytes. The next Pixel gets it straight from the Edge Cache, while Firefox on a laptop gets its own copy, in AVIF at its own width.',bars:[['Original JPEG, 3000 wide',1200],['JPEG XL for this Pixel, 1080 wide',8]]}]},
+ {id:'watermark',blurb:'An inline App adds a watermark to a resized photo before encoding.',name:'Watermark a photo',kick:'An App in the request path',steps:[
+  {p:['control'],t:'Enable your App',d:'Deploy a watermark App and register its manifest with the Controller. Enable it on the engine serving this image. This example uses the wm directive.'},
+  {p:['users','cdn','ingress','edge','backend'],t:'Request the marked image',d:'A browser requests /photo.jpg?imgeng=/w_300/wm_true. The edge forwards a cache miss to the backend.'},
+  {p:['backend','osc','backend'],t:'Read the original',d:'The marked variant is missing. The backend finds the original in the origin cache and plans a post-transform hook.'},
+  {p:['backend','processor','apps','processor'],t:'Apply the watermark',d:'The Processor resizes the image to 300 pixels wide, calls the App and encodes the returned pixels.'},
+  {p:['processor','osc'],t:'Cache the result',d:'The processed variant can now satisfy later requests without another call to the App.'}]},
  {id:'generative-ai',soon:1,blurb:'A generative AI app from the Marketplace gives a product photo a background that suits each shopper\u2019s region.',name:'App: Generative AI',kick:'An example app for the ImageEngine Marketplace',note:'An example of the apps anyone can build on the Marketplace, coming in Q2 2027.',steps:[
   {p:['users','cdn','ingress','edge'],t:'A shopper in Osaka opens a product page',d:'The sofa photo’s URL carries the directive of “Local Scenes”, an example generative AI app, asking for a background that suits the visitor’s region. The region (from your CDN’s geolocation header, for example) becomes part of the cache key, so each region gets its own copy.'},
   {p:['edge','backend','osc','backend'],r:'..ss',t:'No Japan version yet',d:'The original studio photo is in Origin Cache, but nothing has been generated for Japan.'},
   {p:['backend','edge','ingress','cdn','users'],r:'sssss',t:'No waiting',d:'Generating an image takes seconds, so the shopper gets the standard optimized photo straight away, with a short TTL. The app runs in the background.'},
-  {p:['backend','processor','apps'],r:'ssj',t:'The app gets its turn',d:'Before resizing, the processor hands the image to the app, running on a GPU node in your cluster. It cuts out the sofa and generates a new setting for Japan: a tatami room with shoji screens in soft morning light.'},
-  {p:['apps','processor','osc'],r:'JJJ',t:'Encoded and stored',d:'The processor resizes and encodes the result as usual, JPEG XL for the Pixel, AVIF for Firefox, and stores it in Origin Cache as the Japan copy.'},
-  {p:['edge','ingress','cdn','users'],r:'JJJt',t:'Every region, its own scene',d:'When the short TTL runs out, shoppers in Japan get the new photo from the cache. In Mexico City the same sofa sits in a sunlit courtyard with talavera tiles; in Norway, in a timber cabin above a fjord. The app runs once per region, not once per request.'}]}
+  {p:['backend','control'],t:'Queue the transform',d:'The backend publishes the pending transform to NATS. The app worker claims the job and retrieves the original.'},
+  {p:['apps','osc'],r:'JJ',t:'Save the new background',d:'The worker calls the App to generate a scene for Japan and stores the intermediate in the origin cache. A later request can resize and encode it for the device.'},
+  {p:['edge','ingress','cdn','users'],r:'JJJt',t:'Every region, its own scene',d:'Once the intermediate is ready and the short TTL runs out, the next miss uses the new scene. In Mexico City the same sofa sits in a sunlit courtyard with talavera tiles; in Norway, in a timber cabin above a fjord. Sizes for a region can share the cached intermediate.'}]}
 ];
 const MK=[
  {h:'Security',hk:'Protect and prove your images',it:[['Secure image URLs','p'],['Signed images (C2PA Content Credentials)','p'],['DDoS and WAF protection','p']]},
@@ -367,7 +381,7 @@ const MK=[
  {h:'3D models',hk:'Beyond raster images',it:[['glTF binary conversion','p'],['Texture compression','p'],['Mesh simplification','p']]}
 ];
 const G={cube:'M0-10 9-5v10L0 10-9 5V-5Z M-9-5 0 0 9-5 M0 0v10',layers:'M0-10 10-5 0 0-10-5Z M-10 0 0 5 10 0 M-10 5 0 10 10 5',cyl:'M-9-6a9 3.5 0 0 0 18 0a9 3.5 0 0 0-18 0v12a9 3.5 0 0 0 18 0v-12',screen:'M-11-8h22v13h-22Z M-4 9h8 M0 5v4',cloud:'M-7 7a5 5 0 0 1-1-10 7 7 0 0 1 13-1 5 5 0 0 1 2 11Z',shuffle:'M-10-5h5l9 10h6 M7 2l3 3-3 3 M-10 5h5l2.5-2.8 M2.5-2.2 4-5h6 M7-8l3 3-3 3',server:'M-9-9h18v7h-18Z M-9 2h18v7h-18Z M-5-5.5v.1 M-5 5.5v.1',radio:'M-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0 M-6-6a8.5 8.5 0 0 0 0 12 M6-6a8.5 8.5 0 0 1 0 12 M-10-10a14 14 0 0 0 0 20 M10-10a14 14 0 0 1 0 20',plus:'M0-8v16 M-8 0h16'};
-const ZS={'Internet':'fill="none" stroke="#2D3039" stroke-dasharray="4 6"','Your infrastructure':'fill="#0D0F15" stroke="#23262F"','ImageEngine cloud':'fill="rgba(124,169,232,.05)" stroke="rgba(124,169,232,.32)"','ImageEngine Kube':'fill="#0D0B1F" stroke="#3A3478"'};
+const ZS={'Internet':'fill="none" stroke="#2D3039" stroke-dasharray="4 6"','Your infrastructure':'fill="#0D0F15" stroke="#23262F"','Cluster services':'fill="rgba(124,169,232,.05)" stroke="rgba(124,169,232,.32)"','ImageEngine Kube':'fill="#0D0B1F" stroke="#3A3478"'};
 const SOFA='<ellipse cx="30" cy="34.5" rx="19" ry="1.6" fill="rgba(0,0,0,.2)"/><rect x="15" y="30" width="2" height="4" fill="#4a2d20"/><rect x="43" y="30" width="2" height="4" fill="#4a2d20"/><rect x="16" y="14" width="28" height="10" rx="2.5" fill="#ef7a62"/><rect x="14" y="22" width="32" height="9" rx="2" fill="#e2604a"/><rect x="11" y="19" width="6" height="12" rx="2" fill="#c94a36"/><rect x="43" y="19" width="6" height="12" rx="2" fill="#c94a36"/>';
 const BG={
  photo:'<rect width="60" height="40" fill="url(#gsky)"/><circle cx="45" cy="12" r="5" fill="#fff3c4"/><polygon points="0,30 13,14 23,24 34,9 49,25 60,17 60,40 0,40" fill="#5b47c9"/><path d="M0 33Q18 25 34 31T60 29V40H0Z" fill="#2f8f6b"/>',
@@ -411,11 +425,11 @@ function layout(W){
   const R=28,xl=76,xr=180,col=(W-xl-xr)/3,H=676,x=c=>xl+c*col,y=f=>124+f*(H-216);
   const P={users:[0,0],cdn:[1,0],control:[3,0],ingress:[0,.36],edge:[1,.36],backend:[2,.36],origin:[0,.7],fetcher:[1,.7],osc:[2,.7],processor:[3,.7],pv:[2,1],apps:[3,1]};
   const pos={};for(const k in P)pos[k]=[x(P[k][0]),y(P[k][1])];
-  return {W,H,R,pos,top:{users:1,cdn:1,control:1},lab:{control:'r',backend:'r',processor:'r',apps:'r',osc:'bl'},omit:{},curve:{'control>osc':[x(3),y(.5)]},zones:[['Internet',['users','cdn']],['ImageEngine cloud',['control']],['Your infrastructure',['ingress','origin']],['ImageEngine Kube',['edge','backend','fetcher','osc','processor','pv','apps']]]};
+  return {W,H,R,pos,top:{users:1,cdn:1,control:1},lab:{control:'r',backend:'r',processor:'r',apps:'r',osc:'bl'},omit:{},curve:{'control>osc':[x(3),y(.5)]},zones:[['Internet',['users','cdn']],['Cluster services',['control']],['Your infrastructure',['ingress','origin']],['ImageEngine Kube',['edge','backend','fetcher','osc','processor','pv','apps']]]};
  }
  const R=22,step=136,H=96+6.6*step+90,x=c=>W*c,P={users:[.2,0],cdn:[.8,0],ingress:[.2,1],control:[.8,1],edge:[.2,2],backend:[.5,2.6],fetcher:[.2,3.5],processor:[.8,3.95],osc:[.5,4.6],pv:[.44,5.6],apps:[.8,5.6],origin:[.2,6.6]};
  const pos={};for(const k in P)pos[k]=[x(P[k][0]),96+P[k][1]*step];
- return {W,H,R,pos,top:{},lab:{ingress:'r',edge:'r',backend:'r',fetcher:'r',processor:'l',osc:'r'},omit:{'control>osc':1},curve:{},zones:[['Your infrastructure',['ingress']],['ImageEngine cloud',['control']],['ImageEngine Kube',['edge','backend','fetcher','osc','processor','pv','apps']],['Your infrastructure',['origin']]]};
+ return {W,H,R,pos,top:{},lab:{ingress:'r',edge:'r',backend:'r',fetcher:'r',processor:'l',osc:'r'},omit:{'control>osc':1},curve:{},zones:[['Your infrastructure',['ingress']],['Cluster services',['control']],['ImageEngine Kube',['edge','backend','fetcher','osc','processor','pv','apps']],['Your infrastructure',['origin']]]};
 }
 function labBox(id){
  const c=C[id],R=L.R,sl=c.sub.split('\n'),ex=(sl.length-1)*16,w=Math.max(c.name.length*8.4,...sl.map(t=>t.length*7.1)),s=L.lab[id]||'b';

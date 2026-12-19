@@ -55,7 +55,7 @@
     <div>
       <div class="eyebrow">Enterprise · self-hosted · imageengine-kube</div>
       <h1 class="hero-title">Distributed image delivery, <span class="highlight">built to scale in Kubernetes</span>.</h1>
-      <p class="lede hero-lede">A complete image optimization and delivery pipeline in your cluster: device-aware routing, HRW-sharded hot and persistent caches, separately scalable compute tiers, and pipeline-wide metrics and tracing. Start with compact evaluation defaults, then plan capacity around your image catalog and real traffic.</p>
+      <p class="lede hero-lede">Run device-aware image delivery, caching and processing in your own cluster. Manage settings and purges through the ImageEngine Controller and add your own Apps for tasks such as watermarking or image analysis.</p>
       <div class="actions">
         <a href="https://imageengine.io" class="btn btn-primary">Get your API key →</a>
         <a href="configurator.html" class="btn btn-outline">Plan capacity</a>
@@ -80,7 +80,7 @@
 
         <div class="code">
           <div class="code-head">
-            <span class="code-label">1 · Namespace &amp; secrets</span>
+            <span class="code-label">1 · Web-managed setup</span>
             <button id="copy-ns" class="copy-btn"><span class="copy-label">Copy</span></button>
           </div>
           <pre class="code-body">kubectl create namespace imageengine
@@ -144,13 +144,13 @@ helm repo update</pre>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"></path><path d="M9 12l2 2 4-4"></path></svg>
           </span>
           <h3 class="card-title">Verifiable supply chain</h3>
-          <p class="card-desc">Every artifact the chart ships is signed and auditable before it ever runs.</p>
+          <p class="card-desc">Check the published chart and verify the images you plan to run.</p>
           <div class="checklist">
             <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>GPG-signed charts</strong> from v0.8.5 onward</span></div>
-            <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>cosign-signed images</strong> for every container</span></div>
+            <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>cosign verification</strong> for released images</span></div>
             <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>SBOM + SLSA provenance</strong> shipped alongside</span></div>
             <div class="check"><span class="check-mark">✓</span><span class="check-text">Optional <strong>Kyverno / sigstore</strong> admission enforcement</span></div>
-            <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>Zero critical vulnerabilities</strong> — every image scanned before release</span></div>
+            <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>Vulnerability scanning</strong> before release</span></div>
           </div>
         </div>
 
@@ -160,7 +160,7 @@ helm repo update</pre>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4-8 4-8-4 8-4z"></path><path d="M4 12l8 4 8-4"></path><path d="M4 17l8 4 8-4"></path></svg>
           </span>
           <h3 class="card-title">Built to scale</h3>
-          <p class="card-desc">Start with a compact chart and size edge, cache shards, processing and persistent storage independently against production traffic.  <strong>Full support for x64_64 and ARM64.</strong></p>
+          <p class="card-desc">Start with a compact chart and size edge, cache shards, processing and persistent storage independently against production traffic.  <strong>Full support for x86-64 and ARM64.</strong></p>
           <div class="checklist">
             <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>Horizontal Pod Autoscaling</strong> in all the CPU-bound tiers</span></div>
             <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>HRW-sharded Varnish and OSC</strong> to distribute cache capacity</span></div>
@@ -177,8 +177,8 @@ helm repo update</pre>
           <h3 class="card-title">Instrumented across the pipeline</h3>
           <p class="card-desc">Find the bottleneck across image delivery, caching, fetching and processing with your own observability tools.</p>
           <div class="checklist">
-            <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>Prometheus metrics</strong> from every pod</span></div>
-            <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>Opt-in OpenTelemetry</strong> across all components</span></div>
+            <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>Prometheus metrics</strong> for the delivery pipeline</span></div>
+            <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>Opt-in OpenTelemetry</strong> for request tracing</span></div>
             <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>Optional Sentry</strong> per component</span></div>
             <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>ECS structured logs</strong> in JSON</span></div>
           </div>
@@ -210,7 +210,7 @@ helm repo update</pre>
           </div>
           <div class="tile">
             <div class="tile-title">Operationally visible</div>
-            <div class="tile-desc">Prometheus metrics cover all six components. Opt-in OpenTelemetry links the Go services, while Varnish forwards trace context on misses; structured logs and optional Sentry add diagnostics.</div>
+            <div class="tile-desc">Track delivery, Controller health and background jobs with Prometheus. Enable the optional NATS exporter for broker metrics. Watch for dropped app jobs before increasing worker concurrency.</div>
           </div>
           <div class="tile">
             <div class="tile-title">Capacity planning, not magic numbers</div>
@@ -225,14 +225,40 @@ helm repo update</pre>
         </div>
       </div>
 
+      <div class="subsection" id="controller">
+        <h3 class="subsection-title">Managing a deployment in chart 1.13.0</h3>
+        <p class="lede lede-sm">Every installation runs a Controller and a local NATS JetStream store. They distribute settings and purges independently of image requests.</p>
+        <div class="grid-3 grid-tight">
+          <div class="tile">
+            <div class="tile-title">Choose the configuration source</div>
+            <div class="tile-desc">The default <code>web-managed</code> mode follows the ImageEngine Control Panel. For local management, set <code>controller.mode</code> to <code>unmanaged</code> at first install and use a seed file, UI, REST API or MCP. The Controller saves the mode in NATS. Changing the Helm value later won’t switch it.</div>
+          </div>
+          <div class="tile">
+            <div class="tile-title">Plan storage before installation</div>
+            <div class="tile-desc">One NATS node requests a 2 GiB volume by default. For redundancy, start with three NATS nodes and two Controller replicas. Each NATS node needs its own volume. Switching between one and three nodes in place is unsupported.</div>
+          </div>
+          <div class="tile">
+            <div class="tile-title">Add Apps when needed</div>
+            <div class="tile-desc">Full and backend releases include an app worker. Deploy each App separately, register it with the Controller and enable it per engine. The Processor runs inline steps. The worker handles queued analysis and transforms.</div>
+          </div>
+        </div>
+        <p class="fine-print"><strong>Upgrading from 1.12?</strong> Review the <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/CONTROLLER.md#moving-from-an-earlier-chart-version">settings migration table</a> before rendering your values. Remove old image overrides, allow the Controller to reach the upstream services in web-managed mode and reserve room for one extra edge and backend pod during rollout. If you supply your own NATS auth Secret, include the <code>appworker</code> key wherever the backend runs.</p>
+        <div class="code" style="margin-top: 20px;">
+          <div class="code-head"><span class="code-label">Check the example release and open the local operator UI</span></div>
+          <pre class="code-body">kubectl -n imageengine exec deploy/imageengine-kube-controller -- ie-controller status
+kubectl -n imageengine port-forward deploy/imageengine-kube-controller 8080:8080</pre>
+        </div>
+        <p class="fine-print">Open <code>http://localhost:8080/</code> while the port forward runs. Restrict who can exec or port-forward to this pod. The operator interfaces listen on loopback. To manage several deployments together, install the separate <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-controller-global/README.md">global Controller chart</a>.</p>
+      </div>
+
       <div class="subsection">
         <h3 class="subsection-title">Optimization, built in.</h3>
         <p class="lede lede-sm">The full ImageEngine optimization pipeline ships inside the chart — no separate service to wire up.</p>
         <div class="grid-3 grid-tight">
 
           <div class="tile">
-            <div class="tile-title">Instant global cache purging</div>
-            <div class="tile-desc">Flush optimized assets everywhere the moment your source changes.</div>
+            <div class="tile-title">Cache purges</div>
+            <div class="tile-desc">The Controller publishes purges through NATS. Edge pods purge Varnish and origin cache shards record bans for matching objects.</div>
           </div>
 
           <div class="tile">
@@ -269,15 +295,15 @@ helm repo update</pre>
     <div class="grid-3">
       <div class="prereq">
         <div class="prereq-title">Active trial or subscription</div>
-        <div class="prereq-desc">Your ImageEngine API key authenticates to the control plane and pulls images from <span class="inline-code">docker.scientiamobile.com</span>.</div>
+        <div class="prereq-desc">The web-managed Controller uses your API key. Unmanaged mode skips the configuration key. You still need access to the container images.</div>
       </div>
       <div class="prereq">
-        <div class="prereq-title">Two Kubernetes secrets</div>
-        <div class="prereq-desc">The chart won't create them for you — an API-key secret and a docker-registry pull secret, both in the install namespace.</div>
+        <div class="prereq-title">Secrets for the default install</div>
+        <div class="prereq-desc">Supply the API key and registry pull Secrets. The bootstrap Job creates missing NATS passwords and the origin credential key. Back up the credential key securely.</div>
       </div>
       <div class="prereq">
-        <div class="prereq-title">Helm 3 + a supported cluster</div>
-        <div class="prereq-desc">AWS EKS, Azure AKS, DigitalOcean, GKE, Akamai Linode, or any conformant self-managed Kubernetes.</div>
+        <div class="prereq-title">Helm 3 and Kubernetes 1.30+</div>
+        <div class="prereq-desc">Provide a storage class for NATS even on frontend-only installs. A default full install also needs four 10 GiB origin cache volumes.</div>
       </div>
     </div>
   </div>
@@ -287,7 +313,7 @@ helm repo update</pre>
     <div class="wrap section">
       <div class="eyebrow">Verify signatures</div>
       <h2 class="section-title">Trust, but verify.</h2>
-      <p class="lede">Every chart and every container image is cryptographically signed. Check them yourself, against our published keys, before anything runs in your cluster.</p>
+      <p class="lede">Verify the published chart and its container images against our public keys before installation. Check any custom App images separately.</p>
 
       <div class="grid-2">
 
@@ -339,6 +365,11 @@ cosign verify --key cosign.pub \
       <div class="grid-3 grid-tight">
         <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/GETTING_STARTED.md" class="tile doc-card"><div class="tile-title">Getting started →</div><div class="tile-desc">The full first-deployment walkthrough, start to finish.</div></a>
         <a href="configurator.html" class="tile doc-card"><div class="tile-title">Sizing configurator →</div><div class="tile-desc">Generate a values-override.yaml sized for your traffic and catalog.</div></a>
+        <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/CONTROLLER.md" class="tile doc-card"><div class="tile-title">Controller →</div><div class="tile-desc">Modes, upgrades, NATS and credential backups.</div></a>
+        <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/APPS.md" class="tile doc-card"><div class="tile-title">Apps →</div><div class="tile-desc">Deploy, register and enable Apps. Inspect uploads and monitor jobs.</div></a>
+        <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/MONITORING.md" class="tile doc-card"><div class="tile-title">Monitoring →</div><div class="tile-desc">Scrape metrics and troubleshoot the delivery pipeline.</div></a>
+        <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/TOPOLOGIES.md" class="tile doc-card"><div class="tile-title">Deployment topologies →</div><div class="tile-desc">Connect separate frontend and backend releases.</div></a>
+        <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/SIZING.md" class="tile doc-card"><div class="tile-title">Capacity planning →</div><div class="tile-desc">Budget CPU, memory and storage for production.</div></a>
         <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/CUSTOMIZATIONS.md" class="tile doc-card"><div class="tile-title">Customizations →</div><div class="tile-desc">Replicas, autoscaling, ingress, TLS, OSC and Varnish tuning.</div></a>
         <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/REQUIREMENTS.md" class="tile doc-card"><div class="tile-title">Requirements &amp; sizing →</div><div class="tile-desc">Kubernetes version, storage, network and recommended footprints.</div></a>
         <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/SECURITY.md" class="tile doc-card"><div class="tile-title">Security →</div><div class="tile-desc">Image signatures, SBOM, provenance and in-cluster enforcement.</div></a>
