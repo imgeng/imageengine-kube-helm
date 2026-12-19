@@ -278,14 +278,13 @@ What the chart adds when it's enabled:
 
 - A headless Service, `<release>-edge-peers`, on the admin port (9464), through which the edges find each other.
 - An edge PodDisruptionBudget (`maxUnavailable: 1`), so a node drain never takes every edge at once. This only protects a release with two or more edges: with `edge.replicaCount: 1` (the default), a drain still evicts the only edge, its snapshot goes with the pod, and the replacement starts cold. With one replica, only rolls and container restarts come back warm.
-- A surge-only rollout (`maxUnavailable: 0`), so a roll always leaves a warm edge for the new one to copy from.
+- The edge always rolls out surge-only (`maxUnavailable: 0`, with or without Warm Start), so a roll always leaves a warm edge for the new one to copy from.
 - An `emptyDir` at `/var/cache/ie-edge` for the edge's own snapshot (`edge.warmStart.localSnapshotSizeLimit`, default 256Mi; the file is about 12 bytes per entry). The edge container's root filesystem is read-only, so this is the only place it writes.
 
 Before you enable it:
 
 - **Run at least two edges** (`edge.replicaCount: 2`), or there is no peer to copy from when a node drain or a pod eviction replaces the only one.
 - **Size the cache to fit memory** ([SIZING.md](SIZING.md#edge-memory-and-the-natural-width-store)). A new edge fills to its peers' size within seconds instead of over days, so an `EDGE_WIDTH_CACHE_SIZE` that doesn't fit `edge.resources.limits.memory` gets the pod `OOMKilled` right after it starts.
-- **Leave room for one extra edge pod** in any ResourceQuota on the namespace. A surge-only roll creates the new pod before it removes an old one; if the quota refuses it, the roll stalls (see [TROUBLESHOOTING.md](TROUBLESHOOTING.md#an-edge-roll-stalls-with-one-new-pod-missing)).
 - **The first roll that enables it starts cold**, because the edges it replaces don't share their caches yet. The benefit starts with the next roll or restart.
 
 To restrict the admin port to the release's own edges and your metrics scraper, also enable the NetworkPolicy. Customer traffic on port 8080 stays open:
@@ -450,29 +449,17 @@ and `IE_ORIGINFETCHER_FETCH_LOG_SCHEMA` (`ecs` | `legacy`, default `ecs`).
 
 ## How does the edge load engine settings?
 
-The edge loads every engine's settings (directives defaults, CORS, WAF settings
-and so on) from the ImageEngine API at start and every 5 minutes, and applies
-changes pushed over the emitter in between:
+From the deployment's Controller. The Controller holds every engine's settings
+(directives defaults, CORS, WAF settings and so on) and origin configuration
+in the deployment's NATS. The edge loads them all at start and applies each
+change as it happens, with no polling. In web-managed mode the Controller
+fills them from the ImageEngine API and the emitter; in unmanaged mode you set
+them through the Controller's interfaces or a seed file.
 
-```yaml
-edge:
-  uas:
-    source: api            # api | file
-    refreshInterval: 300s
-```
-
-For an air-gapped install, create a ConfigMap with the settings file ImageEngine
-provides under the key `uas.json`, and name it:
-
-```yaml
-edge:
-  uas:
-    fileConfigMap: my-engine-settings   # switches source to file
-```
-
-The edge rereads the mounted file on every refresh, so updating the ConfigMap
-takes effect without a restart (after the kubelet syncs it, usually within a
-minute or two).
+For an air-gapped install, run the Controller unmanaged and load your
+configuration with a seed file, or have the web-managed Controller read files
+instead of the API (`IE_CONTROLLER_SETTINGS_SOURCE: file` under
+`controller.env`). See [CONTROLLER.md](CONTROLLER.md).
 
 ## How do I control the edge WAF?
 
@@ -496,6 +483,20 @@ edge:
 log) without blocking, which is useful to check a new deployment's traffic.
 `off` disables the WAF. Lowering `EDGE_WAF_MAX_MODE` is the only way to relax
 the always-on rules, so keep it at `enforce` in production.
+
+Engines can also carry URL rewrites and redirects in their WAF settings. Each
+rewritten URL is checked again against the always-on rules and must stay on
+the same engine, so a rewrite cannot be used to get around the WAF. A third
+setting caps them, separately from the rules:
+
+```yaml
+edge:
+  env:
+    EDGE_WAF_REWRITE_MAX_MODE: enforce  # off | detect | enforce; caps every rewrite
+```
+
+`detect` reports what each rewrite would have done and changes nothing; `off`
+turns every rewrite off. Rewrites run even when `EDGE_WAF_MAX_MODE` is `off`.
 
 The built-in rules cost about 2 µs of CPU per request. The optional OWASP Core
 Rule Set pack, enabled per engine, costs far more; see
@@ -573,7 +574,7 @@ varnish:
 ```
 
 ```yaml
-# Backend-only release (backend + fetcher + processor + OSC); publishes the backend
+# Backend-only release (backend + fetcher + processor + OSC + app worker); publishes the backend
 frontend:
   enabled: false
 backendStack:
@@ -585,9 +586,9 @@ backend:
       - 10.0.0.0/8
 ```
 
-At least one tier must be enabled. A backend `LoadBalancer` carries
-unauthenticated admin endpoints over plain HTTP, so it **must** be private or
-source-range restricted. The full story — the multi-region diagram, how
+At least one tier must be enabled. A backend `LoadBalancer` serves every
+engine's images without the edge's WAF and admission control, over plain HTTP,
+so it **must** be private or source-range restricted. The full story — the multi-region diagram, how
 `ieBackends` is resolved, health-check and failure behavior, the same-cluster
 two-release pattern, and ready-to-use example values files — is in
 [TOPOLOGIES.md](TOPOLOGIES.md).
@@ -805,6 +806,7 @@ sentry:
   FETCHER_DSN: "https://...@sentry.example.com/3"
   PROCESSOR_DSN: "https://...@sentry.example.com/4"
   OSC_DSN: "https://...@sentry.example.com/5"
+  CONTROLLER_DSN: "https://...@sentry.example.com/6"
 ```
 
 Empty values disable Sentry reporting for that component.
@@ -825,7 +827,7 @@ otel:
     OTEL_TRACES_SAMPLER_ARG: "0.05"
 ```
 
-This flips on the `*_OTEL_ENABLED` flag for all five Go components (edge, backend, fetcher, processor, OSC), so one client request stitches `edge → backend → {OSC, fetcher, processor}` into a single trace. Varnish is a pure cache and is not instrumented — it passes trace context through on a miss.
+This flips on the `*_OTEL_ENABLED` flag for the six Go components (edge, backend, fetcher, processor, OSC and the Controller), so one client request stitches `edge → backend → {OSC, fetcher, processor}` into a single trace. Varnish is a pure cache and is not instrumented — it passes trace context through on a miss.
 
 `deployment.environment` is set for you from `identity.environment`, so traces are tagged with your environment out of the box. Everything under `otel.env` is passed through verbatim as SDK-native `OTEL_*` vars (sampler, resource attributes, etc.); set your own `OTEL_RESOURCE_ATTRIBUTES` there to override the default. `otel.env` follows the same scalar-or-map convention as a component's `env` (see [Sourcing an env var from a Secret or ConfigMap](#sourcing-an-env-var-from-a-secret-or-configmap)), so a hosted collector's credential can come from a Secret rather than being inlined:
 
@@ -852,7 +854,7 @@ otel:
     otlpPort: 4317   # OTLP/gRPC default
 ```
 
-**Only enable this in a cluster that already has default-deny egress** with separate policies for the pods' other traffic (origins, OSC, emitter, CoreAPI). Kubernetes egress policies are additive, but a pod flips to "deny everything else" the moment *any* egress policy selects it — so if this were the only egress policy on these pods it would break them. In a cluster with no NetworkPolicies at all, leave it disabled (the default).
+**Only enable this in a cluster that already has default-deny egress** with separate policies for the pods' other traffic (origins, OSC, NATS, and the Controller's emitter and ImageEngine API traffic). The policy does not select NATS, which sends no traces. Kubernetes egress policies are additive, but a pod flips to "deny everything else" the moment *any* egress policy selects it — so if this were the only egress policy on these pods it would break them. In a cluster with no NetworkPolicies at all, leave it disabled (the default).
 
 ## How do I pin pods to specific nodes?
 
@@ -947,15 +949,15 @@ edge:
     # Scalar -> value:
     EDGE_LOGLEVEL: "info"
     # Map -> valueFrom.secretKeyRef (pull a secret you created out-of-band)
-    EDGE_EMITTER_SERVER_KEY:
+    EDGE_SENTRY_DSN:
       secretKeyRef:
-        name: ie-kube-emitter
-        key: KEY
+        name: ie-kube-sentry
+        key: DSN
     # Map -> valueFrom.configMapKeyRef
-    EDGE_ORIGIN_CONF_REFRESH_INTERVAL:
+    EDGE_WAF_DEFAULT_MODE:
       configMapKeyRef:
         name: edge-tuning
-        key: refreshInterval
+        key: wafDefaultMode
     # Map -> valueFrom.fieldRef (Downward API)
     EDGE_POD_IP:
       fieldRef:
@@ -964,9 +966,9 @@ edge:
 
 This is the mechanism behind the `<<SECRET: <secret-name>.<key>>` placeholders
 you'll see in the commented-out examples in [`values.yaml`](https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/values.yaml)
-(e.g. `EDGE_EMITTER_SERVER_KEY: "<<SECRET: ie-kube-emitter.KEY>>"`). To use one,
-replace the placeholder with a `secretKeyRef` map as shown above — `<<SECRET: ie-kube-emitter.KEY>>`
-means "the `KEY` key of the `ie-kube-emitter` Secret." The chart references these
+(e.g. `IE_ORIGINFETCHER_AWS_ACCESS_KEY_ID: "<<SECRET: ie-kube-fetcher.AWS_ACCESS_KEY_ID>>"`). To use one,
+replace the placeholder with a `secretKeyRef` map as shown above — `<<SECRET: ie-kube-fetcher.AWS_ACCESS_KEY_ID>>`
+means "the `AWS_ACCESS_KEY_ID` key of the `ie-kube-fetcher` Secret." The chart references these
 Secrets by name; you are responsible for creating them in the install namespace
 (see [REQUIREMENTS.md](REQUIREMENTS.md)).
 
@@ -980,25 +982,28 @@ Defining a variable in `env` that the chart also emits would produce a duplicate
 name, which breaks `helm upgrade`. Two classes of built-in therefore step aside
 when you define them yourself, so you can redefine them freely:
 
-- Anything the chart reads out of one of **its own Secrets** — the ImageEngine API
-  key and the fetcher's `ie-kube-fetcher` cloud-storage credentials. Override
-  these to keep the value in a Secret you name yourself.
+- Anything the chart reads out of one of **its own Secrets** — the Controller's
+  ImageEngine API key, each component's NATS password, and the fetcher's
+  `ie-kube-fetcher` cloud-storage credentials. Override these to keep the value
+  in a Secret you name yourself.
 - Anything the chart **derives from a single values key** — `*_SENTRY_DSN`,
-  `*_SENTRY_ENV`, `*_EMITTER_SERVER`, `*_EMITTER_*_KEY`, `APP_ENV`, and
-  `OSC_FS_STORAGE_PATH`.
+  `*_SENTRY_ENV`, `*_NATS_URL`, `*_NATS_USER`, `*_CONTROLLER_URL`, the
+  Controller's `IE_CONTROLLER_EMITTER_*` and `IE_CONTROLLER_API_URL`, `APP_ENV`,
+  and `OSC_FS_STORAGE_PATH`.
 
 Everything else the chart computes **structurally** must not be redefined: in-cluster
 service URLs, bind addresses, the `OSC{N}_HOST` shard list, `COMPONENT`, the
 deployment identity vars (`ENVIRONMENT`, `PROVIDER`, `REGION`, `AZ`, `DEPLOY`,
 `PRODUCT`, `HOST_*`), and the OTel enable flags.
 
-> **Overriding the API key means owning emitter auth.** By default the emitter keys
-> are derived from the API key via `$(...)` interpolation, which Kubernetes only
-> resolves against a variable defined *earlier* in the container's env list. Your
-> own definitions render after the chart's, so if you set the API key
-> (`EDGE_API_KEY`, `IE_BACKEND_IMAGEENGINE_API_KEY`, or `IE_KUBE_API_KEY_RAW`) the
-> chart omits those derived emitter keys instead of emitting an unresolvable
-> reference. Set the corresponding `*_EMITTER_*_KEY` yourself in the same `env` block.
+> **Overriding the API key means owning emitter auth.** By default the Controller's
+> emitter key, `IE_CONTROLLER_EMITTER_KEY`, is derived from the API key via `$(...)`
+> interpolation, which Kubernetes only resolves against a variable defined
+> *earlier* in the container's env list. Your own definitions render after the
+> chart's, so if you set `IE_CONTROLLER_API_KEY` under `controller.env` the chart
+> omits the derived emitter key instead of emitting an unresolvable reference.
+> Set `IE_CONTROLLER_EMITTER_KEY` (usually `api-key:<your key>`) yourself in the same
+> `env` block.
 
 ## Next
 

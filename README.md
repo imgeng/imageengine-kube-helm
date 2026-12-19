@@ -41,6 +41,10 @@ helm install imageengine-kube imageengine/imageengine-kube \
 > [Quick start](charts/imageengine-kube/README.md#quick-start) for full details
 > on the required secrets and a minimal values file.
 
+The repository also publishes **`imageengine/imageengine-controller-global`**, a
+global Controller that configures many ImageEngine Kube clusters from one place;
+see [`charts/imageengine-controller-global/README.md`](charts/imageengine-controller-global/README.md).
+
 For the full quick-start, provider presets, customization options, and
 troubleshooting, see [`charts/imageengine-kube/README.md`](charts/imageengine-kube/README.md)
 and the docs under [`charts/imageengine-kube/docs/`](charts/imageengine-kube/docs/).
@@ -86,21 +90,31 @@ optional in-cluster signature enforcement (Kyverno / sigstore policy-controller)
 Every image a chart release deploys must be pinned by digest and cosign-signed:
 
 1. Set the new tags in `images:` in `charts/imageengine-kube/values.yaml` and bump the chart
-   `version`.
-2. Run `scripts/pin-digests.py` (needs PyYAML, cosign, and crane or docker). It resolves each tag to its digest, checks the image's
+   `version`. A new Controller, NATS or exporter tag also goes into
+   `charts/imageengine-controller-global/values.yaml`, whose version is bumped the same way.
+2. Run `scripts/pin-digests.py <chart>/values.yaml` for each changed chart (needs PyYAML, cosign, and crane or docker). It resolves each tag to its digest, checks the image's
    signature with the published key, and rewrites the values as `<tag>@sha256:…`. It refuses,
    and changes nothing, if any image is missing or unsigned. Commit the result.
 3. The "Verify chart images" check runs `scripts/verify-images.sh` on the pull request, and
    the release workflow runs it again before publishing: a chart version whose images are not
-   all pinned and signed is not released. Both need the `IMAGE_REGISTRY_USER` and
-   `IMAGE_REGISTRY_TOKEN` repository secrets (read access to the image registry).
+   all pinned and signed is not released. Both check every chart whose version is not yet
+   released, and need the `IMAGE_REGISTRY_USER` and `IMAGE_REGISTRY_TOKEN` repository
+   secrets (read access to the image registry).
+4. `make test` lints and renders both charts with each value set in `tests/values/`, validates
+   the renders with kubeconform, checks the chart's security invariants
+   (`scripts/check-render.py`) and compares them with the golden renders in `tests/golden/`.
+   After an intended change, `make golden` rewrites the golden renders; review their diff.
+   The "Chart tests" workflow runs the same on every pull request.
 
 ## Repository layout
 
 ```
-charts/imageengine-kube/   # the chart itself: templates, values, docs
-.github/workflows/         # chart-releaser-action release pipeline, image verification
-scripts/                   # pin-digests.py, verify-images.sh, release-gate.sh
+charts/imageengine-kube/                # the main chart: templates, values, docs
+charts/imageengine-controller-global/   # the global Controller chart
+.github/workflows/                      # release pipeline, image verification, chart tests
+scripts/                                # pin-digests.py, verify-images.sh, release-gate.sh,
+                                        # test-charts.sh, check-render.py
+tests/                                  # chart test value sets and golden renders
 ```
 
 The `gh-pages` branch hosts the served Helm repo: `index.yaml`, signed `.tgz`

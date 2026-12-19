@@ -7,9 +7,14 @@ allowed egress is the UNION of all policies that select it), but the moment ANY
 Egress policy selects a pod, everything not explicitly allowed is denied. This
 policy only allows DNS + the OTLP collector port, so enable it ONLY in a cluster
 that already runs a default-deny egress posture with separate policies allowing
-the ImageEngine pods' other egress (origins, OSC, emitter, CoreAPI, ...). If this
-were the only Egress policy selecting these pods it would break them. In a
-cluster with no NetworkPolicies at all, leave this disabled (the chart default).
+the ImageEngine pods' other egress (origins, OSC, NATS, the Controller's
+emitter and ImageEngine API, ...). If this were the only Egress policy selecting
+these pods it would break them. In a cluster with no NetworkPolicies at all,
+leave this disabled (the chart default).
+
+NATS is left out: it sends no traces, and an egress policy on it would cut the
+routes between the nodes of a three-node cluster. The Controller's bootstrap
+Job carries no app label, so it is not selected either.
 */}}
 {{- if and .Values.otel.enabled .Values.otel.networkPolicy.enabled }}
 apiVersion: networking.k8s.io/v1
@@ -22,6 +27,10 @@ spec:
   podSelector:
     matchLabels:
       app: {{ include "imageengine.name" . }}
+    matchExpressions:
+      - key: tier
+        operator: NotIn
+        values: [nats]
   policyTypes:
     - Egress
   egress:

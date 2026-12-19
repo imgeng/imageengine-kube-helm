@@ -1,0 +1,66 @@
+{{- /*
+Validation for the streams in NATS and for apps (docs/APPS.md). Renders no
+resources; it aborts the install with a clear message on a setting that would
+fail only later, in a running pod.
+
+1. The NATS volume must hold the purge stream (IE_CONTROLLER_PURGE_MAX_BYTES,
+   half of nats.persistence.size by default) and, where a backend runs, the
+   app job stream (IE_CONTROLLER_APP_JOBS_MAX_BYTES, 64 MiB by default), with
+   room left for the configuration. NATS reserves each stream's limit in the
+   JetStream file store (80% of the volume); a limit it cannot reserve keeps
+   the Controller from ever becoming ready. The rule leaves at least 10% of
+   the volume for the configuration buckets:
+
+     purge + app jobs <= 70% of nats.persistence.size
+
+   A limit set from a Secret or ConfigMap in controller.env is not checked.
+
+2. The Processor's HTTP write timeout (IE_PROCESSOR_HTTP_WRITE_TIMEOUT) must
+   not be shorter than its job timeout (IE_PROCESSOR_JOB_TIMEOUT, 900s by
+   default): the write timeout runs from the start of the request, so a
+   shorter one cuts off the answer of a job with apps before the job's own
+   deadline. The Processor only warns about it at start. Skipped for a value
+   that is not a Go duration, and for a write timeout of 0 (none).
+*/ -}}
+{{- $vol := include "imageengine.memoryBytes" .Values.nats.persistence.size }}
+{{- if $vol }}
+{{- $cenv := default (dict) .Values.controller.env }}
+{{- $purge := include "imageengine.envBytes" (dict "env" $cenv "name" "IE_CONTROLLER_PURGE_MAX_BYTES" "default" (include "imageengine.purgeMaxBytes" .)) }}
+{{- $jobs := "0" }}
+{{- if .Values.backendStack.enabled }}
+{{- $jobs = include "imageengine.appJobsMaxBytes" . }}
+{{- end }}
+{{- if and $purge $jobs }}
+{{- $mib := 1048576.0 }}
+{{- $sum := addf (float64 $purge) (float64 $jobs) }}
+{{- $max := mulf (float64 $vol) 0.7 }}
+{{- if gt $sum $max }}
+{{- $what := printf "the purge stream (IE_CONTROLLER_PURGE_MAX_BYTES, %.0f MiB)" (divf (float64 $purge) $mib) }}
+{{- if .Values.backendStack.enabled }}
+{{- $what = printf "%s and the app job stream (IE_CONTROLLER_APP_JOBS_MAX_BYTES, %.0f MiB) together take" $what (divf (float64 $jobs) $mib) }}
+{{- else }}
+{{- $what = printf "%s takes" $what }}
+{{- end }}
+{{- /* The smallest volume that holds them: the purge stream grows with the
+       volume (half of it) unless controller.env sets it. */ -}}
+{{- $need := divf $sum 0.7 }}
+{{- if not (hasKey $cenv "IE_CONTROLLER_PURGE_MAX_BYTES") }}
+{{- $need = divf (float64 $jobs) 0.2 }}
+{{- end }}
+{{- fail (printf "\n\nImageEngine: %s %.0f MiB of NATS's volume, more than the 70%% of nats.persistence.size (%s, %.0f MiB) they may use: NATS keeps 20%% of the volume for itself and the configuration needs the rest. NATS would refuse to reserve the streams, and the Controller would never become ready. Raise nats.persistence.size to at least %.0fMi, or lower the limits under controller.env. See docs/CONTROLLER.md, \"NATS\"." $what (divf $sum $mib) (toString .Values.nats.persistence.size) (divf $max $mib) (ceil (divf $need $mib))) }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- if .Values.backendStack.enabled }}
+{{- $penv := default (dict) .Values.processor.env }}
+{{- $writeRaw := dig "IE_PROCESSOR_HTTP_WRITE_TIMEOUT" "15m" $penv }}
+{{- $jobRaw := dig "IE_PROCESSOR_JOB_TIMEOUT" "900s" $penv }}
+{{- if and (not (kindIs "map" $writeRaw)) (not (kindIs "map" $jobRaw)) }}
+{{- $write := include "imageengine.durationSeconds" $writeRaw }}
+{{- $job := include "imageengine.durationSeconds" $jobRaw }}
+{{- if and $write $job (gt (float64 $write) 0.0) (lt (float64 $write) (float64 $job)) }}
+{{- fail (printf "\n\nImageEngine: processor.env.IE_PROCESSOR_HTTP_WRITE_TIMEOUT (%s) is shorter than IE_PROCESSOR_JOB_TIMEOUT (%s). The write timeout counts from the start of a request, so the Processor would cut off its answer to a job with apps before the job's deadline, and the backend would get no answer at all. Set the write timeout to at least the job timeout plus a minute (the chart's default is 16m for the default job timeout of 900s), or lower IE_PROCESSOR_JOB_TIMEOUT. See docs/APPS.md, \"Time limits\"." (toString $writeRaw) (toString $jobRaw)) }}
+{{- end }}
+{{- end }}
+{{- end }}

@@ -10,7 +10,11 @@ spec:
   strategy:
     type: RollingUpdate
     rollingUpdate:
-      maxUnavailable: 1
+      # Surge only: an old pod is removed only once its replacement is ready.
+      # A new backend is not ready until it has the origin configuration from
+      # NATS (on an upgrade from a chart before 1.13.0, until NATS and the
+      # Controller are up), so the old pods keep serving meanwhile.
+      maxUnavailable: 0
       maxSurge: 1
   selector:
     matchLabels:
@@ -21,6 +25,9 @@ spec:
       labels:
         app: {{ include "imageengine.name" . }}
         tier: backend
+        # Not in the (immutable) Deployment selector; lets the chart's
+        # NetworkPolicies select only this release's backends.
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
       {{- with .Values.backend.podAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
@@ -70,45 +77,85 @@ spec:
           resources:
             {{- toYaml .Values.backend.resources | nindent 12 }}
           ports:
+            # Images, from Varnish (or remote frontends on a backend-only
+            # install), through the <release>-backend Service.
             - containerPort: 8000
               name: http
+            # The direct API: uploads (POST /api/v1/upload) for services
+            # inside the cluster, through the ClusterIP Service
+            # <release>-backend-direct only. It has no authentication: never
+            # put it behind an Ingress, a route, a gateway or a load balancer
+            # (docs/APPS.md, "Uploads").
+            - containerPort: 9190
+              name: direct
+            # Metrics, and the administrative routes (log level, origin
+            # return), which no chart Service publishes.
             - containerPort: 9464
               name: metrics
+          # Readiness: 503 until the origin configuration has arrived from
+          # NATS (or the Controller), which can take long; once ready it stays
+          # ready through NATS outages. Never use /api/v1/health for liveness
+          # or startup: waiting for configuration must not restart the pod.
           readinessProbe:
             httpGet:
               path: /api/v1/health
               port: 8000
             initialDelaySeconds: 5
             periodSeconds: 10
+          # Liveness: /api/v1/live answers 200 whenever the process serves
+          # HTTP, and never depends on NATS.
+          startupProbe:
+            httpGet:
+              path: /api/v1/live
+              port: 8000
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet:
+              path: /api/v1/live
+              port: 8000
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
           env:
             - name: IE_BACKEND_BIND_HOSTPORT
               value: "0.0.0.0:8000"
+            - name: IE_BACKEND_DIRECT_BIND_HOSTPORT
+              value: "0.0.0.0:9190"
             - name: IE_ORIGINFETCHER_URL
               value: "http://{{ include "imageengine.fullname" . }}-fetcher:80"
             - name: IE_PROCESSOR_URL
-              value: "http://{{ include "imageengine.fullname" . }}-processor:80"
+              value: {{ include "imageengine.processorUrl" . | quote }}
             # OSC sharding client: one OSC{N}_HOST per cache shard (see helper)
             {{- include "imageengine.oscShardEnv" . | nindent 12 }}
-            {{- $backendEnv := default (dict) .Values.backend.env }}
-            # Secrets
-            {{- include "imageengine.secretEnv" (dict "name" "IE_BACKEND_IMAGEENGINE_API_KEY" "secret" "ie-kube-api-key" "key" "KEY" "env" $backendEnv) | nindent 12 }}
-            {{- /* $(IE_BACKEND_IMAGEENGINE_API_KEY) only resolves against a var defined
-                   EARLIER in this list. An operator-supplied one renders further down
-                   (with the rest of backend.env), so skip this fallback in that case
-                   instead of emitting an unresolvable literal. */}}
-            {{- if not (hasKey $backendEnv "IE_BACKEND_IMAGEENGINE_API_KEY") }}
-            {{- include "imageengine.derivedEnv" (dict "name" "ORIGINCONF_EMITTER_CHANNEL_KEY" "value" "api-key:$(IE_BACKEND_IMAGEENGINE_API_KEY)" "env" $backendEnv) | nindent 12 }}
-            {{- end }}
-            - name: IE_BACKEND_IMAGEENGINE_API_URL
-              value: {{ .Values.imageengine.imageEngineApiUrl | quote }}
-            - name: IE_BACKEND_IMAGEENGINE_API_TIMEOUT
-              value: "10s"
+            {{- $backendEnv := dict }}{{- include "imageengine.keptEnv" (dict "ctx" $ "component" "backend" "out" $backendEnv) }}
+            {{- /* The job deadline sizes an upload's wait: the Processor's,
+                   unless backend.env sets the backend's own. */ -}}
+            {{- $processorEnv := dict }}{{- include "imageengine.keptEnv" (dict "ctx" $ "component" "processor" "out" $processorEnv) }}
+            {{- if and (hasKey $processorEnv "IE_PROCESSOR_JOB_TIMEOUT") (not (hasKey $backendEnv "IE_PROCESSOR_JOB_TIMEOUT")) }}{{ $_ := set $backendEnv "IE_PROCESSOR_JOB_TIMEOUT" (get $processorEnv "IE_PROCESSOR_JOB_TIMEOUT") }}{{ end }}
+            # Origin configuration and credentials: this release's NATS, and its
+            # Controller's internal listener for a snapshot when NATS is down at
+            # start. The credential keys decrypt origin credentials; only the
+            # backend and the Controller mount them.
+            {{- include "imageengine.natsEnv" (dict "ctx" $ "prefix" "IE_BACKEND" "role" "backend" "env" $backendEnv) | nindent 12 }}
+            {{- include "imageengine.derivedEnv" (dict "name" "IE_BACKEND_CONTROLLER_URL" "value" (include "imageengine.controllerUrl" .) "env" $backendEnv) | nindent 12 }}
+            {{- include "imageengine.derivedEnv" (dict "name" "IE_BACKEND_CREDENTIAL_KEYS_DIR" "value" "/etc/imageengine/credential-keys" "env" $backendEnv) | nindent 12 }}
             {{- include "imageengine.derivedEnv" (dict "name" "IE_BACKEND_SENTRY_DSN" "value" .Values.sentry.BACKEND_DSN "env" $backendEnv) | nindent 12 }}
             # Env vars for statistics
             {{- include "imageengine.identityEnv" $ | nindent 12 }}
             {{- include "imageengine.derivedEnv" (dict "name" "IE_BACKEND_SENTRY_ENV" "value" (include "imageengine.appEnv" $) "env" $backendEnv) | nindent 12 }}
-            {{- include "imageengine.derivedEnv" (dict "name" "ORIGINCONF_EMITTER_SERVER" "value" $.Values.imageengine.emitterServer "env" $backendEnv) | nindent 12 }}
             {{- include "imageengine.otelEnv" (dict "ctx" $ "enableVar" "IE_BACKEND_OTEL_ENABLED") | nindent 12 }}
-            # Env vars below this line are from values.yaml
+            # Env vars below this line are from values.yaml (backend.env, and
+            # IE_PROCESSOR_JOB_TIMEOUT from processor.env)
             {{- include "imageengine.renderEnv" $backendEnv | nindent 12 }}
+          volumeMounts:
+            - name: credential-keys
+              mountPath: /etc/imageengine/credential-keys
+              readOnly: true
+      volumes:
+        # Until the bootstrap Job has created this Secret, the pod waits in
+        # ContainerCreating; it starts once the Secret exists.
+        - name: credential-keys
+          secret:
+            secretName: {{ include "imageengine.credentialKeysSecret" . }}
 {{- end }}

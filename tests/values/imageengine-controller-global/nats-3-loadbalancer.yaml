@@ -1,0 +1,12 @@
+nats:
+  replicas: 3
+  metrics:
+    exporter:
+      enabled: true
+controller:
+  replicaCount: 2
+link:
+  service:
+    type: LoadBalancer
+    loadBalancerSourceRanges: [203.0.113.0/24]
+    externalTrafficPolicy: Local

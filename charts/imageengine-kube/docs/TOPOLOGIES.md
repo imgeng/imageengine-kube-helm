@@ -23,16 +23,25 @@ Two toggles select the topology (both default `true`):
 |---|---|---|
 | `frontend.enabled: true`, `backendStack.enabled: true` | Everything (default) | The normal single-cluster install |
 | `frontend.enabled: true`, `backendStack.enabled: false` | edge + Varnish only | Regional frontend PoPs pointing at a remote backend |
-| `frontend.enabled: false`, `backendStack.enabled: true` | backend + fetcher + processor + OSC only | The central backend stack that serves remote frontends |
+| `frontend.enabled: false`, `backendStack.enabled: true` | backend + fetcher + processor + OSC + app worker only | The central backend stack that serves remote frontends |
 
 At least one tier must be enabled — disabling both is rejected at install time.
 
 `frontend.enabled` gates the edge Deployment, the Varnish StatefulSet, their
 Services, the Varnish PodDisruptionBudget/PriorityClass, and the carbon.txt
-ConfigMap. `backendStack.enabled` gates backend + fetcher + processor + OSC,
-their Services, the component autoscalers, and the OSC PDB/PriorityClass.
-Component-level tuning stays where it always was (`edge:`, `varnish:`,
-`backend:`, `fetcher:`, `processor:`, `objectStorageCache:`).
+ConfigMap. `backendStack.enabled` gates backend + fetcher + processor + OSC
+and the app worker ([APPS.md](APPS.md)), their Services, the component
+autoscalers, and the OSC PDB/PriorityClass. Apps run where the backend runs:
+register them with the backend release's Controller. Component-level tuning
+stays where it always was (`edge:`, `varnish:`, `backend:`, `fetcher:`,
+`processor:`, `objectStorageCache:`, `appWorker:`).
+
+Every topology also renders its own **Controller and NATS**
+([CONTROLLER.md](CONTROLLER.md)), including a NATS volume. A frontend-only
+release's edge reads its configuration from that release's NATS, never from
+the backend release's, and the other way round. The releases share no
+configuration path, so either can be upgraded or lost without the other
+losing its configuration.
 
 ## The multi-region split
 
@@ -97,7 +106,10 @@ generates Varnish's backend VCL. Behavior worth knowing:
 - **Health probing.** Varnish probes each resolved backend at
   `GET /api/v1/health` (expects `200`, plain HTTP). Behind an LB it probes the
   **LB endpoints**, not individual backend pods, so the LB must forward
-  `/api/v1/health` to a healthy backend. If the whole backend is unreachable,
+  `/api/v1/health` to a healthy backend. A backend pod answers it with `503`
+  until it has its origin configuration from the backend cluster's Controller
+  (see [CONTROLLER.md](CONTROLLER.md)), and Kubernetes keeps it out of the
+  Service until then. If the whole backend is unreachable,
   the frontend fails **closed** and returns `503` — a down backend is a `503`,
   not a silent success. (In the ImageEngine architecture repo this is documented
   in `docs/operations/frontend-status-codes.md`.)
@@ -131,9 +143,11 @@ See [`examples/values-backend-only.yaml`](../examples/values-backend-only.yaml).
 
 This is the one thing you must get right when exposing the backend:
 
-- The backend's single listener (`:8000`) serves **both** the data plane **and
-  unauthenticated admin endpoints** (`POST /api/v1/loglevel`,
-  `POST /api/v1/originreturn`). Anyone who can reach the LB can toggle those.
+- The backend serves **every engine's images to whoever reaches it**, without
+  the edge's WAF, admission control or quotas in front. (Its administrative
+  routes, log level and origin return, are on its metrics port, 9464, and its
+  unauthenticated upload API on port 9190; the backend Service publishes
+  neither. Keep it that way.)
 - Open-source Varnish **cannot originate TLS** to a backend, so frontend →
   backend traffic is **plain HTTP**. TLS-terminating something in front of the
   backend does not help the remote Varnish tiers.
@@ -152,8 +166,8 @@ private LB where your platform allows it.
 
 **The same warning applies to an Ingress.** On a backend-only install
 `ingress.enabled: true` points the Ingress at the backend Service (there is no
-edge to target), so the Ingress fronts that same unauthenticated, plain-HTTP
-listener. `httpRoute.enabled: true` does the same through your Gateway. Worse, the chart's provider presets are edge-oriented: with
+edge to target), so the Ingress fronts that same plain-HTTP image listener,
+open to anyone the Ingress lets in. `httpRoute.enabled: true` does the same through your Gateway. Worse, the chart's provider presets are edge-oriented: with
 `provider: aws`, for example, the generated Ingress inherits
 `alb.ingress.kubernetes.io/scheme: internet-facing`, which would publish the
 backend to the internet. A backend-only Ingress is rarely useful anyway (Varnish
@@ -163,15 +177,25 @@ internal/private (e.g. override the scheme annotation and/or restrict source
 ranges at the controller) — the chart warns at install time when a backend-only
 Ingress is enabled, but does not rewrite your annotations for you.
 
-## What does *not* change across regions
+## How configuration and purges reach every region
 
-Purge/ban and live-config propagation are **emitter-based and
-topology-independent**. Every frontend (in any region) subscribes to the
-`frontend/settings` and `frontend/purge` channels; OSC subscribes to
-`origin-cache/purge`; the backend subscribes to `origin-conf/changes` — all over
-the shared emitter broker (`imageengine.emitterServer`). A purge issued from the
-control plane reaches every regional frontend automatically. Splitting the
-pipeline requires **no** invalidation rewiring.
+Each release has its own Controller and NATS. How they stay in step depends on
+the Controller's mode:
+
+- **Web-managed** (the default): every release's Controller follows the same
+  ImageEngine Control Panel. Each reads the configuration from the ImageEngine
+  API and receives changes and purges from the shared emitter broker
+  (`imageengine.emitterServer`), then hands them to its own release's
+  components through its own NATS. A purge issued from the Control Panel reaches
+  every regional frontend and the central backend stack automatically.
+  Splitting the pipeline requires **no** invalidation rewiring.
+- **Unmanaged**: each release's Controller holds its own configuration. To
+  configure several releases from one place, register them with a global
+  Controller ([imageengine-controller-global chart](../../imageengine-controller-global/README.md)),
+  which then sends the same configuration and purges to each of them.
+
+A frontend-only Controller discards origin credentials: only a release with a
+backend stack needs them.
 
 ## Running both tiers in one cluster (two releases)
 

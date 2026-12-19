@@ -1,0 +1,28 @@
+apiVersion: v2
+name: imageengine-controller-global
+description: ImageEngine global Controller - one place to configure many ImageEngine Kube clusters
+type: application
+version: 0.1.0
+appVersion: "1.3.2"
+kubeVersion: ">=1.30.0-0"
+home: https://imageengine.io
+sources:
+  - https://kube.imageengine.io
+  - https://github.com/imgeng/imageengine-kube-helm
+icon: https://imageengine.io/favicon.ico
+keywords:
+  - image-optimization
+  - image-cdn
+  - imageengine
+  - nats
+maintainers:
+  - name: ScientiaMobile
+    email: support@scientiamobile.com
+    url: https://www.scientiamobile.com
+annotations:
+  artifacthub.io/signKey: |
+    fingerprint: C3A55111ED91FEDE4A82A4B4463266060957C4B3
+    url: https://kube.imageengine.io/pubkey.asc
+  artifacthub.io/changes: |
+    - kind: added
+      description: "First release: the ImageEngine global Controller (Controller 1.3.2) with its own NATS. ImageEngine Kube clusters register with it and take their configuration from it; operators configure it through its REST API, web UI or MCP endpoint (reached by kubectl port-forward), or point it at the ImageEngine Control Panel (controller.mode: web-managed). Clusters reach it on its TLS link listener, published by a Service, a LoadBalancer or an Ingress."
