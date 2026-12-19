@@ -13,6 +13,7 @@ no request calls an app, and the app worker waits idle.
 - [Deploying an app](#deploying-an-app)
 - [Registering it and enabling it for an engine](#registering-it-and-enabling-it-for-an-engine)
 - [Using it in a URL](#using-it-in-a-url)
+- [Out-of-band steps](#out-of-band-steps)
 - [Uploads](#uploads)
 - [Time limits](#time-limits)
 - [Network policies](#network-policies)
@@ -26,8 +27,8 @@ no request calls an app, and the app worker waits idle.
 |---|---|
 | Backend | Reads which apps each engine has, plans which ones a request runs, serves uploads on its direct API |
 | Processor | Calls the apps that work on a request's image, within their time limits and failure policy |
-| App worker (`<release>-app-worker`) | Calls the apps that asked to see each stored origin image (an `origin_stored` hook), retries them, and stores their answers beside the image in the object storage cache |
-| Controller | Validates and stores app registrations and each engine's list of apps; creates the app job stream in NATS |
+| App worker (`<release>-app-worker`) | Calls the apps that asked to see each stored origin image (an `origin_stored` hook), and the apps of [out-of-band steps](#out-of-band-steps); retries them, and stores their answers beside the image in the object storage cache |
+| Controller | Validates and stores app registrations and each engine's list of apps; creates the app job stream in NATS, its three consumers (`events`, `jobs`, `transforms`) and the app worker's lease bucket (`ie_app_leases`) |
 
 The app worker is a second program of the backend image, so it adds no image to the
 chart's release. It runs one replica (`appWorker.replicaCount`) wherever the backend
@@ -226,6 +227,31 @@ stage run.
 Removing an app also takes it out of every engine's list. Images already in the cache
 keep what the app did until they expire or are purged.
 
+**Outputs an engine's settings turn off.** A manifest may map a metadata key it writes
+to one of its `bool` settings (`outputs_enabled_by`), for example a classifier whose
+`moderation` setting turns its moderation result on or off. An engine that sets it to
+`false` gets the app without that key, and an answer that writes it anyway is refused
+whole. When an enabled app reads a key that no enabled app of the engine writes with
+the engine's settings, `PUT /api/v1/engines/{engine}/apps` still succeeds and answers
+a warning naming the key. Turning a key off deletes nothing already stored.
+
+**The operator client.** The Controller image also holds a command-line client of the
+same REST API, `ie-controller`. Run it in the Controller's pod, where it reaches the
+API on the pod's loopback address with no port-forward:
+
+```bash
+kubectl -n imageengine exec deploy/imageengine-kube-controller -- ie-controller apps list
+kubectl -n imageengine exec deploy/imageengine-kube-controller -- \
+  ie-controller apps register http://acme-watermark.imageengine-apps.svc:8080 --engine <engine>
+```
+
+Its flags take two dashes (`--engine`, `--engine=<engine>`); the single-dash form
+(`-engine`) is refused. `ie-controller apps verify <url>` checks a running app against
+the app contract without registering it. An app that writes the standard moderation
+result needs `--moderation-policy` with the categories its settings select
+(`--moderation-policy explicit,violence`), and `--set key=value` gives the engine's
+settings for the app.
+
 **Which section an app goes to.** On an unmanaged Controller (`controller.mode:
 unmanaged`) you own the whole configuration, apps included. On a web-managed Controller
 (the default) the apps you register here are *side-loaded*: they belong to this
@@ -264,6 +290,31 @@ time or answers an error (`on_failure`):
   no-store`. ImageEngine never delivers the original image instead, since that is what
   such an app (a required watermark, a privacy filter) is there to prevent.
 
+## Out-of-band steps
+
+An app that changes the image before ImageEngine transforms it (a `pre_transform` hook
+that changes the bytes and whose result may be cached) may say in its manifest that it
+can run **out-of-band**: slow work, such as generating an image, that should not hold a
+visitor's request. The engine chooses it per app
+(`hook_overrides.pre_transform.execution: out-of-band` in its list of apps, or the
+manifest's default). Then:
+
+1. The first request for the image is not held: the backend serves it **without the
+   step**, with the short cache lifetime, `imgeng-img-status: provisional` and
+   `imgeng-provisional: ?1;reason=pending;retry=<seconds>`, and queues a job. An app
+   with `on_failure: fail` is answered 503 with `Retry-After` instead.
+2. The app worker runs the job (`IE_APPWORKER_TRANSFORM_CONCURRENCY` at once per pod,
+   beside the analysis jobs) and stores the app's result in the object storage cache.
+   Each job takes a lease in the NATS bucket `ie_app_leases`, so two workers never run
+   the same one.
+3. Requests after that use the stored result, as for any cached step.
+
+An app that refuses a job, answers what the contract does not allow, or fails on every
+retry leaves a failure marker for `IE_APPWORKER_FAILURE_TTL` (1 h), so requests stop
+queueing it; the step's `on_failure` applies meanwhile. Uploads, and origins that are
+not stored, always run the step in the request. Nothing changes for an engine until it
+enables such an app.
+
 ## Uploads
 
 The backend's **direct API** takes an image in the request instead of fetching it from
@@ -295,6 +346,23 @@ the best of the image types your `Accept` header names; otherwise (no `Accept`, 
 Directives are checked strictly here: one without a value (`/wm` alone) is refused with
 412, where a request through the edge would ignore it and name it in the
 `imgeng-warning` header.
+
+**What the apps found.** Add `inspect=true` to see what the engine's apps did with the
+image:
+
+```bash
+curl -sS -o answer.multipart -D - \
+  -F object=@photo.jpg \
+  'http://imageengine-kube-backend-direct.imageengine.svc:9190/api/v1/upload?engine=<engine>&inspect=true'
+```
+
+A 200 is then `multipart/form-data` with two parts: `inspection` (JSON: the uploaded
+image's type, size and dimensions, the metadata the apps wrote, the directives they
+asked for, each step's outcome, and the delivered image's type, size and dimensions)
+and `object` (the image). When a gate refuses the image, the 403 is JSON with the same
+document and the gate that refused. The Controller's Try directives page uses it to
+draw what the apps found over the image. `inspect` is `true` or `false`; any other value
+is refused with 400.
 
 | Status | When |
 |---|---|
@@ -328,6 +396,7 @@ ClusterIP Service `<release>-backend-direct`, port 9190.
 | The edge's wait for an image | 75 s | `edge.env.EDGE_VARNISH_RESPONSE_TIMEOUT` |
 | An upload's wait | Up to the job's 900 s | |
 | The Processor's HTTP write timeout | 16 min | `processor.env.IE_PROCESSOR_HTTP_WRITE_TIMEOUT` |
+| One call of an [out-of-band step](#out-of-band-steps) in the app worker | The app's `timeout_seconds`, at most 1800 s | `appWorker.env.IE_APPWORKER_TRANSFORM_TIMEOUT_MAX` |
 
 - An image request whose apps take longer than the backend's 60 s is answered 504
   with `Cache-Control: no-store`. The job carries on in the Processor and stores its
@@ -437,12 +506,16 @@ The app worker is scraped like every other pod (`tier="app-worker"`; see
 
 | Metric | Labels | |
 |---|---|---|
-| `imageengine_appworker_jobs_total` | `engine`, `app_id`, `outcome` | Deliveries of jobs by outcome: `done`, `stale`, `refused`, `invalid_response`, `retried`, `dropped`, `cancelled`, `not_applicable` |
+| `imageengine_appworker_jobs_total` | `engine`, `app_id`, `stage`, `outcome` | Deliveries of jobs by outcome: `done`, `stale`, `refused`, `invalid_response`, `retried`, `dropped`, `cancelled`, `not_applicable`, `waiting` (another worker holds the job's lease) |
 | `imageengine_appworker_job_duration_seconds` | `app_id` | Time of one delivery of a job |
+| `imageengine_appworker_job_age_seconds` | `app_id`, `stage` | From when a job was queued to its end |
+| `imageengine_appworker_leases_held` | | Out-of-band jobs a pod is running |
 | `imageengine_appworker_events_total` | `result` | Storage events read: `published`, `retried`, `dropped`, `invalid` |
-| `imageengine_processor_hook_calls_total` | `app_id`, `stage`, `outcome` | The Processor's calls of apps: `ok`, `cached`, `not_applicable`, `skipped` |
+| `imageengine_processor_hook_calls_total` | `app_id`, `stage`, `outcome` | The Processor's calls of apps: `ok`, `cached`, `not_applicable`, `skipped`, `pending` (an out-of-band step not made yet) |
 | `imageengine_processor_hook_duration_seconds` | `app_id`, `stage` | |
 | `imageengine_backend_app_events_total` | `engine`, `result` | Stored images announced to the app worker: `published`, `refused`, `error` |
+| `imageengine_backend_app_transform_jobs_total` | `engine`, `app_id`, `result` | Out-of-band jobs queued: `published`, `refused`, `error`, `suppressed` |
+| `imageengine_backend_app_stand_ins_total` | `reason` | Images served without a step that is not made yet |
 
 **Alert on dropped jobs**: an app that gave up on an image after every retry. The
 image's key is in the app worker's log.
@@ -467,6 +540,7 @@ changed in each component's `env` map.
 | Backend | `IE_BACKEND_UPLOAD_MAX_BYTES` | `209715200` (200 MiB) | The largest upload |
 | Backend | `IE_BACKEND_UPLOAD_MAX_CONCURRENT` | `4` | Uploads running at once; each is held in memory. Over it an upload is answered 503 with `Retry-After` |
 | Backend | `IE_PROCESSOR_JOB_TIMEOUT` | `900s` | How long an upload waits for its job. The chart copies `processor.env`'s value unless `backend.env` sets its own |
+| Backend | `IE_BACKEND_APP_JOB_SUPPRESS` | `5m` | How long a backend pod holds back queueing the same out-of-band job again |
 | Processor | `IE_PROCESSOR_JOB_TIMEOUT` | `900s` | See [Time limits](#time-limits) |
 | Processor | `IE_PROCESSOR_HOOK_TIMEOUT_MAX` | `600s` | |
 | Processor | `IE_PROCESSOR_HTTP_WRITE_TIMEOUT` | `16m` (chart) | Not shorter than the job timeout |
@@ -481,7 +555,13 @@ changed in each component's `env` map.
 | App worker | `IE_APPWORKER_NATS_URL`, `IE_APPWORKER_NATS_USER`, `IE_APPWORKER_NATS_PASSWORD` | This release's NATS, user `appworker` | Set by the chart (the password is the `appworker` key of the NATS auth Secret) |
 | App worker | `IE_APPWORKER_METRICS_ADDR` | `0.0.0.0:9464` | Set by the chart. `/metrics`, `/api/v1/health` (readiness: 503 until the app lists have loaded from NATS) and `/api/v1/live` (liveness) |
 | App worker | `IE_APPWORKER_LOGLEVEL` | `info` | |
-| App worker | `IE_APPWORKER_CONCURRENCY` | `8` | Jobs one pod runs at once |
+| App worker | `IE_APPWORKER_CONCURRENCY` | `8` | Analysis jobs one pod runs at once |
+| App worker | `IE_APPWORKER_TRANSFORM_CONCURRENCY` | `2` | Out-of-band jobs one pod runs at once, beside the analysis jobs. Each holds its input and the app's answer in memory: raise `appWorker.resources.limits.memory` with it |
+| App worker | `IE_APPWORKER_TRANSFORM_TIMEOUT_MAX` | `1800s` | The longest one call of an out-of-band step may take |
+| App worker | `IE_APPWORKER_TRANSFORM_RESPONSE_MAX_BYTES` | `209715200` (200 MiB) | The largest answer of an out-of-band step |
+| App worker | `IE_APPWORKER_MAX_PIXELS` | `50000000` | The most pixels of an image an out-of-band step returns. The chart copies `processor.env`'s `IE_PROCESSOR_HOOK_MAX_PIXELS` unless `appWorker.env` sets its own |
+| App worker | `IE_APPWORKER_FAILURE_TTL` | `1h` | How long a failed out-of-band job keeps requests from queueing it again |
+| App worker | `IE_APPWORKER_MAX_CALLS_PER_APP` | `8` | Calls in flight to one app per pod, across both kinds of job |
 | App worker | `IE_APPWORKER_HOOK_TIMEOUT_MAX` | `600s` | The longest an app's call may take, whatever its manifest asks |
 | App worker | `IE_APPWORKER_RESPONSE_MAX_BYTES` | `1048576` (1 MiB) | The largest answer an app may give |
 | App worker | `IE_APPWORKER_METADATA_VALUE_MAX_BYTES` | `65536` | The largest value an app may store beside an image |
@@ -502,8 +582,9 @@ that together take more than 70% of the volume. At the default 2Gi there is ampl
 ## Upgrading and the NATS auth Secret
 
 The app worker connects to NATS as its own role, `appworker`, with the key
-`appworker` of the NATS auth Secret. It can read the app lists and work the app job
-stream, and nothing else: no origin configuration or credentials.
+`appworker` of the NATS auth Secret. It can read the app lists, work the app job
+stream's three consumers and keep its leases in `ie_app_leases`, and nothing else: no
+origin configuration or credentials.
 
 - **The generated Secret** (the default): the bootstrap Job adds the `appworker` key
   before the install or upgrade, and changes no other key. Nothing to do.

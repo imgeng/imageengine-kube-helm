@@ -67,9 +67,23 @@ kubectl -n imageengine port-forward deploy/<release>-imageengine-kube-controller
 | MCP endpoint | `http://localhost:8080/mcp` |
 | Log level | `http://localhost:8080/api/v1/loglevel` (`GET`, or `POST ?level=debug`) |
 
-Anyone who can port-forward to the Controller pod can change the whole
-deployment's configuration. Control this with Kubernetes RBAC on the
-`pods/portforward` subresource in the release namespace.
+The Controller image also holds `ie-controller`, a command-line client of
+the REST API. Run in the Controller's pod, it reaches the loopback listener
+with no port-forward:
+
+```bash
+kubectl -n imageengine exec deploy/<release>-imageengine-kube-controller -- ie-controller status
+kubectl -n imageengine exec deploy/<release>-imageengine-kube-controller -- ie-controller engines list
+```
+
+Its commands are `status`, `engines`, `apps` and `purge` (`ie-controller
+help`). Flags take two dashes (`--engine`, `--engine=<engine>`, `--json`);
+the single-dash form (`-engine`) is refused with a hint. Scripts written for
+Controller 1.3.1 or earlier that use single dashes need changing.
+
+Anyone who can port-forward to the Controller pod, or exec in it, can change
+the whole deployment's configuration. Control this with Kubernetes RBAC on the
+`pods/portforward` and `pods/exec` subresources in the release namespace.
 
 ### Turning interfaces off
 
@@ -241,9 +255,12 @@ Keep that file as safe as the credentials themselves.
 - Each role may do only what it needs: the edge reads `ie_params`, `ie_waf` and
   `ie_origin` and the delivery purges; the backend reads `ie_origin`,
   `ie_origin_secrets`, `ie_apps` and `ie_sideapps`, and publishes apps' storage
-  events; the object storage cache reads the object purges; the app worker
-  reads `ie_apps` and `ie_sideapps` and works the two consumers of the app job
-  stream, which it can neither create nor change. Only the Controller writes
+  events and the jobs of re-analysis and out-of-band steps; the object storage
+  cache reads the object purges; the app worker reads `ie_apps` and
+  `ie_sideapps`, works the three consumers of the app job stream (`events`,
+  `jobs`, `transforms`), which it can neither create nor change, and keeps its
+  leases on out-of-band jobs in `ie_app_leases`, the one bucket a component
+  may write, which holds no configuration. Only the Controller writes
   configuration. Each role can read only its own replies, so the edge, the
   object storage cache and the app worker can never read origin credentials.
 - NATS is reached only inside the cluster, through the `<fullname>-nats`
@@ -267,7 +284,11 @@ Keep that file as safe as the credentials themselves.
   volume (`objectStorageCache.persistence`). That is what lets a restarted
   shard replay exactly the purges it missed. A shard without that file (a new
   shard, the first start after upgrading from chart 1.12, or a shard without
-  persistence) replays the purges stored since it started, minus 10 minutes.
+  persistence) replays the purges stored since it started, minus 20 minutes
+  (`OSC_PURGE_REPLAY_MARGIN`): the Processor's 900 s job deadline plus room
+  for the restart and clock skew. If you raise `IE_PROCESSOR_JOB_TIMEOUT`,
+  raise `objectStorageCache.env.OSC_PURGE_REPLAY_MARGIN` with it (at least
+  `10m`, or the object storage cache does not start).
 - Raising `OSC_MAX_TTL` above 90 days (its default is `2160h`, 90 days) keeps
   objects longer, but does not extend purge replay: a shard that is away for
   longer than 90 days misses the purges older than that.
@@ -351,6 +372,12 @@ What else changes on upgrade:
   administrative routes (log level, origin return) move from its image port
   (8000) to its metrics port (9464). Nothing calls an app until you register
   one; see [APPS.md](APPS.md).
+- **Going back to an earlier Controller.** Controller 1.3.2 adds a third
+  consumer, `transforms`, to the app job stream and narrows the `jobs`
+  consumer to the jobs it runs. A Controller 1.3.1 or earlier does not become
+  ready beside that consumer: before you roll the Controller image back,
+  remove it (`nats consumer rm IE_APP_JOBS transforms`, as the `controller`
+  NATS user).
 
 ### What you see during the upgrade
 

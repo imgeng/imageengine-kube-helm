@@ -1322,6 +1322,11 @@ objectStorageCache:
     OSC_LOGLEVEL: info
     # max time in cache, default:2160h (90 days)
     OSC_MAX_TTL: 2160h
+    # How far before its start a pod with no recorded purge position replays
+    # the purge stream: at least the Processor's IE_PROCESSOR_JOB_TIMEOUT
+    # plus 5 minutes, and not under 10m (docs/CONTROLLER.md, "Purges").
+    # default:20m
+    # OSC_PURGE_REPLAY_MARGIN: 20m
     # The maximum number of operating system threads that the OSC can use. Default 20000
     # OSC_MAXTHREADS: 20000
     # FileSystem env variables. OSC_FS_STORAGE_PATH is derived from
