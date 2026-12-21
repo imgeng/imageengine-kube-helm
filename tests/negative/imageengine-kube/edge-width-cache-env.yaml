@@ -1,0 +1,5 @@
+# The natural-width cache switch is set by edge.naturalWidthCache.enabled
+# only; the chart refuses it under edge.env.
+edge:
+  env:
+    EDGE_WIDTH_CACHE_ENABLED: "false"

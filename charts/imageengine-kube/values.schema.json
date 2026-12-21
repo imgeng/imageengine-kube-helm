@@ -362,6 +362,14 @@
       "properties": {
         "replicaCount": { "type": "integer", "minimum": 0 },
         "env": { "$ref": "#/definitions/envMap" },
+        "naturalWidthCache": {
+          "type": "object",
+          "description": "The edge's natural-width cache (EDGE_WIDTH_CACHE_ENABLED). On by default; turn it off only on a frontend that can't mirror the backend's size-changing ImageEngine Apps. See docs/CUSTOMIZATIONS.md.",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" }
+          }
+        },
         "warmStart": {
           "type": "object",
           "properties": {

@@ -24,6 +24,13 @@ OPERATOR_PORT = 8080
 # The Controller ports a Service may publish.
 CONTROLLER_PUBLISHABLE = {"internal", "link", 8081, 8443}
 
+# The only buckets a component role may write (imageengine-lib
+# ielib/configfeed/PERMISSIONS.md); neither holds configuration.
+KV_WRITERS = {
+    "backend": ("$KV.ie_app_budget.>",),
+    "appworker": ("$KV.ie_app_leases.>", "$KV.ie_app_budget.>"),
+}
+
 # The component pods of the imageengine-kube chart, by tier label, and the
 # NATS role each connects as.
 COMPONENT_ROLES = {"edge": "edge", "backend": "backend", "object-storage": "osc", "app-worker": "appworker"}
@@ -442,6 +449,16 @@ def main():
         if "processor" in job and backend_env and not backend_own and job.get("backend") != job["processor"]:
             problem("backend: IE_PROCESSOR_JOB_TIMEOUT is %r, the Processor's is %r" % (job.get("backend"), job["processor"]))
 
+        # The edge's natural-width cache switch is always explicit, and is the
+        # test set's edge.naturalWidthCache.enabled (true when not set).
+        cache_on = (test_values.get("edge") or {}).get("naturalWidthCache", {}).get("enabled", True) is not False
+        for d, spec, labels in workloads:
+            if labels.get("tier") != "edge":
+                continue
+            got = [e.get("value") for c in spec.get("containers") or [] for e in env_of(c) if e["name"] == "EDGE_WIDTH_CACHE_ENABLED"]
+            if got != ["true" if cache_on else "false"]:
+                problem("%s: EDGE_WIDTH_CACHE_ENABLED is %r, want %r" % (d["metadata"]["name"], got, "true" if cache_on else "false"))
+
         # The backend's direct API and admin port.
         backend_labels = [labels for _, _, labels in workloads if labels.get("tier") == "backend"]
         direct = "%s-backend-direct" % fullname
@@ -489,9 +506,10 @@ def main():
                 problem("%s: NATS passwords in the environment %s, the configuration names %s" % (d["metadata"]["name"], sorted(have), sorted(wanted)))
 
         # Only the Controller writes configuration: no component role may
-        # publish to $KV.> except the app worker to its leases bucket
-        # (imageengine-lib PERMISSIONS.md, ADR 0036), and each subscribes to
-        # its own inbox only.
+        # publish to $KV.> except the app worker to its leases bucket (ADR
+        # 0036) and the app worker and the backend to the analysis budget
+        # (imageengine-lib PERMISSIONS.md), and each subscribes to its own
+        # inbox only.
         for d in docs:
             if d.get("kind") != "ConfigMap" or not d["metadata"]["name"].endswith("-nats-config"):
                 continue
@@ -499,7 +517,7 @@ def main():
             for m in re.finditer(r"\{user: (\w+), password: [^,\n]+, permissions: \{\s*publish: \{allow: \[(.*?)\]\}\s*subscribe: \{allow: \[(.*?)\]\}", conf, re.S):
                 role, pub, sub = m.group(1), re.findall(r'"([^"]+)"', m.group(2)), re.findall(r'"([^"]+)"', m.group(3))
                 for s in pub:
-                    if s.startswith("$KV.") and not (role == "appworker" and s == "$KV.ie_app_leases.>"):
+                    if s.startswith("$KV.") and s not in KV_WRITERS.get(role, ()):
                         problem("NATS role %s may publish %s" % (role, s))
                 if sub != ["_INBOX_%s.>" % role]:
                     problem("NATS role %s subscribes to %s, not only its own inbox" % (role, sub))

@@ -12,11 +12,20 @@ runtime); the Go heap is the store at 106 bytes an entry plus about 60 MiB of
 other live data, and the garbage collector needs room for twice that. 90% is
 the share of the container limit the edge gives its Go memory limit.
 
-Skipped when the edge has no memory limit in values (one set by a LimitRange
-can't be seen here), or when EDGE_WIDTH_CACHE_SIZE comes from a Secret or
-ConfigMap. An unset EDGE_WIDTH_CACHE_SIZE is the edge's own default, 5000000.
+Skipped when the natural-width cache is off (edge.naturalWidthCache.enabled:
+false; the edge then keeps no store and ignores EDGE_WIDTH_CACHE_SIZE), when
+the edge has no memory limit in values (one set by a LimitRange can't be seen
+here), or when EDGE_WIDTH_CACHE_SIZE comes from a Secret or ConfigMap. An unset
+EDGE_WIDTH_CACHE_SIZE is the edge's own default, 5000000.
+
+Also refuses EDGE_WIDTH_CACHE_ENABLED under edge.env: the chart sets it from
+edge.naturalWidthCache.enabled, the one place the switch is set.
 */ -}}
 {{- if .Values.frontend.enabled }}
+{{- if hasKey (default (dict) .Values.edge.env) "EDGE_WIDTH_CACHE_ENABLED" }}
+{{- fail "\n\nImageEngine: edge.env.EDGE_WIDTH_CACHE_ENABLED is set by the chart from edge.naturalWidthCache.enabled. Remove it from edge.env and set edge.naturalWidthCache.enabled (true or false) instead. See docs/CUSTOMIZATIONS.md, \"How do I turn off the natural-width cache?\"." }}
+{{- end }}
+{{- if eq (include "imageengine.edgeWidthCacheEnabled" .) "true" }}
 {{- $limit := include "imageengine.memoryBytes" (dig "resources" "limits" "memory" "" .Values.edge) }}
 {{- $size := dig "env" "EDGE_WIDTH_CACHE_SIZE" "5000000" .Values.edge }}
 {{- if and $limit (not (kindIs "map" $size)) }}
@@ -36,6 +45,7 @@ ConfigMap. An unset EDGE_WIDTH_CACHE_SIZE is the edge's own default, 5000000.
 {{- $fix = printf "%s, or lower EDGE_WIDTH_CACHE_SIZE to %.0f or fewer" $fix $maxEntries }}
 {{- end }}
 {{- fail (printf "\n\nImageEngine: edge.resources.limits.memory (%s) can't hold a full natural-width store of edge.env.EDGE_WIDTH_CACHE_SIZE=%.0f entries. A full store needs about 340 MiB + 2 × (60 MiB + 106 bytes per entry) = %.0f MiB, which must stay within 90%% of the limit; with less, the edge's garbage collector runs almost continuously once the store fills, and a store that doesn't fit at all gets the edge OOMKilled. %s. See docs/SIZING.md, \"Edge memory and the natural-width store\"." (toString $shown) $entries (divf $need $mib) $fix) }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}

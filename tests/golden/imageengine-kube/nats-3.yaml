@@ -119,6 +119,11 @@ data:
             "$JS.API.CONSUMER.DELETE.KV_ie_origin.*",
             "$JS.API.DIRECT.GET.KV_ie_origin.>",
             "$JS.FC.KV_ie_origin.>",
+            "$JS.API.STREAM.INFO.KV_ie_width_policy",
+            "$JS.API.CONSUMER.CREATE.KV_ie_width_policy.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_width_policy.*",
+            "$JS.API.DIRECT.GET.KV_ie_width_policy.>",
+            "$JS.FC.KV_ie_width_policy.>",
             "$JS.API.STREAM.INFO.IE_PURGE",
             "$JS.API.CONSUMER.CREATE.IE_PURGE.*.ie.purge.delivery",
             "$JS.API.CONSUMER.MSG.NEXT.IE_PURGE.*",
@@ -150,6 +155,9 @@ data:
             "$JS.API.CONSUMER.DELETE.KV_ie_sideapps.*",
             "$JS.API.DIRECT.GET.KV_ie_sideapps.>",
             "$JS.FC.KV_ie_sideapps.>",
+            "$JS.API.STREAM.INFO.KV_ie_app_budget",
+            "$JS.API.DIRECT.GET.KV_ie_app_budget.>",
+            "$KV.ie_app_budget.>",
             "ie.status.backend.*",
             "ie.app.event.>",
             "ie.app.job.origin_stored",
@@ -192,6 +200,9 @@ data:
             "$JS.API.STREAM.INFO.KV_ie_app_leases",
             "$JS.API.DIRECT.GET.KV_ie_app_leases.>",
             "$KV.ie_app_leases.>",
+            "$JS.API.STREAM.INFO.KV_ie_app_budget",
+            "$JS.API.DIRECT.GET.KV_ie_app_budget.>",
+            "$KV.ie_app_budget.>",
             "ie.app.job.>",
             "ie.status.appworker.*"
           ]}
@@ -1159,6 +1170,10 @@ spec:
             
             - name: EDGE_CLIENT_IP_SOURCE
               value: "remote-addr"
+            # The natural-width cache switch (edge.naturalWidthCache.enabled),
+            # always explicit; validate-edge-memory.yaml refuses it in edge.env.
+            - name: EDGE_WIDTH_CACHE_ENABLED
+              value: "true"
             
             - name: EDGE_ACCESS_LOG_SCHEMA
               value: "ecs"
@@ -1461,7 +1476,7 @@ spec:
         app.kubernetes.io/instance: "t"
       annotations:
         # Restart NATS when its configuration changes.
-        checksum/config: c55611aa745a7c180b4c309a7227ebb37bcde10e394b0f7f497beaa0f64229f2
+        checksum/config: d98beea0c2019b48276d422ce5c8fdfa2f674838bb3e3f35f3712e06d3adca3f
     spec:
       automountServiceAccountToken: false
       securityContext:

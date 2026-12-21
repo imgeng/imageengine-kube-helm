@@ -1,0 +1,8 @@
+# With the natural-width cache on (the default), the memory limit must hold a
+# full store: the frontend-only set's 512Mi edge passes only with the cache off.
+edge:
+  naturalWidthCache:
+    enabled: true
+  resources:
+    limits:
+      memory: "512Mi"

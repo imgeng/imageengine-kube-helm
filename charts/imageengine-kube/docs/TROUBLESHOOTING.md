@@ -160,6 +160,11 @@ directory is empty.
    and its logs. Until it has loaded the configuration once (from the
    ImageEngine API in web-managed mode, or your seed file), the components
    have nothing to load.
+   The edge also waits for the bucket of width policies, `ie_width_policy`,
+   which a Controller of chart 1.13.0 creates at start (an empty bucket is
+   enough): an edge that stays not ready while the other components are ready
+   usually runs next to an older Controller. Let the Controller's roll finish.
+   With `edge.naturalWidthCache.enabled: false` the edge does not wait for it.
 3. `Authorization Violation` in a component's log means its NATS password does
    not match the NATS server's. If you changed `<release>-imageengine-kube-nats-auth`,
    restart NATS and that component. A password you set yourself must start with
@@ -509,7 +514,7 @@ With Edge Warm Start (`edge.warmStart.enabled`), a new edge should copy its peer
 | `local_only` | No peer answered, but it loaded its own snapshot (a restarted container). |
 | `no_peer` | No other edge was Ready. Normal for the first edge of a release, and when every edge restarts at once. |
 | `error` | Its peers didn't answer. Expected on the first roll after enabling sync, when the old edges don't share their caches yet. |
-| `incompatible` | The peers run an edge version with another cache format. Normal during a roll that changes it. |
+| `incompatible` | The peers run an edge version with another cache format. Normal during a roll that changes it, such as the first roll to chart 1.13.0's edge: its width cache uses a new key format, so the first new edge has no compatible peer and starts cold, and the next ones copy from it. |
 
 If every new edge reports `error` or `no_peer` outside those cases, check that the peers Service lists the edges and that the edges can reach each other on port 9464 (a NetworkPolicy):
 

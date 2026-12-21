@@ -141,6 +141,10 @@ spec:
             - name: EDGE_CARBONTXT_FILE
               value: "/usr/share/iee/carbon.txt"
             {{- end }}
+            # The natural-width cache switch (edge.naturalWidthCache.enabled),
+            # always explicit; validate-edge-memory.yaml refuses it in edge.env.
+            - name: EDGE_WIDTH_CACHE_ENABLED
+              value: {{ include "imageengine.edgeWidthCacheEnabled" . | quote }}
             {{- if .Values.edge.warmStart.enabled }}
             # Edge Warm Start: peers are the Ready edges
             # behind the headless Service; the local snapshot survives a
