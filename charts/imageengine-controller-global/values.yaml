@@ -9,7 +9,7 @@ imagePullPolicy: Always
 images:
   # TODO(release): pin controller, nats and natsExporter by digest with
   # scripts/pin-digests.py once the images are published and signed.
-  controller: "1.3.2"
+  controller: "1.3.4"
   # The official NATS server image, mirrored and signed.
   nats: "2.15.4"
   # Optional NATS metrics exporter (nats.metrics.exporter.enabled).

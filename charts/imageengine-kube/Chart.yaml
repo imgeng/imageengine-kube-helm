@@ -26,7 +26,7 @@ annotations:
     url: https://kube.imageengine.io/pubkey.asc
   artifacthub.io/changes: |
     - kind: added
-      description: "The ImageEngine Controller (Controller 1.3.2) and its NATS now run in every installation (full, frontend-only and backend-only). The Controller is the deployment's one source of configuration: it takes engine settings, WAF, origin configuration and purges from the ImageEngine Control Panel (web-managed, the default) or from you (controller.mode: unmanaged, for air-gapped installs) and hands them to the edge, the backend and the object storage cache over NATS. See docs/CONTROLLER.md."
+      description: "The ImageEngine Controller (Controller 1.3.4) and its NATS now run in every installation (full, frontend-only and backend-only). The Controller is the deployment's one source of configuration: it takes engine settings, WAF, origin configuration and purges from the ImageEngine Control Panel (web-managed, the default) or from you (controller.mode: unmanaged, for air-gapped installs) and hands them to the edge, the backend and the object storage cache over NATS. See docs/CONTROLLER.md."
     - kind: added
       description: "New requirement: NATS needs a 2Gi persistent volume (nats.persistence) in every topology, frontend-only included, which had none before."
     - kind: changed
@@ -36,7 +36,7 @@ annotations:
     - kind: added
       description: "The Controller's REST API, web UI and MCP endpoint listen on the pod's loopback address only; reach them with kubectl port-forward deploy/<release>-imageengine-kube-controller 8080:8080. Each can be turned off (controller.interfaces), and the MCP endpoint can be made read-only."
     - kind: changed
-      description: "Component images: edge 5.0.2, backend 3.0.2 and object storage cache 4.0.2 (edge 5.0.0, backend 3.0.0 and object storage cache 4.0.0 are the first versions that take their configuration and purges from the Controller over NATS; none of the earlier versions works with this chart), processor 3.32.2 and origin fetcher 1.33.0."
+      description: "Component images: edge 5.0.4, backend 3.0.5 and object storage cache 4.0.3 (edge 5.0.0, backend 3.0.0 and object storage cache 4.0.0 are the first versions that take their configuration and purges from the Controller over NATS; none of the earlier versions works with this chart), processor 3.32.6 and origin fetcher 1.33.1."
     - kind: changed
       description: "The edge and the backend roll out surge-only (maxUnavailable: 0): a new pod is not ready until its configuration has arrived from NATS, and an old pod is removed only once its replacement is ready, so an upgrade from 1.12 keeps serving while NATS and the Controller start. Each roll needs room for one extra edge pod and one extra backend pod in a namespace ResourceQuota. They also gain liveness probes on endpoints that never depend on NATS (edge /livez on 9464, backend /api/v1/live on 8000); readiness stays on /health and /api/v1/health. See docs/CONTROLLER.md, \"What you see during the upgrade\"."
     - kind: removed
