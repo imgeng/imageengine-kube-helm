@@ -13,15 +13,15 @@ imagePullPolicy: Always
 # their digests are kept (docs/SECURITY.md, "Mirroring the images"), or set
 # plain tags.
 images:
-  # TODO(release): pin edge, backend, fetcher, processor, osc, controller, nats
-  # and natsExporter by digest with scripts/pin-digests.py once the images are
+  # TODO(release): pin edge, varnish, backend, fetcher, processor, osc,
+  # controller, nats and natsExporter by digest with scripts/pin-digests.py once the images are
   # published and signed. Edge 5, backend 3 and OSC 4 are the first versions
   # that take their configuration and purges from the Controller over NATS
   # (docs/CONTROLLER.md); none of the earlier ones works with this chart.
   # Fetcher 1.33.0, backend 3, OSC 4 and processor 3.32.0 are the first that
   # keep origin credentials out of their logs.
-  edge: "5.0.4"
-  varnish: "9.1.0-3@sha256:73b28221630218a1468675e0ebef415f7c01194e07caaf891acaadcaa2cf3475"
+  edge: "5.0.5"
+  varnish: "9.1.1-0"
   backend: "3.0.7"
   fetcher: "1.33.2"
   processor: "3.32.7"

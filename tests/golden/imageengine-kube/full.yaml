@@ -1215,7 +1215,7 @@ spec:
               tier: edge
       containers:
         - name: edge
-          image: "docker.scientiamobile.com/iekube/imageengine-frontend.edge:5.0.4"
+          image: "docker.scientiamobile.com/iekube/imageengine-frontend.edge:5.0.5"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -2030,7 +2030,7 @@ spec:
               tier: varnish
       containers:
         - name: varnish
-          image: "docker.scientiamobile.com/iekube/imageengine-frontend.varnish:9.1.0-3@sha256:73b28221630218a1468675e0ebef415f7c01194e07caaf891acaadcaa2cf3475"
+          image: "docker.scientiamobile.com/iekube/imageengine-frontend.varnish:9.1.1-0"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false

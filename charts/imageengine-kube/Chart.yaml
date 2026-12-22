@@ -36,7 +36,9 @@ annotations:
     - kind: added
       description: "The Controller's REST API, web UI and MCP endpoint listen on the pod's loopback address only; reach them with kubectl port-forward deploy/<release>-imageengine-kube-controller 8080:8080. Each can be turned off (controller.interfaces), and the MCP endpoint can be made read-only."
     - kind: changed
-      description: "Component images: edge 5.0.4, backend 3.0.7 and object storage cache 4.0.3 (edge 5.0.0, backend 3.0.0 and object storage cache 4.0.0 are the first versions that take their configuration and purges from the Controller over NATS; none of the earlier versions works with this chart), processor 3.32.7 and origin fetcher 1.33.2."
+      description: "Component images: edge 5.0.5, backend 3.0.7 and object storage cache 4.0.3 (edge 5.0.0, backend 3.0.0 and object storage cache 4.0.0 are the first versions that take their configuration and purges from the Controller over NATS; none of the earlier versions works with this chart), processor 3.32.7 and origin fetcher 1.33.2."
+    - kind: changed
+      description: "Updated the Varnish image to 9.1.1-0 (Varnish 9.1.1, an upstream bug-fix release, with current Debian packages). The upgrade restarts the Varnish pods, which empties their in-memory cache, so more requests reach the backend until it fills again."
     - kind: changed
       description: "The edge and the backend roll out surge-only (maxUnavailable: 0): a new pod is not ready until its configuration has arrived from NATS, and an old pod is removed only once its replacement is ready, so an upgrade from 1.12 keeps serving while NATS and the Controller start. Each roll needs room for one extra edge pod and one extra backend pod in a namespace ResourceQuota. They also gain liveness probes on endpoints that never depend on NATS (edge /livez on 9464, backend /api/v1/live on 8000); readiness stays on /health and /api/v1/health. See docs/CONTROLLER.md, \"What you see during the upgrade\"."
     - kind: removed
