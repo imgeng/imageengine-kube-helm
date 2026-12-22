@@ -549,7 +549,7 @@ spec:
               app.kubernetes.io/instance: "t"
       containers:
         - name: app-worker
-          image: "docker.scientiamobile.com/iekube/imageengine-backend.server:3.0.6"
+          image: "docker.scientiamobile.com/iekube/imageengine-backend.server:3.0.7"
           imagePullPolicy: Always
           command:
             - /u/apps/site/bin/ie-app-worker
@@ -689,7 +689,7 @@ spec:
               tier: backend
       containers:
         - name: backend
-          image: "docker.scientiamobile.com/iekube/imageengine-backend.server:3.0.6"
+          image: "docker.scientiamobile.com/iekube/imageengine-backend.server:3.0.7"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -885,7 +885,7 @@ spec:
               app.kubernetes.io/instance: "t"
       containers:
         - name: controller
-          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.3.4"
+          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.3.5"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -2118,7 +2118,7 @@ spec:
         - name: ie-kube-image-pull
       containers:
         - name: bootstrap
-          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.3.4"
+          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.3.5"
           imagePullPolicy: Always
           args:
             - bootstrap
