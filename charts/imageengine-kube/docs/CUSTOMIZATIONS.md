@@ -257,6 +257,31 @@ edge:
 
 Both have sensible defaults; only touch them if you have a specific reason. The width cache lives in the edge's memory, about 106 bytes per entry of live data and twice that with the garbage collector's headroom, so raising `EDGE_WIDTH_CACHE_SIZE` means raising `edge.resources.limits.memory` too. [SIZING.md](SIZING.md#edge-memory-and-the-natural-width-store) has the formula and a table of sizes and limits.
 
+## How do I turn off the natural-width cache?
+
+Each edge learns the natural (original) width of the images it serves and stops asking for a resize wider than that. With [ImageEngine Apps](APPS.md) that change an image's size before it is transformed (an upscale, for example), the width an image is served at depends on the app and its settings. This release's Controller works that out from the engine's apps and gives the edge a width policy per engine (the NATS bucket `ie_width_policy`), so the edge learns the right width for each one.
+
+That only works when the edge's Controller knows the apps the backend runs. When it can't, for example a frontend-only release in front of another installation's backend whose apps it doesn't mirror, an edge would learn an origin's width and cap a request for the enlarged image at it. Turn the cache off on that frontend:
+
+```yaml
+edge:
+  naturalWidthCache:
+    enabled: false
+```
+
+- The chart sets the edge's `EDGE_WIDTH_CACHE_ENABLED` from this value, always; it refuses `EDGE_WIDTH_CACHE_ENABLED` under `edge.env`.
+- Off, every request is sized as for an image whose width the edge doesn't know. Images stay correct, and Varnish and the object storage cache still serve hits, but requests wider than an image can make separate cache entries for the same output and lower the hit rate. Turning it off leaves cached images in place.
+- The edge then keeps no width store: `EDGE_WIDTH_CACHE_SIZE` is ignored and the chart skips its memory check (the edge's memory limit no longer has to hold a full store). It doesn't share or load a store under [Edge Warm Start](#how-do-i-turn-on-edge-warm-start) either, whatever `edge.warmStart` says; the chart still renders Warm Start's Service, PodDisruptionBudget and NetworkPolicy when it is enabled. And the edge neither reads nor waits for the width policies in `ie_width_policy`.
+- Turn it off on every edge serving the engine before the two installations' apps differ. Before turning it back on, check that their apps and app settings match again.
+
+To stop learning for one engine only, keep the cache on and turn learning off for that engine in this release's Controller, which publishes it for the edge; other engines go on sharing the store:
+
+```bash
+kubectl -n imageengine exec deploy/<release>-imageengine-kube-controller -- ie-controller engines width off <engine>
+```
+
+`ie-controller engines width show <engine>` shows the engine's policy, including its geometry generation; compare the generation on both installations to see whether they match. Neither an engine setting nor an app can turn a disabled cache back on.
+
 ## How do I turn on Edge Warm Start?
 
 **Edge Warm Start** improves cache hit rates when you deploy new edge pods: each new edge starts with what the running edges already know about your images, instead of relearning it from cache misses. Running edges also share what they learn, so adding edges doesn't add cache misses. It is opt-in in this release (`edge.warmStart.enabled`), and planned to be on by default in a future one.
@@ -286,6 +311,7 @@ Before you enable it:
 - **Run at least two edges** (`edge.replicaCount: 2`), or there is no peer to copy from when a node drain or a pod eviction replaces the only one.
 - **Size the cache to fit memory** ([SIZING.md](SIZING.md#edge-memory-and-the-natural-width-store)). A new edge fills to its peers' size within seconds instead of over days, so an `EDGE_WIDTH_CACHE_SIZE` that doesn't fit `edge.resources.limits.memory` gets the pod `OOMKilled` right after it starts.
 - **The first roll that enables it starts cold**, because the edges it replaces don't share their caches yet. The benefit starts with the next roll or restart.
+- **It needs the natural-width cache**, which is on unless you [turned it off](#how-do-i-turn-off-the-natural-width-cache): with the cache off there is nothing to share.
 
 To restrict the admin port to the release's own edges and your metrics scraper, also enable the NetworkPolicy. Customer traffic on port 8080 stays open:
 

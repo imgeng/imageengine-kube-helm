@@ -20,13 +20,13 @@ images:
   # (docs/CONTROLLER.md); none of the earlier ones works with this chart.
   # Fetcher 1.33.0, backend 3, OSC 4 and processor 3.32.0 are the first that
   # keep origin credentials out of their logs.
-  edge: "5.0.2"
+  edge: "5.0.4"
   varnish: "9.1.0-3@sha256:73b28221630218a1468675e0ebef415f7c01194e07caaf891acaadcaa2cf3475"
-  backend: "3.0.2"
-  fetcher: "1.33.0"
-  processor: "3.32.2"
-  osc: "4.0.2"
-  controller: "1.3.2"
+  backend: "3.0.7"
+  fetcher: "1.33.2"
+  processor: "3.32.7"
+  osc: "4.0.3"
+  controller: "1.3.5"
   # The official NATS server image, mirrored and signed.
   nats: "2.15.4"
   # Optional NATS metrics exporter (nats.metrics.exporter.enabled), mirrored
@@ -616,7 +616,8 @@ edge:
     # limits.memory: 1M entries fit 1Gi, 2.5M need 1.5Gi, 5M need 2Gi. The chart
     # refuses a limit that can't hold a full store. A busy edge with many distinct
     # images gains from a bigger store; see docs/SIZING.md, "Edge memory and the
-    # natural-width store".
+    # natural-width store". Ignored, and not checked, with naturalWidthCache
+    # off (below).
     EDGE_WIDTH_CACHE_SIZE: "1000000"
     # Seconds the edge waits for Varnish's response headers before answering 504.
     # A cache miss waits here for the origin fetch and processing, and origins may
@@ -692,6 +693,28 @@ edge:
   # "{{ .Values.identity.region }}". A pod-level ResourceQuota applies to these
   # containers too, so give them requests and limits.
   extraContainers: []
+  # The natural-width cache: each edge learns the original width of the images
+  # it serves and stops asking for a resize wider than that. On by default.
+  # The chart always sets the edge's EDGE_WIDTH_CACHE_ENABLED from this value;
+  # don't set it under edge.env, which the chart refuses.
+  # Turn it off only on a frontend whose edges serve an engine with ImageEngine
+  # Apps that change an image's size (an upscale, for example) when this release's
+  # Controller can't see those apps' settings, for example a frontend-only
+  # release in front of another installation's backend. An edge that learned
+  # an origin's width would then cap a request for the enlarged image at the
+  # origin's width. Off, every request is sized without a known width:
+  # images stay correct, but requests wider than the image can make more
+  # cache entries and lower hit rates. The edge then keeps no width store
+  # (EDGE_WIDTH_CACHE_SIZE and the memory check are skipped), does not share
+  # one under Edge Warm Start, and doesn't wait for the Controller's width
+  # policies (NATS bucket ie_width_policy). Turn it off on every edge serving
+  # the engine before the two installations' apps differ, and check they
+  # match again before turning it back on. To stop learning for one engine
+  # only, turn learning off for it in this release's Controller instead
+  # (ie-controller engines width off <engine>). See docs/CUSTOMIZATIONS.md,
+  # "How do I turn off the natural-width cache?".
+  naturalWidthCache:
+    enabled: true
   # Edge Warm Start (opt-in; planned to be on by default in a future release).
   # The edges of a release share the natural image widths they learn, so a new
   # or restarted edge starts warm instead of requesting uncapped variants that
@@ -1340,6 +1363,9 @@ objectStorageCache:
     # refused (413).
     # OSC_APPMETA_MAX_VALUE_BYTES: 65536
     # OSC_APPMETA_MAX_BYTES: 262144
+    # The largest input snapshot of an app's out-of-band step (its metadata
+    # and directives), in bytes. A bigger one is refused (413). Above 0.
+    # OSC_STEPSNAPSHOT_MAX_BYTES: 1048576
     # statsd env variables
     # Disabled by default: this chart no longer ships a bundled syslog receiver
     # (ADR 0009). Set to true and point OSC_STATSD_SYSLOG_ADDRESS at your own

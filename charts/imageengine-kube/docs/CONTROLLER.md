@@ -252,17 +252,21 @@ Keep that file as safe as the credentials themselves.
 - NATS runs as a non-root user with a read-only root filesystem. Its
   configuration (`<fullname>-nats-config`) holds no secret. Passwords come
   from environment variables.
-- Each role may do only what it needs: the edge reads `ie_params`, `ie_waf` and
-  `ie_origin` and the delivery purges; the backend reads `ie_origin`,
-  `ie_origin_secrets`, `ie_apps` and `ie_sideapps`, and publishes apps' storage
-  events and the jobs of re-analysis and out-of-band steps; the object storage
-  cache reads the object purges; the app worker reads `ie_apps` and
-  `ie_sideapps`, works the three consumers of the app job stream (`events`,
-  `jobs`, `transforms`), which it can neither create nor change, and keeps its
-  leases on out-of-band jobs in `ie_app_leases`, the one bucket a component
-  may write, which holds no configuration. Only the Controller writes
-  configuration. Each role can read only its own replies, so the edge, the
-  object storage cache and the app worker can never read origin credentials.
+- Each role may do only what it needs: the edge reads `ie_params`, `ie_waf`,
+  `ie_origin` and `ie_width_policy` (each engine's natural-width policy, which
+  the Controller derives from the engine's apps) and the delivery purges; the
+  backend reads `ie_origin`, `ie_origin_secrets`, `ie_apps` and `ie_sideapps`,
+  publishes apps' storage events and the jobs of re-analysis and out-of-band
+  steps, and reserves analysis in `ie_app_budget`; the object storage cache
+  reads the object purges; the app worker reads `ie_apps` and `ie_sideapps`,
+  works the three consumers of the app job stream (`events`, `jobs`,
+  `transforms`), which it can neither create nor change, keeps its leases on
+  out-of-band jobs in `ie_app_leases` and shares the analysis budget,
+  `ie_app_budget`, with the backend. Those two are the only buckets a
+  component may write, and neither holds configuration: only the Controller
+  writes configuration. Each role can read only its own replies, so the
+  edge, the object storage cache and the app worker can never read origin
+  credentials.
 - NATS is reached only inside the cluster, through the `<fullname>-nats`
   ClusterIP Service. Traffic between the components and NATS is not
   encrypted. Where your policy requires encryption inside the cluster, use
@@ -398,6 +402,25 @@ the deployment keeps serving throughout:
    as on any upgrade. It serves without NATS, so it does not wait for the
    Controller; it catches up on purges once NATS is reachable.
 5. Varnish is not affected by the Controller and rolls as on any upgrade.
+
+The Controller must be upgraded before the edge, and the chart does that for
+you: an edge of this chart is not ready until the Controller has created the
+bucket of width policies (`ie_width_policy`), so the old edges serve until it
+has. If you upgrade the components separately (your own image overrides, or
+a frontend-only release whose Controller you upgrade on its own), upgrade the
+Controller first. With `edge.naturalWidthCache.enabled: false` the edge does
+not wait for that bucket.
+
+The first roll to this chart's edge starts with a **cold natural-width
+cache**: its key format changed, so a new edge neither keeps nor copies the
+widths the old edges learned, with or without Edge Warm Start. Expect more
+requests for uncapped variants, so more cache misses and more processing,
+until the edges have relearned the widths from traffic. Under Edge Warm Start
+the first new edge has no compatible peer
+(`imageengine_edge_kvcache_bootstrap_total{result="incompatible"}` or
+`"error"`); the edges after it copy from it. Enable an app that changes an
+image's size only once every edge runs this chart's edge image: an older edge
+caps at the origin's width.
 
 Things that are normal during those minutes: the new edge and backend pods
 not ready; their logs saying they are waiting for configuration or cannot

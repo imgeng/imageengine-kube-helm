@@ -141,6 +141,11 @@ data:
             "$JS.API.CONSUMER.DELETE.KV_ie_origin.*",
             "$JS.API.DIRECT.GET.KV_ie_origin.>",
             "$JS.FC.KV_ie_origin.>",
+            "$JS.API.STREAM.INFO.KV_ie_width_policy",
+            "$JS.API.CONSUMER.CREATE.KV_ie_width_policy.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_width_policy.*",
+            "$JS.API.DIRECT.GET.KV_ie_width_policy.>",
+            "$JS.FC.KV_ie_width_policy.>",
             "$JS.API.STREAM.INFO.IE_PURGE",
             "$JS.API.CONSUMER.CREATE.IE_PURGE.*.ie.purge.delivery",
             "$JS.API.CONSUMER.MSG.NEXT.IE_PURGE.*",
@@ -172,6 +177,9 @@ data:
             "$JS.API.CONSUMER.DELETE.KV_ie_sideapps.*",
             "$JS.API.DIRECT.GET.KV_ie_sideapps.>",
             "$JS.FC.KV_ie_sideapps.>",
+            "$JS.API.STREAM.INFO.KV_ie_app_budget",
+            "$JS.API.DIRECT.GET.KV_ie_app_budget.>",
+            "$KV.ie_app_budget.>",
             "ie.status.backend.*",
             "ie.app.event.>",
             "ie.app.job.origin_stored",
@@ -403,7 +411,7 @@ spec:
               app.kubernetes.io/instance: "t"
       containers:
         - name: controller
-          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.3.2"
+          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.3.5"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -590,7 +598,7 @@ spec:
               tier: edge
       containers:
         - name: edge
-          image: "docker.scientiamobile.com/iekube/imageengine-frontend.edge:5.0.2"
+          image: "docker.scientiamobile.com/iekube/imageengine-frontend.edge:5.0.4"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -600,10 +608,10 @@ spec:
               - ALL
           resources:
             limits:
-              memory: 1Gi
+              memory: 512Mi
             requests:
               cpu: 250m
-              memory: 768Mi
+              memory: 384Mi
           ports:
             - containerPort: 8080
               name: http
@@ -677,6 +685,10 @@ spec:
             
             - name: EDGE_CLIENT_IP_SOURCE
               value: "remote-addr"
+            # The natural-width cache switch (edge.naturalWidthCache.enabled),
+            # always explicit; validate-edge-memory.yaml refuses it in edge.env.
+            - name: EDGE_WIDTH_CACHE_ENABLED
+              value: "false"
             
             - name: EDGE_ACCESS_LOG_SCHEMA
               value: "ecs"
@@ -731,7 +743,7 @@ spec:
         app.kubernetes.io/instance: "t"
       annotations:
         # Restart NATS when its configuration changes.
-        checksum/config: 78e27bec86123bb0396a4844111540fb8f022dbdc3a6e7d707db443e944f3a9a
+        checksum/config: 6ce7f7abb537c0d955c96386ef67b6aad135e2f212fc88dc1e45ba4cab4324eb
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -1148,7 +1160,7 @@ spec:
         - name: ie-kube-image-pull
       containers:
         - name: bootstrap
-          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.3.2"
+          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.3.5"
           imagePullPolicy: Always
           args:
             - bootstrap

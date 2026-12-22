@@ -599,6 +599,16 @@ backend
 {{- end -}}
 
 {{/*
+"true" or "false": edge.naturalWidthCache.enabled, true when it is not set.
+An explicit false is kept.
+*/}}
+{{- define "imageengine.edgeWidthCacheEnabled" -}}
+{{- $v := dig "naturalWidthCache" "enabled" true .Values.edge -}}
+{{- if kindIs "invalid" $v }}{{ $v = true }}{{ end -}}
+{{- ternary "true" "false" (eq (toString $v) "true") -}}
+{{- end -}}
+
+{{/*
 A component's NATS settings: <PREFIX>_NATS_URL, _USER and _PASSWORD. The
 password is the role's own key of the NATS auth Secret and nothing else from
 it. Each var steps aside when the component's env defines it.
@@ -627,8 +637,11 @@ has full access, because it creates and writes every bucket and stream.
 Keep this in step with imageengine-lib's ielib/configfeed/PERMISSIONS.md.
 */}}
 {{- define "imageengine.natsRoles" -}}
+# ie_width_policy: the natural-width policy of each engine, which the
+# Controller derives from the engine's apps. Granted whatever
+# edge.naturalWidthCache says: an edge with the cache off just never reads it.
 edge:
-  kv: [ie_params, ie_waf, ie_origin]
+  kv: [ie_params, ie_waf, ie_origin, ie_width_policy]
   streams: {IE_PURGE: ie.purge.delivery}
   publish: [ie.purge.ack.delivery, "ie.status.edge.*"]
 backend:
@@ -639,19 +652,24 @@ backend:
   # 11) and the out-of-band pre_transform jobs (ADR 0036); nothing else of
   # that stream.
   publish: ["ie.status.backend.*", "ie.app.event.>", "ie.app.job.origin_stored", "ie.app.job.pre_transform"]
+  # The analysis budget, shared with the app worker: the backend reserves
+  # inline analysis there. The one bucket the backend writes; it holds no
+  # configuration.
+  kvWrite: [ie_app_budget]
 osc:
   kv: []
   streams: {IE_PURGE: ie.purge.object}
   publish: [ie.purge.ack.object, "ie.status.osc.*"]
 # The app worker (docs/APPS.md): it fetches from the three durable consumers
 # the Controller creates on IE_APP_JOBS and can create or change none. It
-# holds its leases on out-of-band transform jobs (ADR 0036) in ie_app_leases,
-# which the Controller creates and which holds no configuration.
+# holds its leases on out-of-band transform and derived analysis jobs (ADR
+# 0036) in ie_app_leases and shares the analysis budget, ie_app_budget, with
+# the backend; the Controller creates both, and neither holds configuration.
 appworker:
   kv: [ie_apps, ie_sideapps]
   streams: {}
   consumers: {IE_APP_JOBS: [events, jobs, transforms]}
-  kvWrite: [ie_app_leases]
+  kvWrite: [ie_app_leases, ie_app_budget]
   publish: ["ie.app.job.>", "ie.status.appworker.*"]
 {{- end -}}
 

@@ -28,7 +28,7 @@ no request calls an app, and the app worker waits idle.
 | Backend | Reads which apps each engine has, plans which ones a request runs, serves uploads on its direct API |
 | Processor | Calls the apps that work on a request's image, within their time limits and failure policy |
 | App worker (`<release>-app-worker`) | Calls the apps that asked to see each stored origin image (an `origin_stored` hook), and the apps of [out-of-band steps](#out-of-band-steps); retries them, and stores their answers beside the image in the object storage cache |
-| Controller | Validates and stores app registrations and each engine's list of apps; creates the app job stream in NATS, its three consumers (`events`, `jobs`, `transforms`) and the app worker's lease bucket (`ie_app_leases`) |
+| Controller | Validates and stores app registrations and each engine's list of apps; creates the app job stream in NATS, its three consumers (`events`, `jobs`, `transforms`), the app worker's lease bucket (`ie_app_leases`) and the analysis budget (`ie_app_budget`, shared by the app worker and the backend); publishes each engine's natural-width policy for the edge (`ie_width_policy`) |
 
 The app worker is a second program of the backend image, so it adds no image to the
 chart's release. It runs one replica (`appWorker.replicaCount`) wherever the backend
@@ -551,6 +551,7 @@ changed in each component's `env` map.
 | Processor | `IE_PROCESSOR_HOOK_MAX_CALLS_PER_APP` | `16` | Calls in flight to one app per Processor pod, so that one slow app cannot use every job slot. A call that cannot start within its own time limit fails as a timeout |
 | Object storage cache | `OSC_APPMETA_MAX_VALUE_BYTES` | `65536` | The largest value an app may store beside an image |
 | Object storage cache | `OSC_APPMETA_MAX_BYTES` | `262144` | All apps' values for one image |
+| Object storage cache | `OSC_STEPSNAPSHOT_MAX_BYTES` | `1048576` (1 MiB) | The largest input snapshot (metadata and directives) of an [out-of-band step](#out-of-band-steps) |
 | Controller | `IE_CONTROLLER_APP_JOBS_MAX_BYTES` | `67108864` (64 MiB, chart) | The app job stream in NATS |
 | App worker | `IE_APPWORKER_NATS_URL`, `IE_APPWORKER_NATS_USER`, `IE_APPWORKER_NATS_PASSWORD` | This release's NATS, user `appworker` | Set by the chart (the password is the `appworker` key of the NATS auth Secret) |
 | App worker | `IE_APPWORKER_METRICS_ADDR` | `0.0.0.0:9464` | Set by the chart. `/metrics`, `/api/v1/health` (readiness: 503 until the app lists have loaded from NATS) and `/api/v1/live` (liveness) |
@@ -583,8 +584,8 @@ that together take more than 70% of the volume. At the default 2Gi there is ampl
 
 The app worker connects to NATS as its own role, `appworker`, with the key
 `appworker` of the NATS auth Secret. It can read the app lists, work the app job
-stream's three consumers and keep its leases in `ie_app_leases`, and nothing else: no
-origin configuration or credentials.
+stream's three consumers, keep its leases in `ie_app_leases` and use the analysis
+budget in `ie_app_budget`, and nothing else: no origin configuration or credentials.
 
 - **The generated Secret** (the default): the bootstrap Job adds the `appworker` key
   before the install or upgrade, and changes no other key. Nothing to do.
