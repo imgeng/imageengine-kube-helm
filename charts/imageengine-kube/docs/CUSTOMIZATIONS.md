@@ -102,13 +102,13 @@ objectStorageCache:
   replicaCount: 6              # was 4
 ```
 
-Scaling **up** adds higher ordinals (`osc-4`, `osc-5`) with fresh volumes; existing shards keep their data. Consistent hashing means only ~`added / total` of keys remap to the new shards (the rest stay warm); remapped keys take a one-time miss and refill, and orphaned copies on the old shards age out via the expirer. The client picks up the new topology when the backend/fetcher/processor pods roll during the upgrade. A reschedule or restart of a single shard needs no client restart — the stable headless DNS name plus the client's reconnect/retry handle it.
+Scaling **up** adds higher ordinals (`osc-4`, `osc-5`) with fresh volumes; existing shards keep their data. Consistent hashing means only ~`added / total` of keys remap to the new shards (the rest stay warm); remapped keys take a one-time miss and refill, and orphaned copies on the old shards age out via the cache cleaner. The client picks up the new topology when the backend/fetcher/processor pods roll during the upgrade. A reschedule or restart of a single shard needs no client restart — the stable headless DNS name plus the client's reconnect/retry handle it.
 
 For tiny or dev installs you can drop to `replicaCount: 1` (single node, equivalent to the legacy layout) or `2`. See [SIZING.md](SIZING.md) for per-tier guidance.
 
 ## How do I trade OSC disk usage against hit ratio?
 
-The main lever is `OSC_MAX_TTL` — how long an item is allowed to live in OSC before the background expirer evicts it.
+The main lever is `OSC_MAX_TTL` — how long an item is allowed to live in OSC before the cache cleaner deletes it.
 
 ```yaml
 objectStorageCache:
@@ -133,6 +133,35 @@ objectStorageCache:
 `TARGET` must be **greater** than `LIMIT` — both are free-space percentages, and the cleaner raises free space from below `LIMIT` up to `TARGET`. If you set `TARGET <= LIMIT`, the application silently bumps `TARGET` to `LIMIT + 2` and logs a warning at startup.
 
 If the disk-pressure cleaner runs continuously in your metrics, you're undersized — give the PVC more room rather than relying on the cleaner as a steady-state mechanism. See the OSC section in [SIZING.md](SIZING.md) for the full eviction story.
+
+## How do I tune the OSC cache cleaner?
+
+Each OSC pod runs its cache cleaner, `osc-expirer`, as a second container: it deletes expired objects and evicts under disk pressure, reading the expiry journal the server writes ([SIZING.md](SIZING.md#object-storage-cache-osc) explains how). Its settings are under `objectStorageCache.expirer`:
+
+```yaml
+objectStorageCache:
+  expirer:
+    # I/O budget: disk operations per second and MiB/s of reads. Empty takes
+    # the provider preset's (aws 300 / 6, gke 300 / 7, azure 300 / 6,
+    # linode 600 / 15, digitalocean 500 / 10, custom 100 / 4).
+    maxIOPS: 1000               # e.g. a gp3 volume provisioned with 10,000 IOPS
+    maxMiBps: 25
+    resources:
+      requests:
+        memory: "64Mi"
+        cpu: "50m"
+      limits:
+        memory: "128Mi"
+    env:
+      OSC_EXPIRER_GRACE: 1h                  # how long after its expiry hour an object is deleted
+      OSC_EXPIRER_SECOND_CHANCE: 72h         # eviction skips objects read within this time
+      OSC_EXPIRER_SAFETY_WALK_INTERVAL: 168h # how often it walks the store for files the journal doesn't list
+```
+
+- **Keep the budget near a tenth of the disk's baseline.** It is what keeps the cleaner from competing with cache reads for the disk; an unthrottled cleaner can take a cloud disk's whole IOPS allowance and stall every cache read on its shard. Raise it when you provision a faster disk, and on a `custom` cluster set it from your disk's numbers. The preset's budget is per pod, so it holds however many shards you run.
+- **The thresholds stay in `objectStorageCache.env`.** The cleaner takes `OSC_FS_*` (disk and inode thresholds), `OSC_LOGLEVEL`, `OSC_MAX_TTL`, `OSC_SENTRY_*` and `OSC_STATSD_*` from the server's settings, so both containers agree on them. A key under `expirer.env` wins.
+- **Don't mount the cache volume with `noatime`.** The second chance reads access times; `lazytime` on the StorageClass cuts their writes instead ([SIZING.md](SIZING.md#object-storage-cache-osc)).
+- `OSC_WALKERDELAY` and `OSC_EXPIRER_LOOP_DELAY`, the settings of the cleaner before OSC 5, are gone. The chart refuses them at any value but the old chart default (`OSC_WALKERDELAY: 1ms`).
 
 ## How do I tune Varnish storage?
 
@@ -1015,7 +1044,8 @@ when you define them yourself, so you can redefine them freely:
 - Anything the chart **derives from a single values key** — `*_SENTRY_DSN`,
   `*_SENTRY_ENV`, `*_NATS_URL`, `*_NATS_USER`, `*_CONTROLLER_URL`, the
   Controller's `IE_CONTROLLER_EMITTER_*` and `IE_CONTROLLER_API_URL`, `APP_ENV`,
-  and `OSC_FS_STORAGE_PATH`.
+  `OSC_FS_STORAGE_PATH`, and the OSC cache cleaner's `OSC_EXPIRER_MAX_IOPS` and
+  `OSC_EXPIRER_MAX_MIBPS` (under `objectStorageCache.expirer.env`).
 
 Everything else the chart computes **structurally** must not be redefined: in-cluster
 service URLs, bind addresses, the `OSC{N}_HOST` shard list, `COMPONENT`, the

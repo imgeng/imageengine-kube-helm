@@ -239,6 +239,34 @@ true so voluntary disruptions cycle one shard at a time).
 
 ---
 
+## OSC disk keeps filling, or cache reads slow while the cleaner runs
+
+Each OSC pod's cache cleaner (the `osc-expirer` container) deletes expired
+objects and evicts under disk pressure within an I/O budget,
+`objectStorageCache.expirer.maxIOPS` and `maxMiBps`, which the provider preset
+sets to about a tenth of the disk's baseline (see
+[SIZING.md](SIZING.md#object-storage-cache-osc)).
+
+- **The volume fills although the cleaner runs:** check its logs
+  (`kubectl logs -n imageengine imageengine-kube-osc-0 -c osc-expirer`). On a
+  disk faster than the preset's (more provisioned IOPS, Hyperdisk, `io2`), or on
+  a `custom` cluster, where the budget is a conservative 100 IOPS and 4 MiB/s,
+  raise the budget to about a tenth of what the disk sustains. If the cleaner
+  evicts all the time, the volume is too small for the working set: give it more
+  room ([CUSTOMIZATIONS.md](CUSTOMIZATIONS.md#how-do-i-trade-osc-disk-usage-against-hit-ratio)).
+- **Cache reads slow down while the cleaner works:** its budget is too large
+  for the disk; lower it.
+- **The cleaner restarts (`OOMKilled` or a failed liveness probe):** the server
+  keeps serving meanwhile, and the cleaner resumes from the journal. Raise
+  `objectStorageCache.expirer.resources.limits.memory` if it is `OOMKilled`
+  repeatedly.
+- **Objects read often are evicted under disk pressure as readily as cold
+  ones:** the volume is probably mounted with `noatime`, which hides reads from
+  the cleaner's second chance. Remove it from the StorageClass (or the
+  PersistentVolume's `spec.mountOptions`); use `lazytime` instead.
+
+---
+
 ## 502 Bad Gateway from the edge
 
 **Symptom:** `curl` against the edge returns 502, or `imageengine_edge_responses_total{code="502"}` is rising.
@@ -592,7 +620,8 @@ kubectl logs -f -n imageengine deploy/imageengine-kube-edge
 kubectl logs -f -n imageengine deploy/imageengine-kube-backend
 kubectl logs -f -n imageengine deploy/imageengine-kube-fetcher
 kubectl logs -f -n imageengine deploy/imageengine-kube-processor
-kubectl logs -f -n imageengine deploy/imageengine-kube-osc
+kubectl logs -f -n imageengine statefulset/imageengine-kube-osc -c object-storage-cache
+kubectl logs -f -n imageengine statefulset/imageengine-kube-osc -c osc-expirer   # the cache cleaner
 
 # What helm thinks the release looks like
 helm list -n imageengine

@@ -104,16 +104,16 @@ Full details — verifying every image, reading the SBOM/provenance, the vulnera
 
 ## Provider presets
 
-Setting `provider:` auto-configures the right storage class for that platform, and the ingress class where the platform ships its own Ingress controller. Elsewhere the chart leaves the class unset, so the cluster's default IngressClass serves the Ingress. Explicit values in your file always take precedence. Cloud-LB-specific annotations (LB name, NLB type, scheme, etc.) live under `service.annotations` — see your provider doc ([AWS](docs/providers/AWS.md), [Azure](docs/providers/AZURE.md), [DigitalOcean](docs/providers/DIGITALOCEAN.md), [GKE](docs/providers/GKE.md), [Linode](docs/providers/LINODE.md), or [self-managed](docs/providers/CUSTOM.md)) for the right keys.
+Setting `provider:` auto-configures the right storage class for that platform, the I/O budget of the OSC's cache cleaner (about a tenth of that storage class's baseline, so it never competes with cache reads; see [docs/SIZING.md](docs/SIZING.md#object-storage-cache-osc)), and the ingress class where the platform ships its own Ingress controller. Elsewhere the chart leaves the class unset, so the cluster's default IngressClass serves the Ingress. Explicit values in your file always take precedence. Cloud-LB-specific annotations (LB name, NLB type, scheme, etc.) live under `service.annotations` — see your provider doc ([AWS](docs/providers/AWS.md), [Azure](docs/providers/AZURE.md), [DigitalOcean](docs/providers/DIGITALOCEAN.md), [GKE](docs/providers/GKE.md), [Linode](docs/providers/LINODE.md), or [self-managed](docs/providers/CUSTOM.md)) for the right keys.
 
-| Provider | Storage Class | Ingress Class | Doc |
-|----------|--------------|---------------|-----|
-| `aws` | `gp3` | `alb` | [docs/providers/AWS.md](docs/providers/AWS.md) |
-| `azure` | `managed-csi-premium-v2` | cluster default | [docs/providers/AZURE.md](docs/providers/AZURE.md) |
-| `digitalocean` | `do-block-storage` | cluster default | [docs/providers/DIGITALOCEAN.md](docs/providers/DIGITALOCEAN.md) |
-| `gke` | `standard-rwo` | `gce` | [docs/providers/GKE.md](docs/providers/GKE.md) |
-| `linode` | `linode-block-storage-retain` | cluster default | [docs/providers/LINODE.md](docs/providers/LINODE.md) |
-| `custom` | `standard` | cluster default | [docs/providers/CUSTOM.md](docs/providers/CUSTOM.md) — bare metal, on-premise, self-managed |
+| Provider | Storage Class | OSC cleaner budget | Ingress Class | Doc |
+|----------|--------------|--------------------|---------------|-----|
+| `aws` | `gp3` | 300 IOPS, 6 MiB/s | `alb` | [docs/providers/AWS.md](docs/providers/AWS.md) |
+| `azure` | `managed-csi-premium-v2` | 300 IOPS, 6 MiB/s | cluster default | [docs/providers/AZURE.md](docs/providers/AZURE.md) |
+| `digitalocean` | `do-block-storage` | 500 IOPS, 10 MiB/s | cluster default | [docs/providers/DIGITALOCEAN.md](docs/providers/DIGITALOCEAN.md) |
+| `gke` | `standard-rwo` | 300 IOPS, 7 MiB/s | `gce` | [docs/providers/GKE.md](docs/providers/GKE.md) |
+| `linode` | `linode-block-storage-retain` | 600 IOPS, 15 MiB/s | cluster default | [docs/providers/LINODE.md](docs/providers/LINODE.md) |
+| `custom` | `standard` | 100 IOPS, 4 MiB/s | cluster default | [docs/providers/CUSTOM.md](docs/providers/CUSTOM.md) — bare metal, on-premise, self-managed |
 
 ## Upgrading
 

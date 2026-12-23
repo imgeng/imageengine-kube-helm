@@ -47,6 +47,7 @@ See [SIZING.md](../SIZING.md) for traffic-tier specific guidance.
 - **Storage class:** `managed-csi-premium-v2` (Premium SSD v2 via the Azure Disk CSI driver, locally redundant). **AKS creates it only from 1.35; see the callout at the top.**
 - **Ingress class:** none. AKS's controllers each use their own class, so set `ingress.className` for the one you run; without it, the cluster's default IngressClass serves the Ingress.
 - **External DNS provider:** `azure` (used by metric tagging only — the chart doesn't deploy ExternalDNS itself).
+- **OSC cache cleaner I/O budget:** 300 IOPS and 6 MiB/s per shard, about a tenth of Premium SSD v2's 3,000 IOPS and 125 MB/s baseline. If you provision more IOPS for the disks, or keep the cache on a Premium SSD, set `objectStorageCache.expirer.maxIOPS` / `maxMiBps` to about a tenth of what the disk sustains (a 10 GiB Premium SSD sustains only 120 IOPS); see [SIZING.md](../SIZING.md#object-storage-cache-osc).
 
 You can override any of these explicitly — see [CUSTOMIZATIONS.md](../CUSTOMIZATIONS.md).
 
