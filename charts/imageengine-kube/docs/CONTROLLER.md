@@ -407,8 +407,22 @@ What else changes on upgrade:
 
 ### What you see during the upgrade
 
-The upgrade from 1.12 is one `helm upgrade` and needs no step of yours, and
-the deployment keeps serving throughout:
+The upgrade from 1.12 is one `helm upgrade` and needs no step of yours.
+
+**Plan it for a quiet time. For about a minute, images that Varnish does not
+have are answered with 503.** The old backend and the new origin fetcher do not
+understand each other's requests. The new fetchers start at once, but the new
+backends first wait for their configuration (step 3), so for a while only old
+backends answer, with only new fetchers behind them. In a test with two backend
+pods this took 43 seconds. It takes longer with more backend pods, because they
+are replaced one at a time, and when the NATS volume is slow to provision.
+Varnish serves the images it has, but its pods restart too, one at a time, and
+start empty.
+
+To upgrade without this gap, install the new chart as a second release in its
+own namespace, test it, and then move your DNS or CDN to it.
+
+What happens during the upgrade:
 
 1. The bootstrap Job creates the two Secrets.
 2. NATS and the Controller start. The Controller creates the buckets and
@@ -418,8 +432,9 @@ the deployment keeps serving throughout:
    one only when the new one is ready. The new pods stay `Running` but
    `0/1` ready until NATS has the configuration, which takes as long as
    steps 1 and 2 (typically a minute or two; longer if the NATS volume is
-   slow to provision). The old pods keep serving traffic with their old
-   configuration meanwhile. Then the roll goes on, one pod at a time.
+   slow to provision). The old edges keep serving with their old
+   configuration meanwhile, except for the gap described above. Then the roll
+   goes on, one pod at a time.
 4. The object storage cache (a StatefulSet) restarts one shard at a time,
    as on any upgrade. It serves without NATS, so it does not wait for the
    Controller; it catches up on purges once NATS is reachable.
