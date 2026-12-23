@@ -115,11 +115,13 @@ The edge decides which origin to fetch from based on the **`Host`** header of th
 - the **edge address** from step 5 (an IP or a hostname — both work), and
 - your **ImageEngine Delivery Address** (shown in the ImageEngine Control Panel), so the edge has an origin to pull from.
 
-Capture both into variables. The `jsonpath` below grabs whichever of IP / hostname your provider assigned:
+Capture both into variables. The first command takes the IP. The second takes the hostname when your provider assigns no IP, as AWS does:
 
 ```bash
 EDGE=$(kubectl get svc -n imageengine imageengine-kube-edge \
-  -o jsonpath='{.status.loadBalancer.ingress[0].ip}{.status.loadBalancer.ingress[0].hostname}')
+  -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+EDGE=${EDGE:-$(kubectl get svc -n imageengine imageengine-kube-edge \
+  -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')}
 
 DELIVERY_ADDRESS=<your-imageengine-delivery-address>   # e.g. abc12345.cdn.imgeng.in
 ```

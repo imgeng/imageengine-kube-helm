@@ -45,6 +45,8 @@ annotations:
       description: "backend.drainSeconds (default 10), processor.drainSeconds and fetcher.drainSeconds (default 20): a pod that is being replaced keeps serving for this long before it stops, so that an upgrade, a rollout or a scale-down doesn't refuse or cut off requests. terminationGracePeriodSeconds is 30 seconds longer for the backend and 10 for the others. 0 turns it off."
     - kind: fixed
       description: "An original image that is served because the processor did not answer, for example while it restarts, is kept for a short time only (IE_BACKEND_ORIGINRETURNABLE_TTL, 30 seconds). Before, caches and browsers could keep the unprocessed image for as long as the origin allows."
+    - kind: fixed
+      description: "Getting Started: the command that reads the edge's address works on providers that report an IP and a hostname, such as Linode. Before, it joined the two into an address that does not exist. New in CONTROLLER.md: how to open the Controller's web UI when kubectl runs on another computer than the browser."
     - kind: changed
       description: "The processor's log at the default level has no more lines about the normal work of its image library, several for each image before, and repeats a warning about damaged files once a minute at most. Set IE_PROCESSOR_LOGLEVEL to debug to see them all."
     - kind: changed

@@ -14,8 +14,9 @@ Topology: BACKEND-ONLY (backend + fetcher + processor + OSC). Remote frontend
 tiers reach this stack via the backend Service — see below.
 {{- end }}
 
-Watch the components come up (about 1-2 minutes). NATS{{ if .Values.backendStack.enabled }} and the OSC tier{{ end }}
-bind PersistentVolumes, and the other components become ready once the
+Watch the components come up (about 1-2 minutes). NATS {{ if .Values.backendStack.enabled }}and the OSC tier
+bind PersistentVolumes{{ else }}binds
+a PersistentVolume{{ end }}, and the other components become ready once the
 Controller has loaded the configuration:
 
   kubectl --namespace {{ .Release.Namespace }} get pods -l app={{ include "imageengine.name" . }} -w

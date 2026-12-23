@@ -67,6 +67,27 @@ kubectl -n imageengine port-forward deploy/<release>-imageengine-kube-controller
 | MCP endpoint | `http://localhost:8080/mcp` |
 | Log level | `http://localhost:8080/api/v1/loglevel` (`GET`, or `POST ?level=debug`) |
 
+The Controller answers only requests for a loopback address, such as
+`localhost` or `127.0.0.1`. Any other name gets `403 forbidden_host`, which
+protects you from web pages that try to reach the Controller through your
+browser. If you run `kubectl` on another computer than your browser, allow the
+name of that computer:
+
+```yaml
+controller:
+  env:
+    IE_CONTROLLER_OPERATOR_ALLOWED_HOSTS: "admin-host.example.com"   # comma-separated
+```
+
+```bash
+kubectl -n imageengine port-forward --address 0.0.0.0 \
+  deploy/<release>-imageengine-kube-controller 8080:8080
+```
+
+The interfaces have no login of their own: while this command runs, everyone
+who can reach that computer on port 8080 can use them. An SSH tunnel to
+`localhost:8080` needs neither the setting nor the open port.
+
 The Controller image also holds `ie-controller`, a command-line client of
 the REST API. Run in the Controller's pod, it reaches the loopback listener
 with no port-forward:
