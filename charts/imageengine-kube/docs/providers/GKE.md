@@ -18,6 +18,7 @@ See [SIZING.md](../SIZING.md) for traffic-tier sizing.
 - **Storage class:** `standard-rwo` (the GKE Persistent Disk CSI default — Balanced PD).
 - **Ingress class:** `gce` (the built-in GKE Ingress controller, which provisions a Google Cloud HTTP(S) Load Balancer).
 - **External DNS provider:** `google` (used by metric tagging only — the chart doesn't deploy ExternalDNS itself).
+- **OSC cache cleaner I/O budget:** 300 IOPS and 7 MiB/s per shard, about a tenth of Balanced PD's 3,000 IOPS and 140 MB/s baseline. On a Hyperdisk class with provisioned IOPS, raise `objectStorageCache.expirer.maxIOPS` / `maxMiBps` to about a tenth of what you provision; see [SIZING.md](../SIZING.md#object-storage-cache-osc).
 
 You can override any of these explicitly — see [CUSTOMIZATIONS.md](../CUSTOMIZATIONS.md).
 

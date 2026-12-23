@@ -8,6 +8,8 @@ This guide matches chart 1.13.0 and the images it pins. The Controller, NATS and
 
 Each pod serves Prometheus text format at `/metrics` on port **9464**, a container port named `metrics`. It is separate from the port that serves images, and it is **not** on the edge LoadBalancer or any other chart Service, so nothing outside the cluster can reach it. Scrape the pods directly.
 
+Each OSC pod has a second endpoint: its cache cleaner (`osc-expirer`, a container of its own) serves `/metrics` on port **9465**, named `expirer-metrics`.
+
 To look at one pod's metrics by hand:
 
 ```bash
@@ -23,7 +25,7 @@ Every pod carries the labels `app: imageengine-kube` and `tier`, where `tier` is
 
 ### With the Prometheus Operator (kube-prometheus-stack)
 
-The chart can create a `PodMonitor` that scrapes every component on its `metrics` port. It needs the Prometheus Operator CRDs (`monitoring.coreos.com/v1`) in the cluster.
+The chart can create a `PodMonitor` that scrapes every component on its `metrics` port, and the OSC's cache cleaner on `expirer-metrics`. It needs the Prometheus Operator CRDs (`monitoring.coreos.com/v1`) in the cluster.
 
 ```yaml
 metrics:
@@ -39,7 +41,7 @@ By default kube-prometheus-stack only picks up PodMonitors labelled with its own
 
 The PodMonitor is created in the release namespace and selects pods in that namespace only. It copies the pod's `tier` label onto every series, so `tier` is available in queries alongside the `namespace` and `pod` labels Prometheus adds.
 
-Check that it works in the Prometheus UI under **Status → Targets**: there should be one target per ImageEngine pod, all `UP`.
+Check that it works in the Prometheus UI under **Status → Targets**: there should be one target per ImageEngine pod, and a second one per OSC pod (the cleaner), all `UP`.
 
 ### With scrape annotations
 
@@ -69,11 +71,11 @@ nats:                       # only with nats.metrics.exporter.enabled
   podAnnotations: *metricsAnnotations
 ```
 
-These annotations are a convention, not a Kubernetes feature: they do nothing unless your scrape config reads them. Keep the `tier` pod label when relabelling (`__meta_kubernetes_pod_label_tier`) so the queries below work.
+These annotations are a convention, not a Kubernetes feature: they do nothing unless your scrape config reads them. They name one port per pod, so they don't reach the OSC's cache cleaner on 9465; scrape it with the PodMonitor or a scrape job that keeps container ports named `expirer-metrics`. Keep the `tier` pod label when relabelling (`__meta_kubernetes_pod_label_tier`) so the queries below work.
 
 ### With other agents
 
-Grafana Alloy, the OpenTelemetry Collector's Prometheus receiver, Datadog's OpenMetrics check and similar agents all work the same way: discover pods with the label `app=imageengine-kube`, scrape port 9464 at `/metrics`, and keep the `tier` pod label.
+Grafana Alloy, the OpenTelemetry Collector's Prometheus receiver, Datadog's OpenMetrics check and similar agents all work the same way: discover pods with the label `app=imageengine-kube`, scrape port 9464 at `/metrics` (and 9465 on the `object-storage` pods, for the cache cleaner), and keep the `tier` pod label.
 
 ### NetworkPolicies
 
@@ -254,6 +256,7 @@ Starting points; tune the thresholds and durations to your traffic.
 | Edge near its admission limit | `max(imageengine_edge_inflight_requests / imageengine_edge_concurrency_limit) > 0.8` | 10m |
 | Processor queue full | `rate(imageengine_processor_queue_full_total[5m]) > 0` | 5m |
 | OSC disk filling | `min(imageengine_osc_disk_free_ratio) < 0.1` | 15m |
+| OSC refusing requests | `sum(rate(imageengine_osc_admission_rejected_total[5m])) > 0` | 10m |
 | Target missing | `up{namespace="imageengine"} == 0` | 5m |
 | Controller down | `absent(up{namespace="imageengine",tier="controller"} == 1)` | 10m |
 | App jobs dropped | `sum by (app_id) (increase(imageengine_appworker_jobs_total{outcome="dropped"}[1h])) > 0` | 0m |
@@ -398,3 +401,16 @@ Each OSC shard reports its own disk and object metrics.
 | `osc_ban_operations_total` | counter | `op` | Purge rule operations |
 | `osc_responses_total` | counter | `code`, `reason` | 410 responses for purged (`banned`) or `expired` objects |
 | `osc_cache_invalidations_total` | counter | `event` | Objects invalidated when read |
+| `osc_get_outcomes_total` | counter | `outcome` | Object reads by outcome: `hit`, `stale` (an expired or purged object a client asked for to revalidate it), `not_found`, `expired`, `banned`, `error` (OSC 5) |
+| `osc_object_size_bytes` | histogram | | Content size of stored objects (OSC 5) |
+| `osc_admission_wait_seconds` | histogram | | How long object requests waited for a slot under `objectStorageCache.maxInflight`, counting only those that waited (OSC 5) |
+| `osc_admission_rejected_total` | counter | | Object requests answered `503 overloaded` after `objectStorageCache.admissionWait` (OSC 5) |
+| `osc_ban_check_duration_seconds` | histogram | | Time of one purge rule check on a read (OSC 5) |
+| `osc_journal_append_duration_seconds` | histogram | | Time a put took to append its expiry journal record (OSC 5) |
+
+The cache cleaner of each shard (`osc-expirer`, port 9465) reports its own metrics; `curl` its `/metrics` for the names in your version:
+
+```bash
+kubectl port-forward -n imageengine pod/imageengine-kube-osc-0 9465:9465 &
+curl -s localhost:9465/metrics | grep -v '^#'
+```

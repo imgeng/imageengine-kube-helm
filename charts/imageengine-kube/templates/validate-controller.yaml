@@ -10,7 +10,10 @@ the new component images ignore them. A value that would now be silently
 ignored, but changes what the deployment does, fails here and says where it
 moved. A key still at its old default (for example one copied from an older
 values.yaml) is harmless and passes; the component templates leave it out of
-the pod (imageengine.keptEnv). The list is imageengine.removedEnv.
+the pod (imageengine.keptEnv). The list is imageengine.removedEnv, which also
+holds the object storage cache's old cleaner settings (OSC_WALKERDELAY,
+OSC_DISK_FREE_CHECK_COUNT, OSC_EXPIRER_LOOP_DELAY, OSC_CLEANUP_MAX_TTL): its
+OSC 5 cleaner has an I/O budget instead.
 */ -}}
 {{- $mode := .Values.controller.mode | default "web-managed" }}
 {{- if not (has $mode (list "web-managed" "unmanaged")) }}
@@ -50,9 +53,11 @@ the pod (imageengine.keptEnv). The list is imageengine.removedEnv.
 {{- $coreapi := "only the Controller reads CoreAPI settings now (IE_CONTROLLER_COREAPI_HOST, _CLIENT_ID and _CLIENT_SECRET under controller.env); remove it" }}
 {{- $s3 := "only the Controller reads configuration files now: give it S3 credentials as AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY under controller.env, or a pod role" }}
 
+{{- $expirer := "the cache cleaner of OSC 5 runs in its own container and reads an expiry journal within an I/O budget instead of walking the store on a timer, and under disk pressure evicts the objects that expire soonest: set objectStorageCache.expirer.maxIOPS and maxMiBps (docs/SIZING.md)" }}
+
 {{- $hints := dict
   "seed" $seed "emitter" $emitter "apikey" $apikey "reload" $reload "gone" $gone
-  "coreapi" $coreapi "s3" $s3
+  "coreapi" $coreapi "s3" $s3 "expirer" $expirer
   "apiurl" "set imageengine.imageEngineApiUrl, which the Controller uses"
   "emitterserver" "set imageengine.emitterServer, which the Controller uses" }}
 {{- $removed := include "imageengine.removedEnv" . | fromYaml }}
@@ -93,5 +98,5 @@ the pod (imageengine.keptEnv). The list is imageengine.removedEnv.
 {{- end }}
 
 {{- if $problems }}
-{{- fail (printf "\n\nImageEngine: since chart 1.13.0 the edge, the backend and the object storage cache take their configuration and purges from the ImageEngine Controller, and these values are no longer used:\n%s\nSee docs/CONTROLLER.md, \"Moving from an earlier chart version\"." (join "\n" $problems)) }}
+{{- fail (printf "\n\nImageEngine: since chart 1.13.0 these values are no longer used:\n%s\nThe edge, the backend and the object storage cache take their configuration and purges from the ImageEngine Controller: see docs/CONTROLLER.md, \"Moving from an earlier chart version\"." (join "\n" $problems)) }}
 {{- end }}

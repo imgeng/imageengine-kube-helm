@@ -18,6 +18,7 @@ LKE is Akamai's managed Kubernetes offering. The product name is still "Linode K
 - **Ingress class:** none. LKE ships no Ingress controller, so the cluster's default IngressClass serves the Ingress unless you set `ingress.className`.
 - **External DNS provider:** `linode` (used by metric tagging only — the chart doesn't deploy ExternalDNS itself).
 - **PROXY protocol** on the edge Service when `service.type: LoadBalancer` (see [Client IP](#client-ip)).
+- **OSC cache cleaner I/O budget:** 600 IOPS and 15 MiB/s per shard, under a tenth of a Block Storage volume's 8,000 IOPS and 350 MB/s, so expiry and eviction never compete with cache reads; see [SIZING.md](../SIZING.md#object-storage-cache-osc).
 
 You can override any of these explicitly — see [CUSTOMIZATIONS.md](../CUSTOMIZATIONS.md).
 

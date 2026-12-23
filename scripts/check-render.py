@@ -84,6 +84,50 @@ DIRECT_PORTS = {"direct", 9190}
 # The backend's metrics port also serves its administrative routes.
 BACKEND_ADMIN_PORTS = {"metrics", 9464}
 
+# The object storage cache's cleaner (OSC 5): its container, command,
+# liveness endpoint (path, port) and the binary's own I/O budget, which the
+# chart gives a provider without a preset.
+EXPIRER_CONTAINER = "osc-expirer"
+EXPIRER_COMMAND = ["/u/apps/site/bin/osc-expirer"]
+EXPIRER_LIVENESS = ("/healthz", "expirer-metrics")
+EXPIRER_BUDGET = {"maxIOPS": ("OSC_EXPIRER_MAX_IOPS", 100), "maxMiBps": ("OSC_EXPIRER_MAX_MIBPS", 4)}
+# The OSC_* settings each OSC 5 binary reads (cmd/osc, cmd/osc-expirer: the
+# full lists). A container may render no other OSC_* variable.
+OSC_SERVER_SETTINGS = {
+    "OSC_BIND_HOSTPORT", "OSC_METRICS_ADDR", "OSC_LOGLEVEL", "OSC_MAX_TTL", "OSC_MAXTHREADS",
+    "OSC_MEMLIMIT_RATIO", "OSC_FS_STORAGE_PATH", "OSC_FS_STORAGE_SHARD_PATH_DEPTH",
+    "OSC_APPMETA_MAX_VALUE_BYTES", "OSC_APPMETA_MAX_BYTES", "OSC_STEPSNAPSHOT_MAX_BYTES",
+    "OSC_SENTRY_DSN", "OSC_SENTRY_ENV", "OSC_NATS_URL", "OSC_NATS_USER", "OSC_NATS_PASSWORD",
+    "OSC_PURGE_REPLAY_MARGIN", "OSC_BAN_SAVE_WINDOW", "OSC_BAN_FLOOR_POLL",
+    "OSC_MAX_OBJECT_BYTES", "OSC_MAX_INFLIGHT", "OSC_ADMISSION_WAIT", "OSC_JOURNAL_SYNC_INTERVAL",
+    "OSC_STATSD_ENABLE", "OSC_STATSD_SYSLOG_ADDRESS", "OSC_STATSD_SYSLOG_FACILITY",
+    "OSC_STATSD_SYSLOG_PRIORITY", "OSC_STATSD_SAMPLE_RATE", "OSC_STATSD_MIDDLEWARE_DATA_INTERVAL",
+    "OSC_OTEL_ENABLED",
+}
+EXPIRER_SETTINGS = {
+    "OSC_LOGLEVEL", "OSC_MAX_TTL", "OSC_MEMLIMIT_RATIO",
+    "OSC_EXPIRER_GRACE", "OSC_EXPIRER_SECOND_CHANCE", "OSC_EXPIRER_SAFETY_WALK_INTERVAL",
+    "OSC_EXPIRER_MAX_IOPS", "OSC_EXPIRER_MAX_MIBPS", "OSC_EXPIRER_METRICS_ADDR",
+    "OSC_FS_STORAGE_PATH", "OSC_FS_DISK_FREE_LIMIT_PERC", "OSC_FS_DISK_FREE_TARGET_PERC",
+    "OSC_FS_INODE_FREE_LIMIT_PERC", "OSC_FS_INODE_FREE_TARGET_PERC",
+    "OSC_SENTRY_DSN", "OSC_SENTRY_ENV",
+}
+# Read by both: the same value in both containers, unless the test set's
+# objectStorageCache.expirer.env sets it (it can't set the ones in
+# EXPIRER_MUST_AGREE; the chart refuses them there).
+EXPIRER_SHARED = OSC_SERVER_SETTINGS & EXPIRER_SETTINGS
+EXPIRER_MUST_AGREE = ("OSC_MAX_TTL", "OSC_FS_STORAGE_PATH")
+# The server's limits from values (objectStorageCache.<key>), unless its env
+# sets the variable.
+OSC_TUNING = {
+    "maxInflight": "OSC_MAX_INFLIGHT", "admissionWait": "OSC_ADMISSION_WAIT",
+    "maxObjectBytes": "OSC_MAX_OBJECT_BYTES", "journalSyncInterval": "OSC_JOURNAL_SYNC_INTERVAL",
+}
+# On SIGTERM the server waits this long (--api-shutdown-timeout) for the
+# requests in flight before it closes the expiry journal.
+OSC_SHUTDOWN_TIMEOUT = 60
+OSC_PROBE = ("/api/v1/health", 8000)
+
 # Release addresses that belong to the frontend or to the backend stack.
 FRONTEND_ADDRESSES = ["-edge", "-varnish"]
 BACKEND_ADDRESSES = ["-backend", "-osc", "-fetcher", "-processor"]
@@ -143,6 +187,12 @@ def removed_env(chart):
         text = f.read()
     m = re.search(r'{{- define "imageengine.removedEnv" -}}\n(.*?){{- end -}}', text, re.S)
     return yaml.safe_load(m.group(1)) if m else None
+
+
+def chart_values(chart):
+    path = os.path.join(os.path.dirname(__file__), "..", "charts", chart, "values.yaml")
+    with open(path) as f:
+        return yaml.safe_load(f) or {}
 
 
 def http_probe(probe):
@@ -458,6 +508,99 @@ def main():
             got = [e.get("value") for c in spec.get("containers") or [] for e in env_of(c) if e["name"] == "EDGE_WIDTH_CACHE_ENABLED"]
             if got != ["true" if cache_on else "false"]:
                 problem("%s: EDGE_WIDTH_CACHE_ENABLED is %r, want %r" % (d["metadata"]["name"], got, "true" if cache_on else "false"))
+
+        # The cache cleaner: a container of each OSC pod, of the server's
+        # image, on the server's volume, with an I/O budget (the test set's
+        # objectStorageCache.expirer, else its provider's preset), a memory
+        # limit, a liveness probe and no readiness probe (it never takes the
+        # shard out of its Service), and none of the server's NATS access.
+        defaults = chart_values(args.chart)
+        provider = test_values.get("provider", defaults.get("provider"))
+        presets = dict(defaults.get("providerPresets") or {})
+        presets.update(test_values.get("providerPresets") or {})
+        osc_values = test_values.get("objectStorageCache") or {}
+        osc_defaults = defaults.get("objectStorageCache") or {}
+        own = osc_values.get("expirer") or {}
+        own_env = own.get("env") or {}
+        server_env_values = osc_values.get("env") or {}
+        for d, spec, labels in workloads:
+            if labels.get("tier") != "object-storage":
+                continue
+            name = d["metadata"]["name"]
+            cs = {c["name"]: c for c in spec.get("containers") or []}
+            exp = cs.get(EXPIRER_CONTAINER)
+            server = cs.get("object-storage-cache")
+            if not exp or not server:
+                problem("%s: containers %s, want object-storage-cache and %s" % (name, sorted(cs), EXPIRER_CONTAINER))
+                continue
+            if exp.get("image") != server.get("image"):
+                problem("%s: %s image %r, the server's is %r" % (name, EXPIRER_CONTAINER, exp.get("image"), server.get("image")))
+            if exp.get("command") != EXPIRER_COMMAND:
+                problem("%s: %s command %r, want %r" % (name, EXPIRER_CONTAINER, exp.get("command"), EXPIRER_COMMAND))
+            mounts = lambda c: {(m["name"], m["mountPath"]) for m in c.get("volumeMounts") or []}
+            if not mounts(server) or not mounts(server) <= mounts(exp):
+                problem("%s: %s mounts %s, the server %s" % (name, EXPIRER_CONTAINER, sorted(mounts(exp)), sorted(mounts(server))))
+            if http_probe(exp.get("livenessProbe")) != EXPIRER_LIVENESS:
+                problem("%s: %s liveness probe is %r, want %r" % (name, EXPIRER_CONTAINER, http_probe(exp.get("livenessProbe")), EXPIRER_LIVENESS))
+            if exp.get("readinessProbe"):
+                problem("%s: %s has a readiness probe; it would take the shard out of its Service" % (name, EXPIRER_CONTAINER))
+            if not ((exp.get("resources") or {}).get("limits") or {}).get("memory"):
+                problem("%s: %s has no memory limit" % (name, EXPIRER_CONTAINER))
+            eenv = {e["name"]: e for e in env_of(exp)}
+            senv = {e["name"]: e for e in env_of(server)}
+            for n in eenv:
+                if "_NATS_" in n:
+                    problem("%s: %s has %s" % (name, EXPIRER_CONTAINER, n))
+            for field, (var, fallback) in EXPIRER_BUDGET.items():
+                want = own.get(field)
+                if want in (None, ""):
+                    want = ((presets.get(provider) or {}).get("oscExpirer") or {}).get(field)
+                if want in (None, ""):
+                    want = fallback
+                got = (eenv.get(var) or {}).get("value")
+                if got != str(want):
+                    problem("%s: %s is %r, want %r (provider %s)" % (name, var, got, str(want), provider))
+            # Each container renders only the OSC_* settings its binary reads.
+            for c, n_env, reads in ((server["name"], senv, OSC_SERVER_SETTINGS), (EXPIRER_CONTAINER, eenv, EXPIRER_SETTINGS)):
+                for n in n_env:
+                    if n.startswith("OSC_") and n not in reads:
+                        problem("%s: %s renders %s, which it does not read" % (name, c, n))
+            for n in EXPIRER_SHARED:
+                if n in own_env and n not in EXPIRER_MUST_AGREE:
+                    continue
+                if eenv.get(n) != senv.get(n):
+                    problem("%s: %s is %r in the server, %r in %s" % (name, n, senv.get(n), eenv.get(n), EXPIRER_CONTAINER))
+            for n in EXPIRER_MUST_AGREE:
+                if n not in senv:
+                    problem("%s: the server has no %s; it must be explicit in both containers" % (name, n))
+            # The server's limits: the test set's value, else the chart's.
+            for key, var in OSC_TUNING.items():
+                if var in server_env_values:
+                    want = server_env_values[var]
+                else:
+                    want = osc_values.get(key, osc_defaults.get(key))
+                if isinstance(want, float) and want.is_integer():
+                    want = int(want)
+                got = (senv.get(var) or {}).get("value")
+                if got != str(want):
+                    problem("%s: %s is %r, want %r (objectStorageCache.%s)" % (name, var, got, str(want), key))
+            # Shutdown: the grace period outlasts the server's own drain, and
+            # neither binary runs under a shell (it would not pass SIGTERM on).
+            grace = spec.get("terminationGracePeriodSeconds")
+            if not isinstance(grace, int) or grace <= OSC_SHUTDOWN_TIMEOUT:
+                problem("%s: terminationGracePeriodSeconds is %r, not longer than the server's %ds shutdown timeout" % (name, grace, OSC_SHUTDOWN_TIMEOUT))
+            for c in (server, exp):
+                argv = (c.get("command") or []) + (c.get("args") or [])
+                if argv and os.path.basename(str(argv[0])) in ("sh", "bash", "ash", "dash"):
+                    problem("%s: %s runs under a shell (%r); SIGTERM must reach the binary" % (name, c["name"], argv))
+            if server.get("command"):
+                problem("%s: the server overrides the image's entrypoint (%r)" % (name, server.get("command")))
+            if http_probe(server.get("readinessProbe")) != OSC_PROBE:
+                problem("%s: the server's readinessProbe is %r, want %r" % (name, http_probe(server.get("readinessProbe")), OSC_PROBE))
+            # Its health check writes to the volume, and a restart doesn't fix
+            # a full or read-only volume: no liveness probe.
+            if server.get("livenessProbe"):
+                problem("%s: the server has a livenessProbe; it should have none" % name)
 
         # The backend's direct API and admin port.
         backend_labels = [labels for _, _, labels in workloads if labels.get("tier") == "backend"]

@@ -16,3 +16,4 @@ objectStorageCache:
   env:
     OSC_EMITTER_CHANNEL: production/imageengine/origin-cache/purge
     OSC_EMITTER_RESULT_CHANNEL: production/imageengine/origin-cache/purge-result
+    OSC_WALKERDELAY: 1ms

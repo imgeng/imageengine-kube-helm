@@ -2,7 +2,8 @@
 Optional Prometheus Operator PodMonitor.
 
 Scrapes every ImageEngine component pod directly on the dedicated "metrics"
-port (9464), so no extra Service is required and the customer-facing edge
+port (9464), and the object storage cache's cleaner on "expirer-metrics"
+(9465), so no extra Service is required and the customer-facing edge
 LoadBalancer never exposes metrics. Requires the Prometheus Operator CRDs
 (monitoring.coreos.com/v1) to be installed in the cluster; gated off by default.
 
@@ -25,6 +26,10 @@ spec:
       app: {{ include "imageengine.name" . }}
   podMetricsEndpoints:
     - port: metrics
+      path: /metrics
+      interval: {{ .Values.metrics.podMonitor.interval }}
+      scrapeTimeout: {{ .Values.metrics.podMonitor.scrapeTimeout }}
+    - port: expirer-metrics
       path: /metrics
       interval: {{ .Values.metrics.podMonitor.interval }}
       scrapeTimeout: {{ .Values.metrics.podMonitor.scrapeTimeout }}

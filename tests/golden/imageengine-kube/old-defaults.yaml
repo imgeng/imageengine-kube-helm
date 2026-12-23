@@ -1583,6 +1583,14 @@ spec:
         # NetworkPolicies select only this release's cache shards.
         app.kubernetes.io/instance: "t"
     spec:
+      # On SIGTERM the server stops taking connections, waits up to 1m (its
+      # shutdown timeout) for the requests in flight, then syncs and closes
+      # the expiry journal. A SIGKILL before that leaves the journal unclosed:
+      # if the shard then starts on another node, the server can't tell it
+      # from a crash and holds the ban floor back for OSC_MAX_TTL (it keeps
+      # purge rules longer). Both binaries run as their containers' process,
+      # not under a shell, so each gets the SIGTERM itself.
+      terminationGracePeriodSeconds: 75
       securityContext:
         runAsUser: 65532
         runAsGroup: 65532
@@ -1628,7 +1636,7 @@ spec:
               tier: object-storage
       containers:
         - name: object-storage-cache
-          image: "docker.scientiamobile.com/iekube/object-storage-cache.server:4.0.3"
+          image: "docker.scientiamobile.com/iekube/object-storage-cache.server:5.0.0"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -1641,6 +1649,11 @@ spec:
               name: http
             - containerPort: 9464
               name: metrics
+          # The health endpoint creates and removes a file on the volume; it
+          # doesn't depend on NATS (purges are retried in the background).
+          # Readiness takes a shard whose volume can't be written out of its
+          # Service. There is no liveness probe: a restart doesn't fix a full
+          # or read-only volume.
           readinessProbe:
             httpGet:
               path: /api/v1/health
@@ -1688,7 +1701,93 @@ spec:
             
             - name: OSC_FS_STORAGE_PATH
               value: "/u/data"
+            # Admission, object size and journal sync: objectStorageCache.
             
+            - name: OSC_MAX_INFLIGHT
+              value: "256"
+            
+            - name: OSC_ADMISSION_WAIT
+              value: "1s"
+            
+            - name: OSC_MAX_OBJECT_BYTES
+              value: "536870912"
+            
+            - name: OSC_JOURNAL_SYNC_INTERVAL
+              value: "1s"
+            
+            # Env vars below this line are from values.yaml
+            
+            - name: OSC_LOGLEVEL
+              value: "info"
+            - name: OSC_MAX_TTL
+              value: "2160h"
+            - name: OSC_STATSD_ENABLE
+              value: "false"
+        # The cache cleaner (OSC 5): a daemon of the same image on the same
+        # volume. It deletes expired objects and evicts under disk pressure from
+        # the expiry journal the server writes, within an I/O budget, so it
+        # never competes with serving. It serves no traffic: no readiness probe
+        # (it never takes the shard out of its Service), and a liveness failure
+        # restarts this container only.
+        - name: osc-expirer
+          image: "docker.scientiamobile.com/iekube/object-storage-cache.server:5.0.0"
+          imagePullPolicy: Always
+          command:
+            - /u/apps/site/bin/osc-expirer
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop:
+              - ALL
+          ports:
+            - containerPort: 9465
+              name: expirer-metrics
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: expirer-metrics
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 50m
+              memory: 64Mi
+          volumeMounts:
+            - name: osc-storage
+              mountPath: /u/data
+          # Only the settings osc-expirer reads (imageengine.oscEnvs): no NATS,
+          # statsd or shard depth (it reads the depth from the store).
+          env:
+            
+            - name: OSC_SENTRY_DSN
+              value: ""
+            
+            - name: ENVIRONMENT
+              value: "testing"
+            - name: PROVIDER
+              value: "custom"
+            - name: PRODUCT
+              value: "imageengine"
+            - name: HOST_ID
+              value: "k8s-pod"
+            
+            - name: OSC_SENTRY_ENV
+              value: "testing"
+            
+            - name: OSC_FS_STORAGE_PATH
+              value: "/u/data"
+            # I/O budget: objectStorageCache.expirer, else the provider preset.
+            
+            - name: OSC_EXPIRER_MAX_IOPS
+              value: "100"
+            
+            - name: OSC_EXPIRER_MAX_MIBPS
+              value: "4"
             # Env vars below this line are from values.yaml
             
             - name: OSC_FS_DISK_FREE_LIMIT_PERC
@@ -1699,10 +1798,6 @@ spec:
               value: "info"
             - name: OSC_MAX_TTL
               value: "2160h"
-            - name: OSC_STATSD_ENABLE
-              value: "false"
-            - name: OSC_WALKERDELAY
-              value: "1ms"
   volumeClaimTemplates:
     - metadata:
         name: osc-storage

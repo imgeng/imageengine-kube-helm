@@ -1,0 +1,24 @@
+# A provider preset for the object storage cache's cleaner (digitalocean: 500
+# IOPS, 10 MiB/s) with its throughput set for the release, and how
+# objectStorageCache.env is split between the server and the cleaner: a
+# setting both read (log level, overridden for the cleaner in its own env), the
+# cleaner's own (second chance), the server's own (statsd, shard depth, ban
+# floor poll, admission wait over objectStorageCache.admissionWait), and
+# server limits and grace period from values.
+provider: digitalocean
+objectStorageCache:
+  terminationGracePeriodSeconds: 90
+  maxInflight: 512
+  maxObjectBytes: 1073741824
+  env:
+    OSC_LOGLEVEL: debug
+    OSC_ADMISSION_WAIT: 2s
+    OSC_STATSD_ENABLE: true
+    OSC_FS_STORAGE_SHARD_PATH_DEPTH: 2
+    OSC_BAN_FLOOR_POLL: 5m
+    OSC_EXPIRER_SECOND_CHANCE: 48h
+  expirer:
+    maxMiBps: 12
+    env:
+      OSC_EXPIRER_GRACE: 2h
+      OSC_LOGLEVEL: info

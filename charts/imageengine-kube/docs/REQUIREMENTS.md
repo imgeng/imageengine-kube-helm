@@ -66,9 +66,9 @@ At chart 1.10.0 defaults (**1 edge, 3 Varnish shards, 2 backend, 2 fetcher, 2 pr
 - **Persistent OSC volumes:** 4 × 10 GiB = 40 GiB.
 - **Varnish ephemeral-storage requests:** 3 × 10 GiB = 30 GiB.
 
-Since chart 1.13.0 every topology adds the Controller (100m CPU, 128 MiB requested, 512 MiB limit) and one NATS node (100m CPU, 128 MiB requested, 512 MiB limit) with a 2 GiB volume. A three-node NATS triples the NATS share. Where the backend runs, the app worker adds 100m CPU and 128 MiB requested (1 GiB limit); it uses the backend's image.
+Since chart 1.13.0 every topology adds the Controller (100m CPU, 128 MiB requested, 512 MiB limit) and one NATS node (100m CPU, 128 MiB requested, 512 MiB limit) with a 2 GiB volume. A three-node NATS triples the NATS share. Where the backend runs, the app worker adds 100m CPU and 128 MiB requested (1 GiB limit); it uses the backend's image. With OSC 5 each OSC shard also runs its cache cleaner as a second container: 50m CPU and 64 MiB requested (128 MiB limit) per shard, 200m and 256 MiB at the default 4 shards.
 
-These sums exclude cluster-system overhead, pod surge headroom, logging/monitoring agents and any added sidecars. **There is no finite sum of chart memory limits:** OSC intentionally has no memory limit, relying on node-level sizing for filesystem page cache. Even small installations require enough suitable nodes for individual pod requests, scheduling and volume topology; do not treat a total resource sum as a guaranteed node shape. See [SIZING.md](SIZING.md) for practical tuning and [values.yaml](../values.yaml) for exact defaults.
+These sums exclude cluster-system overhead, pod surge headroom, logging/monitoring agents and any added sidecars. **There is no finite sum of chart memory limits:** the OSC server intentionally has no memory limit, relying on node-level sizing for filesystem page cache. Even small installations require enough suitable nodes for individual pod requests, scheduling and volume topology; do not treat a total resource sum as a guaranteed node shape. See [SIZING.md](SIZING.md) for practical tuning and [values.yaml](../values.yaml) for exact defaults.
 
 For higher traffic tiers, see [SIZING.md](SIZING.md).
 

@@ -169,10 +169,46 @@ OSC IO latency is on the hot path for every cache hit, so a slow storage class h
 
 CPU footprint is small. Memory footprint is moderate (caching metadata, in-flight reads).
 
-**Eviction:** OSC has two complementary cleanup paths:
+**Two containers per shard.** Each OSC pod runs the cache server (`object-storage-cache`) and its cache cleaner (`osc-expirer`), from the same image and on the same volume. Plan memory for both:
 
-- A background **TTL expirer** that periodically scans the cache and removes anything whose TTL has elapsed. This runs continuously, regardless of disk pressure. Tune via `OSC_MAX_TTL` (default 90 days) and `OSC_EXPIRER_LOOP_DELAY` (default 5 m between scan passes).
-- A **disk-pressure cleaner** that activates when free disk drops to or below `OSC_FS_DISK_FREE_LIMIT_PERC` (chart default 15%) and aggressively deletes items — even un-expired ones — until free disk climbs back up to `OSC_FS_DISK_FREE_TARGET_PERC` (chart default 20%). This is the safety net that keeps the volume from filling completely. Note: `TARGET` must be **higher** than `LIMIT` — they represent free-space thresholds, not used-space, so cleaning *raises* the percentage. If you misconfigure them with `TARGET <= LIMIT`, the application logs a warning and forcibly sets `TARGET = LIMIT + 2`.
+| Container | Requests | Limit | What its memory holds |
+|---|---|---|---|
+| `object-storage-cache` | 512 MiB, 900m CPU | none, by design | in-flight objects and purge rules; the cache files it reads are charged to it as page cache, which is why it has no limit |
+| `osc-expirer` | 64 MiB, 50m CPU | 128 MiB | nothing that grows with the cache: it reads the expiry journal as it goes |
+
+Both set their Go memory limit to 90% of their container's memory limit when there is one (`OSC_MEMLIMIT_RATIO`), so the chart sets no `GOMEMLIMIT`. The server has no memory limit by default, so its Go memory limit is off until you give it one (or a `GOMEMLIMIT` in `objectStorageCache.env`); the cleaner's is 90% of its 128 MiB. Change the cleaner's with `objectStorageCache.expirer.resources`; an `OOMKilled` cleaner restarts on its own and the server keeps serving.
+
+**Eviction:** OSC 5's cleaner reads an **expiry journal** that the server writes with every put, one file per hour of expiry, instead of walking the whole store. It has two jobs:
+
+- **Expiry.** An hour after the end of the hour an object expires in (`OSC_EXPIRER_GRACE`, default 1h, the window in which a client can still extend an expired object whose origin hasn't changed), the cleaner deletes it. This runs continuously, regardless of disk pressure. `OSC_MAX_TTL` (default 90 days) bounds how long any object lives.
+- **Disk pressure.** When free disk drops to or below `OSC_FS_DISK_FREE_LIMIT_PERC` (chart default 15%), or free inodes below `OSC_FS_INODE_FREE_LIMIT_PERC`, it evicts the objects that expire soonest — even un-expired ones — until free disk climbs back up to `OSC_FS_DISK_FREE_TARGET_PERC` (chart default 20%). It skips an object read in the last 72 hours (`OSC_EXPIRER_SECOND_CHANCE`), unless a pass that skips them frees too little. This is the safety net that keeps the volume from filling completely. Note: `TARGET` must be **higher** than `LIMIT` — they represent free-space thresholds, not used-space, so cleaning *raises* the percentage. If you misconfigure them with `TARGET <= LIMIT`, the application logs a warning and forcibly sets `TARGET = LIMIT + 2`.
+
+Once a week (`OSC_EXPIRER_SAFETY_WALK_INTERVAL`, default 168h) it also walks the store, stat only, for files the journal doesn't list.
+
+**The cleaner's I/O budget.** Every disk operation the cleaner makes (stat, unlink, directory and journal reads) comes out of a budget: `objectStorageCache.expirer.maxIOPS` operations per second and `maxMiBps` MiB per second of reads. A cleaner without one can take a cloud disk's whole IOPS allowance and stall every cache read on the shard. The provider presets set the budget to about a tenth of their storage class's baseline:
+
+| `provider` | Storage class (baseline) | `maxIOPS` | `maxMiBps` |
+|---|---|---|---|
+| `aws` | `gp3` (3,000 IOPS, 125 MiB/s) | 300 | 6 |
+| `gke` | `standard-rwo`, Balanced PD (3,000 IOPS, 140 MB/s) | 300 | 7 |
+| `azure` | `managed-csi-premium-v2`, Premium SSD v2 (3,000 IOPS, 125 MB/s) | 300 | 6 |
+| `linode` | `linode-block-storage-retain` (8,000 IOPS, 350 MB/s per volume) | 600 | 15 |
+| `digitalocean` | `do-block-storage` (7,500 IOPS, 300 MB/s shared by the Droplet's volumes) | 500 | 10 |
+| `custom` | unknown | 100 | 4 |
+
+Deleting an object takes a few operations, so 300 operations per second is on the order of a hundred deletions a second, several million a day per shard. If you provision a faster disk (more gp3 IOPS, Hyperdisk, `io2`), raise both values to about a tenth of what it sustains, not more. On a `custom` cluster, set them from your disk's numbers. See [CUSTOMIZATIONS.md](CUSTOMIZATIONS.md#how-do-i-tune-the-osc-cache-cleaner).
+
+**Access times.** The second chance reads each object's access time, which Linux updates with the default `relatime` mount option. **Don't mount the cache volume with `noatime`**: the cleaner would then evict recently read objects as readily as cold ones. To cut the disk writes that access times cause, add `lazytime` to the StorageClass instead; it keeps them in memory and writes them back lazily:
+
+```yaml
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+# ... your class, as in your provider doc
+mountOptions:
+  - lazytime
+```
+
+A class's mount options are copied to each volume when it is provisioned. For a volume that already exists, add `lazytime` to its PersistentVolume's `spec.mountOptions`; it takes effect the next time the volume is mounted (the pod's next start).
 
 `OSC_MAX_TTL` is the main lever you have:
 
@@ -183,7 +219,7 @@ If the disk-pressure cleaner is firing regularly in your metrics, you're undersi
 
 **Choosing shard count:** Default **4** is a compact starting point for many evaluations — small enough to keep overhead modest, large enough that any one shard owns only ~25% of the keyspace and can be rescheduled almost anytime. Increase shard count to bound per-shard blast radius further or when a single volume would be impractically large (e.g. multi-TiB tiers). Drop to **1–2** for tiny/dev installs. `persistence.size` is **per shard**, so remember total capacity is `size × replicaCount`. Scaling shard count is online and near-minimal-disruption (see [CUSTOMIZATIONS.md → How do I size and scale the OSC shards?](CUSTOMIZATIONS.md#how-do-i-size-and-scale-the-osc-shards)).
 
-**Defaults:** 4 shards, **512 MiB memory / 900m CPU requests per shard, with no configured memory limit**, 10 GiB PVC **per shard** (40 GiB total). Node memory and page-cache capacity must be planned explicitly; the chart intentionally omits an OSC memory limit. Tunables: `objectStorageCache.replicaCount` (shard count), `objectStorageCache.persistence.size` (per-shard), `objectStorageCache.persistence.storageClass`, `OSC_MAX_TTL` (default 90 days), `OSC_FS_DISK_FREE_LIMIT_PERC` / `OSC_FS_DISK_FREE_TARGET_PERC` (cleaner thresholds), `OSC_EXPIRER_LOOP_DELAY` (background scanner cadence). Protection knobs (`objectStorageCache.pdb`, `priorityClassName`) are covered in [CUSTOMIZATIONS.md](CUSTOMIZATIONS.md#how-do-i-protect-the-cache-tiers-from-disruption).
+**Defaults:** 4 shards, **512 MiB memory / 900m CPU requests per shard for the server, with no configured memory limit**, plus 64 MiB / 50m for the cleaner (128 MiB limit), 10 GiB PVC **per shard** (40 GiB total). Node memory and page-cache capacity must be planned explicitly; the chart intentionally omits an OSC memory limit. Tunables: `objectStorageCache.replicaCount` (shard count), `objectStorageCache.persistence.size` (per-shard), `objectStorageCache.persistence.storageClass`, `OSC_MAX_TTL` (default 90 days), `OSC_FS_DISK_FREE_LIMIT_PERC` / `OSC_FS_DISK_FREE_TARGET_PERC` (cleaner thresholds), `objectStorageCache.expirer.maxIOPS` / `maxMiBps` (the cleaner's I/O budget, set by the provider preset), `objectStorageCache.expirer.resources` (the cleaner's own 64 MiB request and 128 MiB memory limit), and the server's limits `objectStorageCache.maxInflight` (256 object requests at once per shard), `admissionWait` (1s), `maxObjectBytes` (512 MiB) and `journalSyncInterval` (1s) ([CUSTOMIZATIONS.md](CUSTOMIZATIONS.md#how-do-i-tune-the-osc-servers-limits)). Protection knobs (`objectStorageCache.pdb`, `priorityClassName`) are covered in [CUSTOMIZATIONS.md](CUSTOMIZATIONS.md#how-do-i-protect-the-cache-tiers-from-disruption).
 
 ### Logging
 
@@ -199,7 +235,7 @@ The chart defaults are a **functional evaluation starting point**, not a free-ti
 - Varnish: **1 GiB memory / 500m CPU requests, 4 GiB memory limit per shard**; tiered storage. A test may downsize shard count, but any different shard count will change cache behavior.
 - OSC: default **10 GiB PVC per shard** (40 GiB total), enough for smoke testing but not representative of large catalogs.
 - Backend/fetcher/processor HPA, Edge Warm Start, PodMonitor and OpenTelemetry are all **off unless enabled**.
-- Baseline sum of component **CPU requests is ~8 vCPU**, and **memory requests ~12 GiB**, before Kubernetes/system daemons and sidecars. The OSC has no memory limit, so there is no meaningful finite sum of all container memory limits. Allow headroom for scheduling, cache file pages, pod surges and network I/O.
+- Baseline sum of component **CPU requests is ~8 vCPU**, and **memory requests ~12 GiB**, before Kubernetes/system daemons and sidecars. The OSC server has no memory limit, so there is no meaningful finite sum of all container memory limits. Allow headroom for scheduling, cache file pages, pod surges and network I/O.
 - Use `kubectl describe nodes` / `kubectl top pods` and your cloud provider's scheduling constraints to verify the actual footprint; a particular number or size of nodes is **not** guaranteed by these defaults.
 
 Do not extrapolate PoC cache hit ratios to a production traffic distribution or CDN mix.
