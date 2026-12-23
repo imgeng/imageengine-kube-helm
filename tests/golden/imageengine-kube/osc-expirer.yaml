@@ -1975,6 +1975,9 @@ spec:
               port: 8080
             initialDelaySeconds: 10
             periodSeconds: 10
+          volumeMounts:
+            - name: cache
+              mountPath: /u/cache
           env:
             - name: IE_BACKENDS
               value: "t-imageengine-kube-backend"
@@ -2018,6 +2021,13 @@ spec:
               value: "file,/u/cache/varnish-tier2.bin,20G,8K"
             - name: VARNISH_STORAGE_3
               value: "file,/u/cache/varnish-tier3.bin,4G,128K"
+      volumes:
+        # The cache files of the disk tiers. An explicit emptyDir, because
+        # Kubernetes does not count the space of a folder that only the image
+        # declares as a volume: the pod's ephemeral-storage limit would have no
+        # effect, and on a full node other pods would be evicted in its place.
+        - name: cache
+          emptyDir: {}
 ---
 # Source: imageengine-kube/templates/frontend-carbontxt-configmap.yaml
 # ConfigMap for custom carbon.txt content. Only created when GWF verification is

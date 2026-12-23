@@ -143,6 +143,9 @@ spec:
               port: 8080
             initialDelaySeconds: 10
             periodSeconds: 10
+          volumeMounts:
+            - name: cache
+              mountPath: /u/cache
           env:
             - name: IE_BACKENDS
               value: {{ default (printf "%s-backend" (include "imageengine.fullname" .)) .Values.varnish.ieBackends | quote }}
@@ -174,4 +177,11 @@ spec:
             {{- include "imageengine.identityEnv" $ | nindent 12 }}
             {{- include "imageengine.derivedEnv" (dict "name" "APP_ENV" "value" (include "imageengine.appEnv" $) "env" $.Values.varnish.env) | nindent 12 }}
             {{- include "imageengine.renderEnv" .Values.varnish.env | nindent 12 }}
+      volumes:
+        # The cache files of the disk tiers. An explicit emptyDir, because
+        # Kubernetes does not count the space of a folder that only the image
+        # declares as a volume: the pod's ephemeral-storage limit would have no
+        # effect, and on a full node other pods would be evicted in its place.
+        - name: cache
+          emptyDir: {}
 {{- end }}

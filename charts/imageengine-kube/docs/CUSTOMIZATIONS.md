@@ -225,7 +225,7 @@ varnish:
     # VARNISH_STORAGE_3: "file,/u/cache/varnish-tier3.bin,100G,128K"
 ```
 
-Varnish creates the files at their full size when it starts. Set the pod's ephemeral-storage request to the sum of the file sizes plus a few GiB, so that Kubernetes places the pod on a node that has the space, and keep the limit above it:
+Varnish creates the files at their full size when it starts. Set the pod's ephemeral-storage request to the sum of the file sizes plus a few GiB, so that Kubernetes places the pod on a node that has the space. Keep the limit (500 GiB by default) above it, because Kubernetes evicts a pod that uses more than its limit:
 
 ```yaml
 varnish:
