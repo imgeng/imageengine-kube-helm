@@ -916,17 +916,20 @@ varnish:
     # VARNISH_TIER2_MAX_OBJECT_SIZE: "1536K"
     #
     # Additional parameters to pass to varnishd
+    #
+    # Keep nuke_limit high. It limits how many cached objects Varnish may evict
+    # to make room for one response. When the cache is full and the limit is
+    # reached, the client receives an image that is cut off, with status 200.
     # TODO: Compute these values based on the current instance's resources
     VARNISH_PARAMS: "-p thread_pools=2
       -p thread_pool_min=500
       -p thread_pool_max=5000
-      -p send_timeout=15
       -p listen_depth=65536
       -p workspace_client=128k
       -p workspace_backend=160k
       -p ban_lurker_batch=15
       -p ban_lurker_sleep=0.01
-      -p nuke_limit=350
+      -p nuke_limit=100000
       -p default_grace=60"
 
 ###################################################
