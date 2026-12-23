@@ -424,7 +424,9 @@ Usage: {{ include "imageengine.secretEnv" (dict "name" "IE_CONTROLLER_API_KEY" "
 {{/*
 The settings the edge, the backend and the object storage cache no longer read
 since chart 1.13.0: the Controller reads their configuration and purges for
-them (docs/CONTROLLER.md). THE ONE LIST of them:
+them (docs/CONTROLLER.md), and the object storage cache's cleaner (OSC 5) reads
+an expiry journal on an I/O budget instead of walking the store on a timer.
+THE ONE LIST of them:
   keys:     values key of the component -> env key -> [the old chart default,
             still accepted ("" = none), the hint validate-controller.yaml gives]
   prefixes: values key of the component -> the env-key prefixes of the old
@@ -487,6 +489,8 @@ keys:
     OSC_EMITTER_RESULT_CHANNEL: ["production/imageengine/origin-cache/purge-result", gone]
     OSC_EMITTER_RESULT_CHANNEL_KEY: ["", gone]
     HOST: ["", gone]
+    OSC_WALKERDELAY: ["1ms", expirer]
+    OSC_EXPIRER_LOOP_DELAY: ["", expirer]
 prefixes:
   edge: [IEE_UAS_, IEE_ORIGINCONF, IE_ORIGIN_CONF_, IE_API_, IEE_EMITTER_]
 {{- end -}}
@@ -506,6 +510,49 @@ Usage: {{- $edgeEnv := dict }}{{- include "imageengine.keptEnv" (dict "ctx" $ "c
 {{- $drop := hasKey $keys $k -}}
 {{- range $prefixes }}{{ if hasPrefix . $k }}{{ $drop = true }}{{ end }}{{ end -}}
 {{- if not $drop }}{{ $_ := set $out $k $v }}{{ end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The env of the object storage cache's cleaner (osc-expirer), into .out: the
+settings it shares with the server, taken from the server's kept env (.oscEnv,
+see imageengine.keptEnv), then objectStorageCache.expirer.env, which wins.
+The NATS settings and the server's own tuning stay out of it. Renders nothing.
+Usage: {{- $expirerEnv := dict }}{{- include "imageengine.oscExpirerEnv" (dict "ctx" $ "oscEnv" $oscEnv "out" $expirerEnv) }}
+*/}}
+{{- define "imageengine.oscExpirerEnv" -}}
+{{- $out := .out -}}
+{{- $keys := list "OSC_LOGLEVEL" "OSC_MAX_TTL" "OSC_MEMLIMIT_RATIO" -}}
+{{- $prefixes := list "OSC_FS_" "OSC_SENTRY_" "OSC_STATSD_" "OSC_EXPIRER_" -}}
+{{- range $k, $v := .oscEnv -}}
+{{- $share := has $k $keys -}}
+{{- range $prefixes }}{{ if hasPrefix . $k }}{{ $share = true }}{{ end }}{{ end -}}
+{{- if $share }}{{ $_ := set $out $k $v }}{{ end -}}
+{{- end -}}
+{{- range $k, $v := default (dict) (dig "expirer" "env" (dict) .ctx.Values.objectStorageCache) -}}
+{{- $_ := set $out $k $v -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+One part of the cleaner's I/O budget (.field: maxIOPS or maxMiBps):
+objectStorageCache.expirer.<field> when set, else the provider preset's
+oscExpirer.<field>, else .fallback (the binary's own default).
+Usage: {{ include "imageengine.oscExpirerBudget" (dict "ctx" $ "field" "maxIOPS" "fallback" 100) }}
+*/}}
+{{- define "imageengine.oscExpirerBudget" -}}
+{{- $v := .ctx.Values -}}
+{{- $explicit := dig "expirer" .field "" $v.objectStorageCache -}}
+{{- $preset := "" -}}
+{{- if and $v.provider (hasKey $v.providerPresets $v.provider) -}}
+{{- $preset = dig "oscExpirer" .field "" (index $v.providerPresets $v.provider) -}}
+{{- end -}}
+{{- if and (not (kindIs "invalid" $explicit)) (ne (toString $explicit) "") -}}
+{{- $explicit -}}
+{{- else if and (not (kindIs "invalid" $preset)) (ne (toString $preset) "") -}}
+{{- $preset -}}
+{{- else -}}
+{{- .fallback -}}
 {{- end -}}
 {{- end -}}
 

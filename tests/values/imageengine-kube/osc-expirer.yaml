@@ -1,0 +1,12 @@
+# A provider preset for the object storage cache's cleaner (digitalocean: 500
+# IOPS, 10 MiB/s) with its throughput set for the release, a cleaner setting of
+# its own, and server settings it shares (log level) or doesn't (in-flight cap).
+provider: digitalocean
+objectStorageCache:
+  env:
+    OSC_LOGLEVEL: debug
+    OSC_MAX_INFLIGHT: "512"
+  expirer:
+    maxMiBps: 12
+    env:
+      OSC_EXPIRER_GRACE: 2h

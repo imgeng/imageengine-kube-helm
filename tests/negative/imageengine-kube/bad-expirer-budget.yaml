@@ -1,0 +1,3 @@
+objectStorageCache:
+  expirer:
+    maxIOPS: 0

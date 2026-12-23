@@ -203,7 +203,29 @@
             "size": { "type": "string", "minLength": 1 }
           }
         },
-        "env": { "$ref": "#/definitions/envMap" }
+        "env": { "$ref": "#/definitions/envMap" },
+        "expirer": {
+          "type": "object",
+          "description": "The cache cleaner (osc-expirer), a second container in each OSC pod. See docs/SIZING.md.",
+          "properties": {
+            "maxIOPS": {
+              "description": "Disk operations per second the cleaner may use (OSC_EXPIRER_MAX_IOPS). Empty: the provider preset's (providerPresets.<provider>.oscExpirer.maxIOPS).",
+              "anyOf": [
+                { "type": "integer", "minimum": 1 },
+                { "type": "string", "maxLength": 0 }
+              ]
+            },
+            "maxMiBps": {
+              "description": "MiB per second of reads the cleaner may use (OSC_EXPIRER_MAX_MIBPS). Empty: the provider preset's (providerPresets.<provider>.oscExpirer.maxMiBps).",
+              "anyOf": [
+                { "type": "integer", "minimum": 1 },
+                { "type": "string", "maxLength": 0 }
+              ]
+            },
+            "resources": { "type": "object" },
+            "env": { "$ref": "#/definitions/envMap" }
+          }
+        }
       }
     },
     "controller": {

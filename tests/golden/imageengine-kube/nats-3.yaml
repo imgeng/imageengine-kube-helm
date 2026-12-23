@@ -1738,7 +1738,7 @@ spec:
               tier: object-storage
       containers:
         - name: object-storage-cache
-          image: "docker.scientiamobile.com/iekube/object-storage-cache.server:4.0.3"
+          image: "docker.scientiamobile.com/iekube/object-storage-cache.server:5.0.0"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -1811,8 +1811,81 @@ spec:
               value: "2160h"
             - name: OSC_STATSD_ENABLE
               value: "false"
-            - name: OSC_WALKERDELAY
-              value: "1ms"
+        # The cache cleaner (OSC 5): a daemon of the same image on the same
+        # volume. It deletes expired objects and evicts under disk pressure from
+        # the expiry journal the server writes, within an I/O budget, so it
+        # never competes with serving. It serves no traffic: no readiness probe
+        # (it never takes the shard out of its Service), and a liveness failure
+        # restarts this container only.
+        - name: osc-expirer
+          image: "docker.scientiamobile.com/iekube/object-storage-cache.server:5.0.0"
+          imagePullPolicy: Always
+          command:
+            - /u/apps/site/bin/osc-expirer
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop:
+              - ALL
+          ports:
+            - containerPort: 9465
+              name: expirer-metrics
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: expirer-metrics
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 50m
+              memory: 64Mi
+          volumeMounts:
+            - name: osc-storage
+              mountPath: /u/data
+          env:
+            
+            - name: OSC_SENTRY_DSN
+              value: ""
+            
+            - name: ENVIRONMENT
+              value: "testing"
+            - name: PROVIDER
+              value: "custom"
+            - name: PRODUCT
+              value: "imageengine"
+            - name: HOST_ID
+              value: "k8s-pod"
+            
+            - name: OSC_SENTRY_ENV
+              value: "testing"
+            
+            - name: OSC_FS_STORAGE_PATH
+              value: "/u/data"
+            # I/O budget: objectStorageCache.expirer, else the provider preset.
+            
+            - name: OSC_EXPIRER_MAX_IOPS
+              value: "100"
+            
+            - name: OSC_EXPIRER_MAX_MIBPS
+              value: "4"
+            # Env vars below this line are from values.yaml
+            
+            - name: OSC_FS_DISK_FREE_LIMIT_PERC
+              value: "15"
+            - name: OSC_FS_DISK_FREE_TARGET_PERC
+              value: "20"
+            - name: OSC_LOGLEVEL
+              value: "info"
+            - name: OSC_MAX_TTL
+              value: "2160h"
+            - name: OSC_STATSD_ENABLE
+              value: "false"
   volumeClaimTemplates:
     - metadata:
         name: osc-storage

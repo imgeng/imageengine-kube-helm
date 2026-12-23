@@ -84,6 +84,16 @@ DIRECT_PORTS = {"direct", 9190}
 # The backend's metrics port also serves its administrative routes.
 BACKEND_ADMIN_PORTS = {"metrics", 9464}
 
+# The object storage cache's cleaner (OSC 5): its container, command,
+# liveness endpoint (path, port) and the binary's own I/O budget, which the
+# chart gives a provider without a preset.
+EXPIRER_CONTAINER = "osc-expirer"
+EXPIRER_COMMAND = ["/u/apps/site/bin/osc-expirer"]
+EXPIRER_LIVENESS = ("/healthz", "expirer-metrics")
+EXPIRER_BUDGET = {"maxIOPS": ("OSC_EXPIRER_MAX_IOPS", 100), "maxMiBps": ("OSC_EXPIRER_MAX_MIBPS", 4)}
+# The server settings the cleaner shares: same value in both containers.
+EXPIRER_SHARED = ("OSC_FS_", "OSC_LOGLEVEL", "OSC_MAX_TTL", "OSC_SENTRY_", "OSC_STATSD_")
+
 # Release addresses that belong to the frontend or to the backend stack.
 FRONTEND_ADDRESSES = ["-edge", "-varnish"]
 BACKEND_ADDRESSES = ["-backend", "-osc", "-fetcher", "-processor"]
@@ -143,6 +153,12 @@ def removed_env(chart):
         text = f.read()
     m = re.search(r'{{- define "imageengine.removedEnv" -}}\n(.*?){{- end -}}', text, re.S)
     return yaml.safe_load(m.group(1)) if m else None
+
+
+def chart_values(chart):
+    path = os.path.join(os.path.dirname(__file__), "..", "charts", chart, "values.yaml")
+    with open(path) as f:
+        return yaml.safe_load(f) or {}
 
 
 def http_probe(probe):
@@ -458,6 +474,57 @@ def main():
             got = [e.get("value") for c in spec.get("containers") or [] for e in env_of(c) if e["name"] == "EDGE_WIDTH_CACHE_ENABLED"]
             if got != ["true" if cache_on else "false"]:
                 problem("%s: EDGE_WIDTH_CACHE_ENABLED is %r, want %r" % (d["metadata"]["name"], got, "true" if cache_on else "false"))
+
+        # The cache cleaner: a container of each OSC pod, of the server's
+        # image, on the server's volume, with an I/O budget (the test set's
+        # objectStorageCache.expirer, else its provider's preset), a memory
+        # limit, a liveness probe and no readiness probe (it never takes the
+        # shard out of its Service), and none of the server's NATS access.
+        defaults = chart_values(args.chart)
+        provider = test_values.get("provider", defaults.get("provider"))
+        presets = dict(defaults.get("providerPresets") or {})
+        presets.update(test_values.get("providerPresets") or {})
+        own = (test_values.get("objectStorageCache") or {}).get("expirer") or {}
+        for d, spec, labels in workloads:
+            if labels.get("tier") != "object-storage":
+                continue
+            name = d["metadata"]["name"]
+            cs = {c["name"]: c for c in spec.get("containers") or []}
+            exp = cs.get(EXPIRER_CONTAINER)
+            server = cs.get("object-storage-cache")
+            if not exp or not server:
+                problem("%s: containers %s, want object-storage-cache and %s" % (name, sorted(cs), EXPIRER_CONTAINER))
+                continue
+            if exp.get("image") != server.get("image"):
+                problem("%s: %s image %r, the server's is %r" % (name, EXPIRER_CONTAINER, exp.get("image"), server.get("image")))
+            if exp.get("command") != EXPIRER_COMMAND:
+                problem("%s: %s command %r, want %r" % (name, EXPIRER_CONTAINER, exp.get("command"), EXPIRER_COMMAND))
+            mounts = lambda c: {(m["name"], m["mountPath"]) for m in c.get("volumeMounts") or []}
+            if not mounts(server) or not mounts(server) <= mounts(exp):
+                problem("%s: %s mounts %s, the server %s" % (name, EXPIRER_CONTAINER, sorted(mounts(exp)), sorted(mounts(server))))
+            if http_probe(exp.get("livenessProbe")) != EXPIRER_LIVENESS:
+                problem("%s: %s liveness probe is %r, want %r" % (name, EXPIRER_CONTAINER, http_probe(exp.get("livenessProbe")), EXPIRER_LIVENESS))
+            if exp.get("readinessProbe"):
+                problem("%s: %s has a readiness probe; it would take the shard out of its Service" % (name, EXPIRER_CONTAINER))
+            if not ((exp.get("resources") or {}).get("limits") or {}).get("memory"):
+                problem("%s: %s has no memory limit" % (name, EXPIRER_CONTAINER))
+            eenv = {e["name"]: e for e in env_of(exp)}
+            senv = {e["name"]: e for e in env_of(server)}
+            for n in eenv:
+                if "_NATS_" in n:
+                    problem("%s: %s has %s" % (name, EXPIRER_CONTAINER, n))
+            for field, (var, fallback) in EXPIRER_BUDGET.items():
+                want = own.get(field)
+                if want in (None, ""):
+                    want = ((presets.get(provider) or {}).get("oscExpirer") or {}).get(field)
+                if want in (None, ""):
+                    want = fallback
+                got = (eenv.get(var) or {}).get("value")
+                if got != str(want):
+                    problem("%s: %s is %r, want %r (provider %s)" % (name, var, got, str(want), provider))
+            for n, e in senv.items():
+                if n.startswith(EXPIRER_SHARED) and eenv.get(n) != e:
+                    problem("%s: %s is %r in the server, %r in %s" % (name, n, e, eenv.get(n), EXPIRER_CONTAINER))
 
         # The backend's direct API and admin port.
         backend_labels = [labels for _, _, labels in workloads if labels.get("tier") == "backend"]
