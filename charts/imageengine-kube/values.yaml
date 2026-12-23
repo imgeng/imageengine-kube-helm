@@ -152,7 +152,11 @@ providerPresets:
     ingressAnnotations: {}
     serviceAnnotations: {}
   azure:
-    storageClass: "managed-csi-premium"
+    # Premium SSD v2: 3,000 IOPS and 125 MB/s at any size, which OSC needs.
+    # Premium SSD (managed-csi-premium) scales with size and runs small disks
+    # on burst credits: 120 IOPS at the 10Gi default. AKS 1.35+ creates this
+    # class; on earlier versions create it first (docs/providers/AZURE.md).
+    storageClass: "managed-csi-premium-v2"
     # AKS's controllers (application routing, AGIC) each have their own class;
     # without one set, use the cluster's default IngressClass.
     ingressClass: ""

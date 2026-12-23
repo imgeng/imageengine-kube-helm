@@ -205,6 +205,7 @@ Common causes:
   kubectl get storageclass
   ```
   On **EKS** this is the usual culprit: `provider: aws` requests `gp3`, but EKS doesn't create a `gp3` StorageClass by default (you typically only get a legacy `gp2`). Create one — see [providers/AWS.md → Storage](providers/AWS.md#storage) for the exact manifest (the provisioner differs between Auto Mode and standard EKS) — or override to the class you already have.
+  On **AKS** before 1.35, `provider: azure` requests `managed-csi-premium-v2` (Premium SSD v2), which AKS creates only from 1.35. Create it — see [providers/AZURE.md → Storage](providers/AZURE.md#storage) — or override to the class you already have.
 - Otherwise set it explicitly:
   ```yaml
   objectStorageCache:

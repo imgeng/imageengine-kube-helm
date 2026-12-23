@@ -31,7 +31,9 @@ providerPresets:
   gke:
     storageClass: "standard-rwo"
   azure:
-    storageClass: "managed-csi-premium"
+    # Premium SSD v2. AKS 1.35+ creates this class; on earlier versions create
+    # it first (imageengine-kube docs/providers/AZURE.md).
+    storageClass: "managed-csi-premium-v2"
 
 # The image-pull Secret for docker.scientiamobile.com, created as for the
 # imageengine-kube chart.
