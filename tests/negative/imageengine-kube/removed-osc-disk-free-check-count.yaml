@@ -1,0 +1,3 @@
+objectStorageCache:
+  env:
+    OSC_DISK_FREE_CHECK_COUNT: "1000000"

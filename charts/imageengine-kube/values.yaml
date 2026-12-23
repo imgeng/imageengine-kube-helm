@@ -1377,17 +1377,53 @@ objectStorageCache:
       # For a leak backstop only, you may set a generous limit (e.g. several x peak anon):
       # limits:
       #   memory: "2Gi"
+      # Without a limit the server's Go memory limit is off; with one it is
+      # 90% of it (OSC_MEMLIMIT_RATIO in env below). A GOMEMLIMIT in env wins.
   podAnnotations: {}
   nodeSelector: {}
   tolerations: []
   affinity: {}
   # OSC filesystem path — single source of truth for both the PV mount path and
-  # the OSC binary's OSC_FS_STORAGE_PATH (derived at template time).
+  # OSC_FS_STORAGE_PATH of the server and of its cache cleaner (derived at
+  # template time).
   storagePath: "/u/data"
+  # How long Kubernetes waits after SIGTERM before it kills the pod. The server
+  # waits up to 1m for the requests in flight, then syncs and closes its
+  # expiry journal; keep this above 60. Most shards stop in a second.
+  terminationGracePeriodSeconds: 75
+  # Server limits (OSC 5). Defaults are the binary's; a key of the same name
+  # in env below wins.
+  #
+  # Object requests (object GET, POST and DELETE, extensions, metadata
+  # patches) served at once by one shard; health and admin routes are exempt.
+  # One more waits up to admissionWait for a slot, then gets 503 overloaded
+  # with Retry-After: 1. A negative value disables the limit.
+  # OSC_MAX_INFLIGHT.
+  maxInflight: 256
+  # How long a request waits for a slot before 503 (a Go duration).
+  # OSC_ADMISSION_WAIT.
+  admissionWait: "1s"
+  # The largest object content a put may store, in bytes (512 MiB); a bigger
+  # put is refused (413) before its content is read. OSC_MAX_OBJECT_BYTES.
+  maxObjectBytes: 536870912
+  # How often the server syncs the expiry journal to disk (a Go duration). A
+  # put doesn't wait for it. A kernel crash or power loss can lose the
+  # journal records written since the last sync; the cleaner then holds back
+  # purge rules longer, and the weekly safety walk removes those objects once
+  # they are older than OSC_MAX_TTL. A crash of the server process alone loses
+  # nothing. OSC_JOURNAL_SYNC_INTERVAL.
+  journalSyncInterval: "1s"
+  # Settings of the server (osc) and its cache cleaner (osc-expirer). Each
+  # container gets only what its binary reads: the cleaner's own settings
+  # (OSC_EXPIRER_*, OSC_FS_DISK_FREE_*, OSC_FS_INODE_FREE_*) go to the cleaner
+  # only; OSC_LOGLEVEL, OSC_MAX_TTL, OSC_MEMLIMIT_RATIO and OSC_SENTRY_* to
+  # both, with the same value; everything else to the server only.
   env:
-    # Log level : ERROR, WARN, INFO, DEBUG, default info (ADR 0009)
+    # Log level : ERROR, WARN, INFO, DEBUG, default info (ADR 0009). Both.
     OSC_LOGLEVEL: info
-    # max time in cache, default:2160h (90 days)
+    # max time in cache, default:2160h (90 days). Both: the server clamps TTLs
+    # to it and keeps purge rules for it plus 24h; the cleaner's safety walk
+    # removes objects older than it plus 24h.
     OSC_MAX_TTL: 2160h
     # How far before its start a pod with no recorded purge position replays
     # the purge stream: at least the Processor's IE_PROCESSOR_JOB_TIMEOUT
@@ -1398,6 +1434,8 @@ objectStorageCache:
     # OSC_MAXTHREADS: 20000
     # FileSystem env variables. OSC_FS_STORAGE_PATH is derived from
     # objectStorageCache.storagePath (which also sets the volume mount path).
+    # Shard directory depth, server only (the cleaner reads it from the
+    # store). Changing it on a populated store empties the cache. default:2
     #OSC_FS_STORAGE_SHARD_PATH_DEPTH: 2
     # Sentry env variables. OSC_SENTRY_ENV is derived from imageengine.environment.
     # Purges come from this release's Controller over NATS: OSC_NATS_URL,
@@ -1410,7 +1448,7 @@ objectStorageCache:
     # The largest input snapshot of an app's out-of-band step (its metadata
     # and directives), in bytes. A bigger one is refused (413). Above 0.
     # OSC_STEPSNAPSHOT_MAX_BYTES: 1048576
-    # statsd env variables
+    # statsd env variables (server only; the cleaner sends no statsd)
     # Disabled by default: this chart no longer ships a bundled syslog receiver
     # (ADR 0009). Set to true and point OSC_STATSD_SYSLOG_ADDRESS at your own
     # syslog-speaking StatsD/metrics receiver to emit.
@@ -1425,7 +1463,8 @@ objectStorageCache:
     # default:1s
     # OSC_STATSD_MIDDLEWARE_DATA_INTERVAL
     # Cache cleaner (osc-expirer) thresholds. The cleaner runs in its own
-    # container (objectStorageCache.expirer below) and takes these from here.
+    # container (objectStorageCache.expirer below) and takes these from here;
+    # the server doesn't get them.
     #
     # Disk-pressure eviction. The cleaner evicts when free disk drops at or
     # below LIMIT, and runs until free disk reaches at least TARGET.
@@ -1442,25 +1481,24 @@ objectStorageCache:
     # default:6 Free inodes percentage target
     # OSC_FS_INODE_FREE_TARGET_PERC
     #
-    # OSC_WALKERDELAY and OSC_EXPIRER_LOOP_DELAY are gone: the cleaner no
-    # longer walks the store on a timer. Its I/O budget is
-    # objectStorageCache.expirer.maxIOPS / maxMiBps.
+    # OSC_WALKERDELAY, OSC_DISK_FREE_CHECK_COUNT, OSC_EXPIRER_LOOP_DELAY and
+    # OSC_CLEANUP_MAX_TTL are gone: the cleaner no longer walks the store on a
+    # timer. Its I/O budget is objectStorageCache.expirer.maxIOPS / maxMiBps.
     #
-    # Server (OSC 5):
-    # Object requests served at once; one more waits up to OSC_ADMISSION_WAIT,
-    # then gets 503. Health and admin routes are exempt. default:256
-    # OSC_MAX_INFLIGHT: 256
-    # default:1s
-    # OSC_ADMISSION_WAIT: 1s
-    # The largest object stored, in bytes; a bigger put is refused (413).
-    # default:536870912 (512 MiB)
-    # OSC_MAX_OBJECT_BYTES: 536870912
-    # How long puts are gathered into one fsync of the expiry journal. A put
-    # waits for its batch to be durable. default:2ms
-    # OSC_JOURNAL_COMMIT_WINDOW: 2ms
+    # Server (OSC 5). OSC_MAX_INFLIGHT, OSC_ADMISSION_WAIT,
+    # OSC_MAX_OBJECT_BYTES and OSC_JOURNAL_SYNC_INTERVAL are set from
+    # objectStorageCache.maxInflight, admissionWait, maxObjectBytes and
+    # journalSyncInterval above.
+    # How long a purge waits for others to share one write of the purge rule
+    # snapshot; its result is published once that write is synced. default:50ms
+    # OSC_BAN_SAVE_WINDOW: 50ms
+    # How often the server reads the ban floor the cleaner writes, and drops
+    # the purge rules older than every stored object. default:10m
+    # OSC_BAN_FLOOR_POLL: 10m
     # Both the server and the cleaner set their Go memory limit to this share
-    # of the container's memory limit, when it has one (the server has none
-    # by default, see resources above). A GOMEMLIMIT in env wins. default:0.9
+    # of their container's memory limit, when it has one (the server has none
+    # by default, see resources above). A GOMEMLIMIT in a container's env wins
+    # (env here for the server, expirer.env for the cleaner). default:0.9
     # OSC_MEMLIMIT_RATIO: 0.9
   # The cache cleaner (osc-expirer): a second container in each OSC pod, from
   # the same image, on the shard's volume. It reads the expiry journal the
@@ -1493,9 +1531,11 @@ objectStorageCache:
       # (OSC_MEMLIMIT_RATIO). No CPU limit (chart-wide policy above).
       limits:
         memory: "128Mi"
-    # Its own settings. It also takes OSC_FS_*, OSC_LOGLEVEL, OSC_MAX_TTL,
-    # OSC_MEMLIMIT_RATIO, OSC_SENTRY_*, OSC_STATSD_* and any OSC_EXPIRER_* from
-    # objectStorageCache.env; a key set here wins.
+    # Its own settings. It also takes OSC_LOGLEVEL, OSC_MEMLIMIT_RATIO,
+    # OSC_SENTRY_*, the disk and inode thresholds and any OSC_EXPIRER_* from
+    # objectStorageCache.env; a key set here wins. OSC_MAX_TTL and
+    # OSC_FS_STORAGE_PATH can't be set here (the chart refuses them): the
+    # server and the cleaner must agree on them.
     env: {}
       # How long after the end of an expiry hour its objects are deleted: the
       # window in which a client can still extend an expired object whose

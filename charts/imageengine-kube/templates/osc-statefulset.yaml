@@ -37,6 +37,14 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
     spec:
+      # On SIGTERM the server stops taking connections, waits up to 1m (its
+      # shutdown timeout) for the requests in flight, then syncs and closes
+      # the expiry journal. A SIGKILL before that leaves the journal unclosed:
+      # if the shard then starts on another node, the server can't tell it
+      # from a crash and holds the ban floor back for OSC_MAX_TTL (it keeps
+      # purge rules longer). Both binaries run as their containers' process,
+      # not under a shell, so each gets the SIGTERM itself.
+      terminationGracePeriodSeconds: {{ .Values.objectStorageCache.terminationGracePeriodSeconds | default 75 }}
       securityContext:
         runAsUser: 65532
         runAsGroup: 65532
@@ -116,12 +124,25 @@ spec:
               name: http
             - containerPort: 9464
               name: metrics
+          # The health endpoint creates and removes a file on the volume; it
+          # doesn't depend on NATS (purges are retried in the background).
+          # Readiness takes a shard whose volume can't be written out of its
+          # Service; liveness restarts the server (not the cleaner) when that
+          # lasts about two minutes, or when it stops answering.
           readinessProbe:
             httpGet:
               path: /api/v1/health
               port: 8000
             initialDelaySeconds: 5
             periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 8000
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
           resources:
             {{- toYaml .Values.objectStorageCache.resources | nindent 12 }}
           volumeMounts:
@@ -131,7 +152,7 @@ spec:
           env:
             - name: OSC_BIND_HOSTPORT
               value: "0.0.0.0:8000"
-            {{- $oscEnv := dict }}{{- include "imageengine.keptEnv" (dict "ctx" $ "component" "objectStorageCache" "out" $oscEnv) }}
+            {{- $oscEnv := dict }}{{- $expirerEnv := dict }}{{- include "imageengine.oscEnvs" (dict "ctx" $ "server" $oscEnv "expirer" $expirerEnv) }}
             {{- include "imageengine.derivedEnv" (dict "name" "OSC_SENTRY_DSN" "value" .Values.sentry.OSC_DSN "env" $oscEnv) | nindent 12 }}
             # Purges: this release's NATS.
             {{- include "imageengine.natsEnv" (dict "ctx" $ "prefix" "OSC" "role" "osc" "env" $oscEnv) | nindent 12 }}
@@ -139,6 +160,13 @@ spec:
             {{- include "imageengine.identityEnv" $ | nindent 12 }}
             {{- include "imageengine.derivedEnv" (dict "name" "OSC_SENTRY_ENV" "value" (include "imageengine.appEnv" $) "env" $oscEnv) | nindent 12 }}
             {{- include "imageengine.derivedEnv" (dict "name" "OSC_FS_STORAGE_PATH" "value" $.Values.objectStorageCache.storagePath "env" $oscEnv) | nindent 12 }}
+            # Admission, object size and journal sync: objectStorageCache.
+            {{- with .Values.objectStorageCache }}
+            {{- include "imageengine.derivedEnvIfSet" (dict "name" "OSC_MAX_INFLIGHT" "value" (include "imageengine.plainNumber" .maxInflight) "env" $oscEnv) | nindent 12 }}
+            {{- include "imageengine.derivedEnvIfSet" (dict "name" "OSC_ADMISSION_WAIT" "value" .admissionWait "env" $oscEnv) | nindent 12 }}
+            {{- include "imageengine.derivedEnvIfSet" (dict "name" "OSC_MAX_OBJECT_BYTES" "value" (include "imageengine.plainNumber" .maxObjectBytes) "env" $oscEnv) | nindent 12 }}
+            {{- include "imageengine.derivedEnvIfSet" (dict "name" "OSC_JOURNAL_SYNC_INTERVAL" "value" .journalSyncInterval "env" $oscEnv) | nindent 12 }}
+            {{- end }}
             {{- include "imageengine.otelEnv" (dict "ctx" $ "enableVar" "OSC_OTEL_ENABLED") | nindent 12 }}
             # Env vars below this line are from values.yaml
             {{- include "imageengine.renderEnv" $oscEnv | nindent 12 }}
@@ -175,8 +203,9 @@ spec:
           volumeMounts:
             - name: osc-storage
               mountPath: {{ .Values.objectStorageCache.storagePath }}
+          # Only the settings osc-expirer reads (imageengine.oscEnvs): no NATS,
+          # statsd or shard depth (it reads the depth from the store).
           env:
-            {{- $expirerEnv := dict }}{{- include "imageengine.oscExpirerEnv" (dict "ctx" $ "oscEnv" $oscEnv "out" $expirerEnv) }}
             {{- include "imageengine.derivedEnv" (dict "name" "OSC_SENTRY_DSN" "value" .Values.sentry.OSC_DSN "env" $expirerEnv) | nindent 12 }}
             {{- include "imageengine.identityEnv" $ | nindent 12 }}
             {{- include "imageengine.derivedEnv" (dict "name" "OSC_SENTRY_ENV" "value" (include "imageengine.appEnv" $) "env" $expirerEnv) | nindent 12 }}

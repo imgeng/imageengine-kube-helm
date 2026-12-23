@@ -12,7 +12,8 @@ moved. A key still at its old default (for example one copied from an older
 values.yaml) is harmless and passes; the component templates leave it out of
 the pod (imageengine.keptEnv). The list is imageengine.removedEnv, which also
 holds the object storage cache's old cleaner settings (OSC_WALKERDELAY,
-OSC_EXPIRER_LOOP_DELAY): its OSC 5 cleaner has an I/O budget instead.
+OSC_DISK_FREE_CHECK_COUNT, OSC_EXPIRER_LOOP_DELAY, OSC_CLEANUP_MAX_TTL): its
+OSC 5 cleaner has an I/O budget instead.
 */ -}}
 {{- $mode := .Values.controller.mode | default "web-managed" }}
 {{- if not (has $mode (list "web-managed" "unmanaged")) }}
@@ -52,7 +53,7 @@ OSC_EXPIRER_LOOP_DELAY): its OSC 5 cleaner has an I/O budget instead.
 {{- $coreapi := "only the Controller reads CoreAPI settings now (IE_CONTROLLER_COREAPI_HOST, _CLIENT_ID and _CLIENT_SECRET under controller.env); remove it" }}
 {{- $s3 := "only the Controller reads configuration files now: give it S3 credentials as AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY under controller.env, or a pod role" }}
 
-{{- $expirer := "the cache cleaner of OSC 5 reads an expiry journal within an I/O budget instead of walking the store on a timer: set objectStorageCache.expirer.maxIOPS and maxMiBps (docs/SIZING.md)" }}
+{{- $expirer := "the cache cleaner of OSC 5 runs in its own container and reads an expiry journal within an I/O budget instead of walking the store on a timer, and under disk pressure evicts the objects that expire soonest: set objectStorageCache.expirer.maxIOPS and maxMiBps (docs/SIZING.md)" }}
 
 {{- $hints := dict
   "seed" $seed "emitter" $emitter "apikey" $apikey "reload" $reload "gone" $gone

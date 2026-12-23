@@ -203,6 +203,30 @@
             "size": { "type": "string", "minLength": 1 }
           }
         },
+        "terminationGracePeriodSeconds": {
+          "description": "How long Kubernetes waits after SIGTERM before it kills an OSC pod. The server waits up to 60 s for the requests in flight, then closes its expiry journal; keep this above 60.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxInflight": {
+          "description": "Object requests one shard serves at once (OSC_MAX_INFLIGHT); more wait admissionWait, then get 503. Negative disables the limit.",
+          "type": "integer"
+        },
+        "admissionWait": {
+          "description": "How long an object request waits for a slot before 503 (OSC_ADMISSION_WAIT, a Go duration).",
+          "type": "string",
+          "minLength": 1
+        },
+        "maxObjectBytes": {
+          "description": "The largest object content a put may store, in bytes (OSC_MAX_OBJECT_BYTES).",
+          "type": "integer",
+          "minimum": 1
+        },
+        "journalSyncInterval": {
+          "description": "How often the server syncs its expiry journal (OSC_JOURNAL_SYNC_INTERVAL, a Go duration).",
+          "type": "string",
+          "minLength": 1
+        },
         "env": { "$ref": "#/definitions/envMap" },
         "expirer": {
           "type": "object",

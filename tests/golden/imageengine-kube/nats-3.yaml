@@ -1693,6 +1693,14 @@ spec:
         # NetworkPolicies select only this release's cache shards.
         app.kubernetes.io/instance: "t"
     spec:
+      # On SIGTERM the server stops taking connections, waits up to 1m (its
+      # shutdown timeout) for the requests in flight, then syncs and closes
+      # the expiry journal. A SIGKILL before that leaves the journal unclosed:
+      # if the shard then starts on another node, the server can't tell it
+      # from a crash and holds the ban floor back for OSC_MAX_TTL (it keeps
+      # purge rules longer). Both binaries run as their containers' process,
+      # not under a shell, so each gets the SIGTERM itself.
+      terminationGracePeriodSeconds: 75
       securityContext:
         runAsUser: 65532
         runAsGroup: 65532
@@ -1751,12 +1759,25 @@ spec:
               name: http
             - containerPort: 9464
               name: metrics
+          # The health endpoint creates and removes a file on the volume; it
+          # doesn't depend on NATS (purges are retried in the background).
+          # Readiness takes a shard whose volume can't be written out of its
+          # Service; liveness restarts the server (not the cleaner) when that
+          # lasts about two minutes, or when it stops answering.
           readinessProbe:
             httpGet:
               path: /api/v1/health
               port: 8000
             initialDelaySeconds: 5
             periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 8000
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
           resources:
             requests:
               cpu: 900m
@@ -1798,13 +1819,22 @@ spec:
             
             - name: OSC_FS_STORAGE_PATH
               value: "/u/data"
+            # Admission, object size and journal sync: objectStorageCache.
+            
+            - name: OSC_MAX_INFLIGHT
+              value: "256"
+            
+            - name: OSC_ADMISSION_WAIT
+              value: "1s"
+            
+            - name: OSC_MAX_OBJECT_BYTES
+              value: "536870912"
+            
+            - name: OSC_JOURNAL_SYNC_INTERVAL
+              value: "1s"
             
             # Env vars below this line are from values.yaml
             
-            - name: OSC_FS_DISK_FREE_LIMIT_PERC
-              value: "15"
-            - name: OSC_FS_DISK_FREE_TARGET_PERC
-              value: "20"
             - name: OSC_LOGLEVEL
               value: "info"
             - name: OSC_MAX_TTL
@@ -1848,6 +1878,8 @@ spec:
           volumeMounts:
             - name: osc-storage
               mountPath: /u/data
+          # Only the settings osc-expirer reads (imageengine.oscEnvs): no NATS,
+          # statsd or shard depth (it reads the depth from the store).
           env:
             
             - name: OSC_SENTRY_DSN
@@ -1884,8 +1916,6 @@ spec:
               value: "info"
             - name: OSC_MAX_TTL
               value: "2160h"
-            - name: OSC_STATSD_ENABLE
-              value: "false"
   volumeClaimTemplates:
     - metadata:
         name: osc-storage

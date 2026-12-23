@@ -7,7 +7,21 @@ the OSC or NATS volumes on another storage class (for example from chart
 managed-csi-premium-v2) is refused by Kubernetes with a message that does not
 say why. This fails first and says what to do. The chart can see the cluster
 only at install and upgrade (lookup); under helm template it is not checked.
+
+Also refuses OSC_MAX_TTL and OSC_FS_STORAGE_PATH under
+objectStorageCache.expirer.env: the server and its cache cleaner must agree on
+them (the cleaner's safety walk and floor holds follow OSC_MAX_TTL, and it
+must clean the store the server writes), so both take them from
+objectStorageCache.env and objectStorageCache.storagePath.
 */ -}}
+{{- if .Values.backendStack.enabled }}
+{{- $own := default (dict) (dig "expirer" "env" (dict) .Values.objectStorageCache) }}
+{{- range $k := list "OSC_MAX_TTL" "OSC_FS_STORAGE_PATH" }}
+{{- if hasKey $own $k }}
+{{- fail (printf "\n\nImageEngine: objectStorageCache.expirer.env.%s would give the cache cleaner another value than the server's. Both containers take it from %s; remove it from objectStorageCache.expirer.env. See docs/CUSTOMIZATIONS.md, \"How do I tune the OSC cache cleaner?\"." $k (ternary "objectStorageCache.env" "objectStorageCache.storagePath" (eq $k "OSC_MAX_TTL"))) }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- $full := include "imageengine.fullname" . }}
 {{- $checks := list }}
 {{- if and .Values.backendStack.enabled .Values.objectStorageCache.persistence.enabled }}

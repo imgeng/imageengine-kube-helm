@@ -425,8 +425,9 @@ Usage: {{ include "imageengine.secretEnv" (dict "name" "IE_CONTROLLER_API_KEY" "
 The settings the edge, the backend and the object storage cache no longer read
 since chart 1.13.0: the Controller reads their configuration and purges for
 them (docs/CONTROLLER.md), and the object storage cache's cleaner (OSC 5) reads
-an expiry journal on an I/O budget instead of walking the store on a timer.
-THE ONE LIST of them:
+an expiry journal on an I/O budget instead of walking the store on a timer
+(OSC_WALKERDELAY, OSC_DISK_FREE_CHECK_COUNT; the server no longer starts it:
+OSC_EXPIRER_LOOP_DELAY, OSC_CLEANUP_MAX_TTL). THE ONE LIST of them:
   keys:     values key of the component -> env key -> [the old chart default,
             still accepted ("" = none), the hint validate-controller.yaml gives]
   prefixes: values key of the component -> the env-key prefixes of the old
@@ -490,7 +491,9 @@ keys:
     OSC_EMITTER_RESULT_CHANNEL_KEY: ["", gone]
     HOST: ["", gone]
     OSC_WALKERDELAY: ["1ms", expirer]
+    OSC_DISK_FREE_CHECK_COUNT: ["", expirer]
     OSC_EXPIRER_LOOP_DELAY: ["", expirer]
+    OSC_CLEANUP_MAX_TTL: ["", expirer]
 prefixes:
   edge: [IEE_UAS_, IEE_ORIGINCONF, IE_ORIGIN_CONF_, IE_API_, IEE_EMITTER_]
 {{- end -}}
@@ -514,23 +517,56 @@ Usage: {{- $edgeEnv := dict }}{{- include "imageengine.keptEnv" (dict "ctx" $ "c
 {{- end -}}
 
 {{/*
-The env of the object storage cache's cleaner (osc-expirer), into .out: the
-settings it shares with the server, taken from the server's kept env (.oscEnv,
-see imageengine.keptEnv), then objectStorageCache.expirer.env, which wins.
-The NATS settings and the server's own tuning stay out of it. Renders nothing.
-Usage: {{- $expirerEnv := dict }}{{- include "imageengine.oscExpirerEnv" (dict "ctx" $ "oscEnv" $oscEnv "out" $expirerEnv) }}
+The object storage cache's env, split between its two containers by what each
+binary reads (OSC 5: cmd/osc and cmd/osc-expirer), into .server and .expirer.
+Both start from objectStorageCache.env without the removed settings
+(imageengine.keptEnv):
+  - the cleaner's own settings (OSC_EXPIRER_*, the disk and inode thresholds
+    OSC_FS_DISK_FREE_* / OSC_FS_INODE_FREE_*) go to the cleaner only;
+  - the settings both read (log level, TTL, Go memory limit ratio, storage
+    path, Sentry) go to both, with the same value;
+  - everything else (NATS, statsd, shard depth, admission, journal, ...) and
+    any other variable goes to the server only;
+then objectStorageCache.expirer.env is added to the cleaner's, and wins. It may
+not set OSC_MAX_TTL or OSC_FS_STORAGE_PATH (validate-storage.yaml): the two
+containers must agree on them. Renders nothing.
+Usage: {{- $oscEnv := dict }}{{- $expirerEnv := dict }}{{- include "imageengine.oscEnvs" (dict "ctx" $ "server" $oscEnv "expirer" $expirerEnv) }}
 */}}
-{{- define "imageengine.oscExpirerEnv" -}}
-{{- $out := .out -}}
-{{- $keys := list "OSC_LOGLEVEL" "OSC_MAX_TTL" "OSC_MEMLIMIT_RATIO" -}}
-{{- $prefixes := list "OSC_FS_" "OSC_SENTRY_" "OSC_STATSD_" "OSC_EXPIRER_" -}}
-{{- range $k, $v := .oscEnv -}}
-{{- $share := has $k $keys -}}
-{{- range $prefixes }}{{ if hasPrefix . $k }}{{ $share = true }}{{ end }}{{ end -}}
-{{- if $share }}{{ $_ := set $out $k $v }}{{ end -}}
+{{- define "imageengine.oscEnvs" -}}
+{{- $kept := dict -}}
+{{- include "imageengine.keptEnv" (dict "ctx" .ctx "component" "objectStorageCache" "out" $kept) -}}
+{{- $shared := include "imageengine.oscSharedEnv" . | splitList " " -}}
+{{- $server := .server -}}
+{{- $expirer := .expirer -}}
+{{- range $k, $v := $kept -}}
+{{- $own := or (hasPrefix "OSC_EXPIRER_" $k) (hasPrefix "OSC_FS_DISK_FREE_" $k) (hasPrefix "OSC_FS_INODE_FREE_" $k) -}}
+{{- if or $own (has $k $shared) }}{{ $_ := set $expirer $k $v }}{{ end -}}
+{{- if not $own }}{{ $_ := set $server $k $v }}{{ end -}}
 {{- end -}}
 {{- range $k, $v := default (dict) (dig "expirer" "env" (dict) .ctx.Values.objectStorageCache) -}}
-{{- $_ := set $out $k $v -}}
+{{- $_ := set $expirer $k $v -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The settings both the object storage cache's server and its cleaner read,
+space-separated. OSC_MAX_TTL and OSC_FS_STORAGE_PATH must be equal in both.
+*/}}
+{{- define "imageengine.oscSharedEnv" -}}
+OSC_LOGLEVEL OSC_MAX_TTL OSC_MEMLIMIT_RATIO OSC_FS_STORAGE_PATH OSC_SENTRY_DSN OSC_SENTRY_ENV
+{{- end -}}
+
+{{/*
+A number from values as a plain decimal string: YAML numbers reach templates
+as float64, which would otherwise print 536870912 as 5.36870912e+08. Anything
+else is returned as a string.
+Usage: {{ include "imageengine.plainNumber" .Values.objectStorageCache.maxObjectBytes }}
+*/}}
+{{- define "imageengine.plainNumber" -}}
+{{- if or (kindIs "float64" .) (kindIs "int" .) (kindIs "int64" .) -}}
+{{- printf "%.0f" (float64 .) -}}
+{{- else if not (kindIs "invalid" .) -}}
+{{- toString . -}}
 {{- end -}}
 {{- end -}}
 
