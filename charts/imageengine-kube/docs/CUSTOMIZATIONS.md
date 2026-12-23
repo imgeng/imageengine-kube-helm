@@ -565,19 +565,21 @@ log) without blocking, which is useful to check a new deployment's traffic.
 `off` disables the WAF. Lowering `EDGE_WAF_MAX_MODE` is the only way to relax
 the always-on rules, so keep it at `enforce` in production.
 
-Engines can also carry URL rewrites and redirects in their WAF settings. Each
-rewritten URL is checked again against the always-on rules and must stay on
-the same engine, so a rewrite cannot be used to get around the WAF. A third
-setting caps them, separately from the rules:
+Engines can also carry URL rewrites and redirects in their WAF settings, and
+URL compatibility: serving the image URLs of another image CDN. Each rewritten
+or converted URL is checked again against the always-on rules and must stay on
+the same engine, so neither can be used to get around the WAF. A third setting
+caps both, separately from the rules:
 
 ```yaml
 edge:
   env:
-    EDGE_WAF_REWRITE_MAX_MODE: enforce  # off | detect | enforce; caps every rewrite
+    EDGE_WAF_REWRITE_MAX_MODE: enforce  # off | detect | enforce
 ```
 
-`detect` reports what each rewrite would have done and changes nothing; `off`
-turns every rewrite off. Rewrites run even when `EDGE_WAF_MAX_MODE` is `off`.
+`detect` reports what each rewrite or conversion would have done and changes
+nothing; `off` turns them all off. They run even when `EDGE_WAF_MAX_MODE` is
+`off`.
 
 The built-in rules cost about 2 µs of CPU per request. The optional OWASP Core
 Rule Set pack, enabled per engine, costs far more; see

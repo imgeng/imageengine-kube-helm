@@ -7,9 +7,9 @@ imagePullPolicy: Always
 # "<tag>@sha256:<digest>", like the imageengine-kube chart. To run another
 # version, set a plain tag.
 images:
-  # TODO(release): pin controller, nats and natsExporter by digest with
-  # scripts/pin-digests.py once the images are published and signed.
-  controller: "1.3.5"
+  # Pin new tags with scripts/pin-digests.py.
+  # TODO(release): pin nats and natsExporter once both are mirrored and signed.
+  controller: "1.3.6@sha256:7277cba541d96c63df015d3da21f2110df7d2b5a58487090d548ef4ee18bf9f8"
   # The official NATS server image, mirrored and signed.
   nats: "2.15.4"
   # Optional NATS metrics exporter (nats.metrics.exporter.enabled).
