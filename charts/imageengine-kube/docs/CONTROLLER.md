@@ -360,9 +360,10 @@ What else changes on upgrade:
 - **Outbound traffic.** Only the Controller connects to the emitter and the
   ImageEngine API. Egress rules that allowed the edge, the backend or the
   object storage cache to reach them can be narrowed to the Controller.
-- **Component images.** This chart version needs edge 5, backend 3 and
-  object storage cache 4, the first versions that read their configuration
-  and purges from NATS; it pins them. An older component image run with this
+- **Component images.** This chart version needs edge 5, backend 3.2, origin
+  fetcher 1.35, processor 3.34 and object storage cache 5; it pins them. Edge
+  5 is the first that reads its configuration and purges from NATS, and the
+  other four work only with each other. An older component image run with this
   chart gets no configuration and no purges. These versions exit at start
   without their NATS address and password, which the chart always sets.
 - **Liveness probes.** The edge and the backend gain liveness probes on

@@ -34,7 +34,7 @@ These examples install everything into a dedicated `imageengine` namespace. Crea
 kubectl create namespace imageengine
 ```
 
-The chart does **not** create these two secrets for you. Both must exist in the install namespace before `helm install` runs. (The chart generates its own internal secrets, the NATS passwords and the origin-credential key, during the install; see [CONTROLLER.md](CONTROLLER.md#the-generated-secrets).)
+The chart does **not** create these two secrets for you. Both must exist in the install namespace before `helm install` runs. (An install with `controller.mode: unmanaged` needs only `ie-kube-image-pull`; see [CONTROLLER.md](CONTROLLER.md#unmanaged-and-air-gapped-installs).) (The chart generates its own internal secrets, the NATS passwords and the origin-credential key, during the install; see [CONTROLLER.md](CONTROLLER.md#the-generated-secrets).)
 
 ### `ie-kube-api-key` (your ImageEngine API key)
 
@@ -94,7 +94,7 @@ Watch the pods come up:
 kubectl get pods -n imageengine -w
 ```
 
-Before the pods start, a short `controller-bootstrap` Job generates the deployment's internal secrets; it is deleted when it succeeds. Then you should see the Controller, NATS and the six components (edge, varnish, backend, fetcher, processor, osc) settle into `Running` within a minute or two. NATS and the OSC are the slowest because they bind PersistentVolumes. The edge, backend and OSC become ready once they have loaded the configuration that the Controller fetched from the ImageEngine Control Panel; see [CONTROLLER.md](CONTROLLER.md).
+Before the pods start, a short `controller-bootstrap` Job generates the deployment's internal secrets; it is deleted when it succeeds. Then you should see the Controller, NATS and the six components (edge, varnish, backend, fetcher, processor, osc) settle into `Running` within a minute or two. NATS and the OSC are the slowest because they bind PersistentVolumes. The backend, fetcher, processor and app worker need the OSC to start: until its first pod is up they exit and Kubernetes restarts them, so a few restarts during the install are normal. The edge, backend and OSC become ready once they have loaded the configuration that the Controller fetched from the ImageEngine Control Panel; see [CONTROLLER.md](CONTROLLER.md).
 
 > Running only part of the pipeline? If you've split the deployment into a
 > frontend-only or backend-only release (`frontend.enabled` / `backendStack.enabled`),
@@ -141,7 +141,7 @@ Why this shape:
 - `?imgeng=/w_100` forces a 100px-wide resize, so a success proves the image actually flowed through the processor, not just that the edge answered.
 - `imgeng-audit: true` asks the edge to emit its `imgeng-*` debug headers; `-o /dev/null -D -` throws away the image body and prints only the response headers.
 
-**A successful run prints several `imgeng-*` headers** describing the device the edge detected, the transformations it applied, and which cache layer served the response. Seeing any of them means the full chain — edge → varnish → backend → fetcher → processor → OSC — is working. Run it a second time and the cache-status header should flip from a miss to a hit. If you instead get a 4xx/5xx or no `imgeng-*` headers at all, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+**A successful run prints several `imgeng-*` headers** describing the device the edge detected, the transformations it applied, and which cache layer served the response. Seeing any of them means the full chain — edge → varnish → backend → fetcher → processor → OSC — is working. Run it a second time and `imgeng-image-source` should be `frontend`: the image came from the Varnish cache. (`imgeng-origin-cache` does not change. It describes how the cached copy was made.) If you instead get a 4xx/5xx or no `imgeng-*` headers at all, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
 ## Next steps
 

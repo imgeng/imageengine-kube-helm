@@ -231,11 +231,11 @@ StatsD emission on backend, fetcher, processor, and OSC is still disabled by def
 
 The chart defaults are a **functional evaluation starting point**, not a free-tier guarantee and not an estimate of peak architecture scale. This tier does not validate production hit ratio or tail latency.
 
-- Chart 1.10.0 defaults: **1 edge, 3 HRW Varnish shards, 2 backends, 2 fetchers, 2 processors and 4 OSC shards** (or explicitly reduce shard counts for a smaller evaluation).
+- Chart defaults: **1 edge, 3 HRW Varnish shards, 2 backends, 2 fetchers, 2 processors and 4 OSC shards** (or explicitly reduce shard counts for a smaller evaluation).
 - Varnish: **1 GiB memory / 500m CPU requests, 4 GiB memory limit per shard**; tiered storage. A test may downsize shard count, but any different shard count will change cache behavior.
 - OSC: default **10 GiB PVC per shard** (40 GiB total), enough for smoke testing but not representative of large catalogs.
 - Backend/fetcher/processor HPA, Edge Warm Start, PodMonitor and OpenTelemetry are all **off unless enabled**.
-- Baseline sum of component **CPU requests is ~8 vCPU**, and **memory requests ~12 GiB**, before Kubernetes/system daemons and sidecars. The OSC server has no memory limit, so there is no meaningful finite sum of all container memory limits. Allow headroom for scheduling, cache file pages, pod surges and network I/O.
+- Baseline sum of component **CPU requests is ~8.5 vCPU**, and **memory requests ~13 GiB**, before Kubernetes/system daemons and sidecars. The OSC server has no memory limit, so there is no meaningful finite sum of all container memory limits. Allow headroom for scheduling, cache file pages, pod surges and network I/O.
 - Use `kubectl describe nodes` / `kubectl top pods` and your cloud provider's scheduling constraints to verify the actual footprint; a particular number or size of nodes is **not** guaranteed by these defaults.
 
 Do not extrapolate PoC cache hit ratios to a production traffic distribution or CDN mix.

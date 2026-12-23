@@ -416,7 +416,7 @@ spec:
       terminationGracePeriodSeconds: 60
       containers:
         - name: nats
-          image: "docker.scientiamobile.com/iekube/nats:2.15.4"
+          image: "docker.scientiamobile.com/iekube/nats:2.15.4@sha256:a12897667ebef56d372cf2d3cc18bdea3491c1af362e641e28668f71e83fe23d"
           imagePullPolicy: Always
           args:
             - --config
@@ -499,7 +499,7 @@ spec:
         # Optional: NATS serves its monitoring data as JSON, not in Prometheus
         # format. This exporter translates it on the standard metrics port.
         - name: metrics-exporter
-          image: "docker.scientiamobile.com/iekube/prometheus-nats-exporter:0.20.3"
+          image: "docker.scientiamobile.com/iekube/prometheus-nats-exporter:0.20.3@sha256:4b8ddc1c86fec360b5cd3d5e1fbc6fb52bdafd5805bba3901cc52926538af255"
           imagePullPolicy: Always
           args:
             - -port=9464

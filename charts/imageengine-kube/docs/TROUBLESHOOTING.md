@@ -148,7 +148,9 @@ Waiting is not a failure: their liveness probes never depend on NATS, so
 Kubernetes does not restart them meanwhile, and during an upgrade the old pods
 keep serving (see [CONTROLLER.md](CONTROLLER.md#what-you-see-during-the-upgrade)).
 A pod that **restarts** instead has another problem; read
-`kubectl logs --previous`. The edge, backend and OSC exit at start without
+`kubectl logs --previous`. One case is normal: during an install, the backend,
+fetcher, processor and app worker exit with `no OSC shards discovered at
+startup` until the first OSC pod is up. The edge, backend and OSC exit at start without
 their NATS address or password (a `*_NATS_URL` or `*_NATS_PASSWORD` you
 overrode with an empty value), and the backend also when its credential-key
 directory is empty.
@@ -222,9 +224,11 @@ Common causes:
 **This is expected and self-healing — usually no action needed.** OSC shards are
 designed to be movable. When a shard pod is rescheduled it reattaches the same
 volume (in its AZ), and during the brief gap the clients consistent-hash that
-shard's keys onto the survivors. The only effect is that ~`1 / replicaCount` of
-*cache-miss* traffic recomputes from origin for a few seconds; end users still
-get their images (the backend re-routes through the fetcher/processor, and the
+shard's keys onto the survivors. ~`1 / replicaCount` of
+*cache-miss* traffic recomputes from origin, and for up to about a minute some
+of those requests take up to 10 seconds longer, because the backend waits for
+the missing shard first. Images that Varnish has are not affected. End users
+still get their images (the backend re-routes through the fetcher/processor, and the
 write-back to OSC is async). No client restart is required — the stable headless
 DNS name plus the OSC client's reconnect/retry pick up the new pod IP
 automatically. Purges are not lost either: the shard's ban rules and its

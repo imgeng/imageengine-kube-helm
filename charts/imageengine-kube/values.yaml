@@ -28,12 +28,10 @@ images:
   osc: "5.0.1@sha256:ac65475bb4942524a53ad049290d15334a0d5c3814bda3f413f236ca89d77e5c"
   controller: "1.3.6@sha256:7277cba541d96c63df015d3da21f2110df7d2b5a58487090d548ef4ee18bf9f8"
   # The official NATS server image, mirrored and signed.
-  # TODO(release): pin nats and natsExporter with scripts/pin-digests.py once
-  # both are mirrored and signed.
-  nats: "2.15.4"
+  nats: "2.15.4@sha256:a12897667ebef56d372cf2d3cc18bdea3491c1af362e641e28668f71e83fe23d"
   # Optional NATS metrics exporter (nats.metrics.exporter.enabled), mirrored
   # and signed.
-  natsExporter: "0.20.3"
+  natsExporter: "0.20.3@sha256:4b8ddc1c86fec360b5cd3d5e1fbc6fb52bdafd5805bba3901cc52926538af255"
 
 ###################################################
 # Deployment topology (ADR 0021)
@@ -711,24 +709,6 @@ edge:
     # off | detect | enforce, independent of EDGE_WAF_MAX_MODE. detect reports
     # what each would do and changes nothing; off turns them all off.
     EDGE_WAF_REWRITE_MAX_MODE: enforce
-    # Required if EDGE_ORIGIN_CONF_SOURCE is "file" with an S3 URL
-    # AWS_ACCESS_KEY_ID: "<<SECRET: ie-kube-origin-conf.AWS_KEY>>"
-    # AWS_SECRET_ACCESS_KEY: "<<SECRET: ie-kube-origin-conf.AWS_SECRET>>"
-    # EDGE_ORIGIN_CONF_FILE_1: "s3://bucket/path/origin-configs.json"
-    # EDGE_ORIGIN_CONF_FILE_2: "s3://bucket/path/origin-configs-fallback.json"
-  # Engine settings (UAS): loaded at start and on every refresh. Changes made
-  # in between arrive over the emitter settings channel (EDGE_EMITTER_CHANNEL).
-  uas:
-    # api: from the ImageEngine API with the install's API key (default).
-    # file: from fileConfigMap below, for air-gapped installs.
-    source: api
-    # How often the edge reloads every engine's settings (Go duration).
-    refreshInterval: 300s
-    # Air-gapped installs: the name of an existing ConfigMap in the release
-    # namespace with the settings JSON under the key uas.json (provided by
-    # ImageEngine). Setting it switches source to file. The edge reads the
-    # mounted file on every refresh, so updating the ConfigMap needs no restart.
-    fileConfigMap: ""
   # Extra containers in every edge pod, such as a metrics adapter that scrapes
   # the edge's admin listener at http://localhost:9464/metrics. Rendered with
   # tpl, so strings may reference chart values, for example
@@ -1112,6 +1092,10 @@ appWorker:
 fetcher:
   replicaCount: 2
   minReadySeconds: 0
+  # How long a pod that is being replaced keeps serving before it stops
+  # (seconds). It covers the time Kubernetes needs to send new requests to the
+  # other pods, and lets the running ones finish. 0 turns it off.
+  drainSeconds: 20
   image:
     repository: docker.scientiamobile.com/iekube/imageengine-origin-fetcher.server
   resources:
@@ -1224,6 +1208,10 @@ fetcher:
 processor:
   replicaCount: 2
   minReadySeconds: 0
+  # How long a pod that is being replaced keeps serving before it stops
+  # (seconds). It covers the time Kubernetes needs to send new requests to the
+  # other pods, and lets the running ones finish. 0 turns it off.
+  drainSeconds: 20
   image:
     repository: docker.scientiamobile.com/iekube/imageengine-processor.server
   resources:

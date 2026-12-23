@@ -65,6 +65,10 @@ spec:
               app: {{ include "imageengine.name" . }}
               tier: fetcher
       {{- end }}
+      # On SIGTERM the fetcher exits at once, also with requests in process.
+      # The preStop sleep (below) gives Kubernetes time to take the pod out of
+      # its Service, and the running requests time to finish.
+      terminationGracePeriodSeconds: {{ add (int .Values.fetcher.drainSeconds) 10 }}
       containers:
         - name: fetcher
           image: "{{ .Values.fetcher.image.repository }}:{{ .Values.images.fetcher }}"
@@ -88,6 +92,12 @@ spec:
               port: 8000
             initialDelaySeconds: 5
             periodSeconds: 10
+          {{- if gt (int .Values.fetcher.drainSeconds) 0 }}
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ int .Values.fetcher.drainSeconds }}
+          {{- end }}
           env:
             - name: IE_ORIGINFETCHER_BIND_HOSTPORT
               value: "0.0.0.0:8000"

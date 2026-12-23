@@ -1233,6 +1233,10 @@ spec:
             matchLabels:
               app: imageengine-kube
               tier: fetcher
+      # On SIGTERM the fetcher exits at once, also with requests in process.
+      # The preStop sleep (below) gives Kubernetes time to take the pod out of
+      # its Service, and the running requests time to finish.
+      terminationGracePeriodSeconds: 30
       containers:
         - name: fetcher
           image: "docker.scientiamobile.com/iekube/imageengine-origin-fetcher.server:1.35.1@sha256:c48466c2cc3abe56c4c7df244b1a77d7f606e1cb04578498aae85a8465e32442"
@@ -1260,6 +1264,10 @@ spec:
               port: 8000
             initialDelaySeconds: 5
             periodSeconds: 10
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 20
           env:
             - name: IE_ORIGINFETCHER_BIND_HOSTPORT
               value: "0.0.0.0:8000"
@@ -1375,6 +1383,10 @@ spec:
             matchLabels:
               app: imageengine-kube
               tier: processor
+      # On SIGTERM the processor exits at once, also with requests in process.
+      # The preStop sleep (below) gives Kubernetes time to take the pod out of
+      # its Service, and the running requests time to finish.
+      terminationGracePeriodSeconds: 30
       containers:
         - name: processor
           image: "docker.scientiamobile.com/iekube/imageengine-processor.server:3.34.2@sha256:37f7dae0973f07c449f4bcefe565386b9acb2f37902d6c975dddecc29f27eff1"
@@ -1401,6 +1413,10 @@ spec:
               port: 8000
             initialDelaySeconds: 5
             periodSeconds: 10
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 20
           env:
             - name: IE_PROCESSOR_BIND_HOSTPORT
               value: "0.0.0.0:8000"
@@ -1508,7 +1524,7 @@ spec:
       terminationGracePeriodSeconds: 60
       containers:
         - name: nats
-          image: "docker.scientiamobile.com/iekube/nats:2.15.4"
+          image: "docker.scientiamobile.com/iekube/nats:2.15.4@sha256:a12897667ebef56d372cf2d3cc18bdea3491c1af362e641e28668f71e83fe23d"
           imagePullPolicy: Always
           args:
             - --config
@@ -1611,7 +1627,7 @@ spec:
         # Optional: NATS serves its monitoring data as JSON, not in Prometheus
         # format. This exporter translates it on the standard metrics port.
         - name: metrics-exporter
-          image: "docker.scientiamobile.com/iekube/prometheus-nats-exporter:0.20.3"
+          image: "docker.scientiamobile.com/iekube/prometheus-nats-exporter:0.20.3@sha256:4b8ddc1c86fec360b5cd3d5e1fbc6fb52bdafd5805bba3901cc52926538af255"
           imagePullPolicy: Always
           args:
             - -port=9464

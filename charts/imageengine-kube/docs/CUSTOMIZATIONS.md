@@ -585,6 +585,25 @@ The built-in rules cost about 2 µs of CPU per request. The optional OWASP Core
 Rule Set pack, enabled per engine, costs far more; see
 [SIZING.md](SIZING.md#edge-waf-cpu) before enabling it on a busy engine.
 
+## How do I keep the image URLs of another image CDN?
+
+An engine can serve the URLs of Cloudflare, Cloudinary, Adobe Scene7, ImageKit, Akamai, Fastly or imgix, so a site can move to ImageEngine without changing its pages. The edge converts each URL into an ImageEngine one. One provider per engine can be on, and it needs a Controller with `controller.mode: unmanaged`.
+
+In the Controller's web UI, open the engine and select the provider on the **Compatibility** tab. The tab shows how the URLs are converted, lists the parameters that have no ImageEngine equivalent (they are ignored), and tests your own URLs before you save.
+
+With the REST API, set `compat` in the engine's WAF section. A `PUT` replaces the whole section, so read it first and keep what is in it:
+
+```bash
+kubectl -n imageengine port-forward deploy/<release>-imageengine-kube-controller 8080:8080 &
+ENGINE=http://localhost:8080/api/v1/engines/<delivery-address>
+
+curl -s $ENGINE/waf
+curl -s -X PUT $ENGINE/waf -H 'Content-Type: application/json' -H 'If-Match: *' \
+  -d '{"compat": {"cloudinary": {"cloud_name": "<your-cloud-name>"}}}'
+```
+
+`EDGE_WAF_REWRITE_MAX_MODE` (above) caps it together with the URL rewrites.
+
 ## How do I add a sidecar to the edge pod?
 
 `edge.extraContainers` appends containers to every edge pod. A typical use is a metrics adapter that scrapes the edge's admin listener on `http://localhost:9464/metrics` and forwards the series to a system that does not scrape Prometheus. The list is rendered with `tpl`, so strings can reference chart values:

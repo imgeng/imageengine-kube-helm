@@ -758,7 +758,7 @@ spec:
         - name: ie-kube-image-pull
       containers:
         - name: nats
-          image: "docker.scientiamobile.com/iekube/nats:2.15.4"
+          image: "docker.scientiamobile.com/iekube/nats:2.15.4@sha256:a12897667ebef56d372cf2d3cc18bdea3491c1af362e641e28668f71e83fe23d"
           imagePullPolicy: Always
           args:
             - --config

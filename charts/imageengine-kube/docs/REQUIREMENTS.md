@@ -59,10 +59,10 @@ A third optional secret, `ie-kube-fetcher`, is referenced in [`values.yaml`](htt
 
 ## Compute footprint
 
-At chart 1.10.0 defaults (**1 edge, 3 Varnish shards, 2 backend, 2 fetcher, 2 processor, 4 OSC shards**), the sum of component requests is approximately:
+At the chart defaults (**1 edge, 3 Varnish shards, 2 backend, 2 fetcher, 2 processor, 4 OSC shards**), the sum of component requests is approximately:
 
-- **CPU requests:** ~8 vCPU total.
-- **Memory requests:** ~12 GiB total.
+- **CPU requests:** ~8.5 vCPU total.
+- **Memory requests:** ~13 GiB total.
 - **Persistent OSC volumes:** 4 × 10 GiB = 40 GiB.
 - **Varnish ephemeral-storage requests:** 3 × 10 GiB = 30 GiB.
 
