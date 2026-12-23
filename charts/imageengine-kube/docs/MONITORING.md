@@ -256,6 +256,7 @@ Starting points; tune the thresholds and durations to your traffic.
 | Edge near its admission limit | `max(imageengine_edge_inflight_requests / imageengine_edge_concurrency_limit) > 0.8` | 10m |
 | Processor queue full | `rate(imageengine_processor_queue_full_total[5m]) > 0` | 5m |
 | OSC disk filling | `min(imageengine_osc_disk_free_ratio) < 0.1` | 15m |
+| OSC refusing requests | `sum(rate(imageengine_osc_admission_rejected_total[5m])) > 0` | 10m |
 | Target missing | `up{namespace="imageengine"} == 0` | 5m |
 | Controller down | `absent(up{namespace="imageengine",tier="controller"} == 1)` | 10m |
 | App jobs dropped | `sum by (app_id) (increase(imageengine_appworker_jobs_total{outcome="dropped"}[1h])) > 0` | 0m |
@@ -400,6 +401,12 @@ Each OSC shard reports its own disk and object metrics.
 | `osc_ban_operations_total` | counter | `op` | Purge rule operations |
 | `osc_responses_total` | counter | `code`, `reason` | 410 responses for purged (`banned`) or `expired` objects |
 | `osc_cache_invalidations_total` | counter | `event` | Objects invalidated when read |
+| `osc_get_outcomes_total` | counter | `outcome` | Object reads by outcome: `hit`, `stale` (an expired or purged object a client asked for to revalidate it), `not_found`, `expired`, `banned`, `error` (OSC 5) |
+| `osc_object_size_bytes` | histogram | | Content size of stored objects (OSC 5) |
+| `osc_admission_wait_seconds` | histogram | | How long object requests waited for a slot under `objectStorageCache.maxInflight`, counting only those that waited (OSC 5) |
+| `osc_admission_rejected_total` | counter | | Object requests answered `503 overloaded` after `objectStorageCache.admissionWait` (OSC 5) |
+| `osc_ban_check_duration_seconds` | histogram | | Time of one purge rule check on a read (OSC 5) |
+| `osc_journal_append_duration_seconds` | histogram | | Time a put took to append its expiry journal record (OSC 5) |
 
 The cache cleaner of each shard (`osc-expirer`, port 9465) reports its own metrics; `curl` its `/metrics` for the names in your version:
 

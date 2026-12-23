@@ -159,9 +159,35 @@ objectStorageCache:
 ```
 
 - **Keep the budget near a tenth of the disk's baseline.** It is what keeps the cleaner from competing with cache reads for the disk; an unthrottled cleaner can take a cloud disk's whole IOPS allowance and stall every cache read on its shard. Raise it when you provision a faster disk, and on a `custom` cluster set it from your disk's numbers. The preset's budget is per pod, so it holds however many shards you run.
-- **The thresholds stay in `objectStorageCache.env`.** The cleaner takes `OSC_FS_*` (disk and inode thresholds), `OSC_LOGLEVEL`, `OSC_MAX_TTL`, `OSC_SENTRY_*` and `OSC_STATSD_*` from the server's settings, so both containers agree on them. A key under `expirer.env` wins.
+- **The thresholds stay in `objectStorageCache.env`.** Each container gets only the settings its binary reads. The cleaner takes its own from `objectStorageCache.env` (the disk and inode thresholds `OSC_FS_DISK_FREE_*` / `OSC_FS_INODE_FREE_*`, and any `OSC_EXPIRER_*`), which the server then doesn't get, and the ones both read (`OSC_LOGLEVEL`, `OSC_MAX_TTL`, `OSC_MEMLIMIT_RATIO`, `OSC_SENTRY_*`) with the server's value. It gets no NATS, statsd (it sends none) or shard depth setting (it reads the depth from the store). A key under `expirer.env` wins, except `OSC_MAX_TTL` and `OSC_FS_STORAGE_PATH`, which the chart refuses there: the cleaner's safety walk and its hold on old purge rules follow the server's TTL, and it must clean the store the server writes. Set them in `objectStorageCache.env` and `objectStorageCache.storagePath`.
 - **Don't mount the cache volume with `noatime`.** The second chance reads access times; `lazytime` on the StorageClass cuts their writes instead ([SIZING.md](SIZING.md#object-storage-cache-osc)).
-- `OSC_WALKERDELAY` and `OSC_EXPIRER_LOOP_DELAY`, the settings of the cleaner before OSC 5, are gone. The chart refuses them at any value but the old chart default (`OSC_WALKERDELAY: 1ms`).
+- `OSC_WALKERDELAY`, `OSC_DISK_FREE_CHECK_COUNT`, `OSC_EXPIRER_LOOP_DELAY` and `OSC_CLEANUP_MAX_TTL`, the settings of the cleaner before OSC 5, are gone. The chart refuses them at any value but the old chart default (`OSC_WALKERDELAY: 1ms`).
+
+## How do I tune the OSC server's limits?
+
+OSC 5 caps the object requests each shard serves at once and the size of an object, and syncs its expiry journal on an interval. The defaults are the binary's:
+
+```yaml
+objectStorageCache:
+  # Object requests (GET, POST and DELETE of objects, extensions, metadata
+  # patches) one shard serves at once; health and admin routes are exempt.
+  maxInflight: 256              # OSC_MAX_INFLIGHT; negative: no limit
+  # One more waits this long for a slot, then gets 503 overloaded with
+  # Retry-After: 1.
+  admissionWait: "1s"           # OSC_ADMISSION_WAIT
+  # The largest object content a put may store; a bigger put gets 413.
+  maxObjectBytes: 536870912     # OSC_MAX_OBJECT_BYTES (512 MiB)
+  # How often the expiry journal is synced to disk. A put doesn't wait for it.
+  journalSyncInterval: "1s"     # OSC_JOURNAL_SYNC_INTERVAL
+  # How long Kubernetes waits after SIGTERM: keep it above 60 (see below).
+  terminationGracePeriodSeconds: 75
+```
+
+- **`503 overloaded` from the cache** in the backend's or processor's logs means a shard had `maxInflight` requests in flight for longer than `admissionWait`. Check the shard's disk first (`imageengine_osc_admission_wait_seconds` and `imageengine_osc_admission_rejected_total`, [MONITORING.md](MONITORING.md)): a slow volume holds requests longer, and raising the cap then only queues more of them.
+- **`journalSyncInterval`** bounds what a kernel crash or power loss can lose of the journal (the records written since the last sync, not the objects). The cleaner then holds purge rules longer, and its weekly safety walk removes the objects whose records were lost once they are older than `OSC_MAX_TTL`. A crash of the server process alone loses nothing.
+- **Shutdown.** On SIGTERM the server stops taking connections, waits up to 60 s for the requests in flight, then syncs and closes the journal. The chart gives the pod 75 s. A pod killed before it closes the journal and then started on another node can't tell that from a crash, and keeps purge rules for an extra `OSC_MAX_TTL`. Both binaries run as their container's process, not under a shell, so each receives the SIGTERM.
+- **Purge rule snapshots and the ban floor** have their own settings under `objectStorageCache.env`, documented in `values.yaml`: `OSC_BAN_SAVE_WINDOW` (`50ms`, how long purges wait to share one write of the rule snapshot) and `OSC_BAN_FLOOR_POLL` (`10m`, how often old rules are dropped). The defaults suit every install we know of.
+- A key of the same name in `objectStorageCache.env` wins over these values.
 
 ## How do I tune Varnish storage?
 
@@ -1044,8 +1070,12 @@ when you define them yourself, so you can redefine them freely:
 - Anything the chart **derives from a single values key** — `*_SENTRY_DSN`,
   `*_SENTRY_ENV`, `*_NATS_URL`, `*_NATS_USER`, `*_CONTROLLER_URL`, the
   Controller's `IE_CONTROLLER_EMITTER_*` and `IE_CONTROLLER_API_URL`, `APP_ENV`,
-  `OSC_FS_STORAGE_PATH`, and the OSC cache cleaner's `OSC_EXPIRER_MAX_IOPS` and
-  `OSC_EXPIRER_MAX_MIBPS` (under `objectStorageCache.expirer.env`).
+  `OSC_FS_STORAGE_PATH`, the OSC server's `OSC_MAX_INFLIGHT`,
+  `OSC_ADMISSION_WAIT`, `OSC_MAX_OBJECT_BYTES` and `OSC_JOURNAL_SYNC_INTERVAL`
+  (under `objectStorageCache.env`), and the OSC cache cleaner's
+  `OSC_EXPIRER_MAX_IOPS` and `OSC_EXPIRER_MAX_MIBPS` (under
+  `objectStorageCache.expirer.env`). The cleaner can't redefine `OSC_MAX_TTL`
+  or `OSC_FS_STORAGE_PATH`: it takes the server's.
 
 Everything else the chart computes **structurally** must not be redefined: in-cluster
 service URLs, bind addresses, the `OSC{N}_HOST` shard list, `COMPONENT`, the
