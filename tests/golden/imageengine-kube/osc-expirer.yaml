@@ -638,6 +638,10 @@ spec:
             matchLabels:
               app: imageengine-kube
               tier: backend
+      # On SIGTERM the backend takes no new connections and gives the running
+      # requests up to 25 seconds. The preStop sleep (below) gives Kubernetes
+      # time to take the pod out of its Service first.
+      terminationGracePeriodSeconds: 40
       containers:
         - name: backend
           image: "docker.scientiamobile.com/iekube/imageengine-backend.server:3.2.3@sha256:3a5a429ab88a28e5762605b3ff9fcffc26293dd5a62fa82765a4dcdc4ce00268"
@@ -680,6 +684,10 @@ spec:
               port: 8000
             initialDelaySeconds: 5
             periodSeconds: 10
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 10
           # Liveness: /api/v1/live answers 200 whenever the process serves
           # HTTP, and never depends on NATS.
           startupProbe:

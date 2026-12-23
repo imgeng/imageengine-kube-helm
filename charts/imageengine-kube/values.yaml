@@ -916,6 +916,11 @@ varnish:
 backend:
   replicaCount: 2
   minReadySeconds: 0
+  # How long a pod that is being replaced keeps serving before it stops
+  # (seconds). It covers the time Kubernetes needs to send new requests to the
+  # other pods. After it, the backend itself waits up to 25 seconds for the
+  # running requests. 0 turns it off.
+  drainSeconds: 10
   image:
     repository: docker.scientiamobile.com/iekube/imageengine-backend.server
   # How the backend Service is published (ADR 0021). ClusterIP (the default) is

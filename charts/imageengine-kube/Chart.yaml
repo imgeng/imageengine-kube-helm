@@ -42,7 +42,7 @@ annotations:
     - kind: changed
       description: "The crop (cr_) and rotation (r_) directives run in the order written in the URL. Before, the rotation always came first. After a crop, a rotation must be a multiple of 90 degrees; any other angle is answered with 412. Only URLs that crop and then rotate change."
     - kind: added
-      description: "processor.drainSeconds and fetcher.drainSeconds (default 20): a pod that is being replaced keeps serving for this long before it stops, so that an upgrade, a rollout or a scale-down doesn't cut off running requests. terminationGracePeriodSeconds is 10 seconds longer. 0 turns it off."
+      description: "backend.drainSeconds (default 10), processor.drainSeconds and fetcher.drainSeconds (default 20): a pod that is being replaced keeps serving for this long before it stops, so that an upgrade, a rollout or a scale-down doesn't refuse or cut off requests. terminationGracePeriodSeconds is 30 seconds longer for the backend and 10 for the others. 0 turns it off."
     - kind: fixed
       description: "An original image that is served because the processor did not answer, for example while it restarts, is kept for a short time only (IE_BACKEND_ORIGINRETURNABLE_TTL, 30 seconds). Before, caches and browsers could keep the unprocessed image for as long as the origin allows."
     - kind: changed

@@ -64,6 +64,10 @@ spec:
               app: {{ include "imageengine.name" . }}
               tier: backend
       {{- end }}
+      # On SIGTERM the backend takes no new connections and gives the running
+      # requests up to 25 seconds. The preStop sleep (below) gives Kubernetes
+      # time to take the pod out of its Service first.
+      terminationGracePeriodSeconds: {{ add (int .Values.backend.drainSeconds) 30 }}
       containers:
         - name: backend
           image: "{{ .Values.backend.image.repository }}:{{ .Values.images.backend }}"
@@ -102,6 +106,12 @@ spec:
               port: 8000
             initialDelaySeconds: 5
             periodSeconds: 10
+          {{- if gt (int .Values.backend.drainSeconds) 0 }}
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ int .Values.backend.drainSeconds }}
+          {{- end }}
           # Liveness: /api/v1/live answers 200 whenever the process serves
           # HTTP, and never depends on NATS.
           startupProbe:
