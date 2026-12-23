@@ -1963,7 +1963,7 @@ spec:
             - name: RELOADER_ENABLE
               value: "true"
             - name: VARNISH_PARAMS
-              value: "-p thread_pools=2 -p thread_pool_min=500 -p thread_pool_max=5000 -p send_timeout=15 -p listen_depth=65536 -p workspace_client=128k -p workspace_backend=160k -p ban_lurker_batch=15 -p ban_lurker_sleep=0.01 -p nuke_limit=350 -p default_grace=60"
+              value: "-p thread_pools=2 -p thread_pool_min=500 -p thread_pool_max=5000 -p listen_depth=65536 -p workspace_client=128k -p workspace_backend=160k -p ban_lurker_batch=15 -p ban_lurker_sleep=0.01 -p nuke_limit=100000 -p default_grace=60"
             - name: VARNISH_STORAGE
               value: "tiered"
             - name: VARNISH_STORAGE_1
