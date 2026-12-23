@@ -1,0 +1,495 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "imageengine-controller-global values",
+  "description": "Schema for the imageengine-controller-global Helm chart values.",
+  "type": "object",
+  "definitions": {
+    "image": {
+      "type": "object",
+      "properties": {
+        "repository": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "envMap": {
+      "description": "Container env vars. A scalar value renders as the variable's value:; an object is passed through verbatim as its valueFrom:, so the variable can be sourced from a Secret (secretKeyRef), ConfigMap (configMapKeyRef), or pod metadata (fieldRef). See docs/CUSTOMIZATIONS.md.",
+      "type": "object",
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          {
+            "type": "object",
+            "minProperties": 1
+          }
+        ]
+      }
+    }
+  },
+  "properties": {
+    "imagePullPolicy": {
+      "type": "string",
+      "enum": [
+        "Always",
+        "IfNotPresent",
+        "Never"
+      ]
+    },
+    "images": {
+      "type": "object",
+      "properties": {
+        "controller": {
+          "type": "string",
+          "minLength": 1
+        },
+        "nats": {
+          "type": "string",
+          "minLength": 1
+        },
+        "natsExporter": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "provider": {
+      "description": "Cloud provider preset. Use 'custom' for bare metal, on-prem, or any self-managed cluster.",
+      "type": "string",
+      "enum": [
+        "aws",
+        "azure",
+        "digitalocean",
+        "gke",
+        "linode",
+        "custom"
+      ]
+    },
+    "secrets": {
+      "type": "object",
+      "properties": {
+        "imagePullSecretName": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "controller": {
+      "type": "object",
+      "description": "The global Controller. See README.md.",
+      "properties": {
+        "mode": {
+          "description": "unmanaged (default): you configure the fleet through the Controller's interfaces or a seed file. web-managed: configuration from the ImageEngine Control Panel. Applies at first start only.",
+          "type": "string",
+          "enum": [
+            "web-managed",
+            "unmanaged"
+          ]
+        },
+        "replicaCount": {
+          "description": "Controller replicas. 1 with single-node NATS; 2 recommended with nats.replicas: 3.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "minReadySeconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "image": {
+          "$ref": "#/definitions/image"
+        },
+        "interfaces": {
+          "type": "object",
+          "description": "The operator interfaces (REST API, web UI, MCP endpoint), which listen on the pod's loopback address only.",
+          "properties": {
+            "rest": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "ui": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "mcp": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "readOnly": {
+                  "type": "boolean",
+                  "description": "Keep the MCP endpoint but remove every operation that changes something."
+                }
+              }
+            }
+          }
+        },
+        "reloadInterval": {
+          "type": "string",
+          "description": "Web-managed: the periodic full reload (Go duration)."
+        },
+        "emitter": {
+          "type": "object",
+          "properties": {
+            "channels": {
+              "type": "object",
+              "properties": {
+                "settings": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "originConf": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "deliveryPurge": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "objectPurge": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        },
+        "seed": {
+          "type": "object",
+          "properties": {
+            "configMap": {
+              "type": "string",
+              "description": "An existing ConfigMap holding a seed file, read at first start when the store is empty."
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "originCredentialSecrets": {
+          "description": "Existing Secrets that origin credentials may reference. Mounted into the Controller only.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "existingSecrets": {
+          "type": "object",
+          "description": "Secrets you manage yourself instead of the generated ones. Empty: generated by the chart's bootstrap Job.",
+          "properties": {
+            "natsAuth": {
+              "type": "string"
+            },
+            "credentialKeys": {
+              "type": "string"
+            }
+          }
+        },
+        "bootstrap": {
+          "type": "object",
+          "properties": {
+            "resources": {
+              "type": "object"
+            }
+          }
+        },
+        "resources": {
+          "type": "object"
+        },
+        "priorityClassName": {
+          "type": "string"
+        },
+        "podAnnotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "nodeSelector": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "tolerations": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "affinity": {
+          "type": "object"
+        },
+        "topologySpreadConstraints": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "networkPolicy": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "metricsFrom": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "linkFrom": {
+              "description": "NetworkPolicy peers allowed to reach the link port. Empty: any source.",
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "env": {
+          "$ref": "#/definitions/envMap"
+        }
+      }
+    },
+    "link": {
+      "type": "object",
+      "description": "The link listener registered clusters connect to. See README.md.",
+      "properties": {
+        "tls": {
+          "type": "object",
+          "properties": {
+            "secretName": {
+              "type": "string",
+              "description": "A kubernetes.io/tls Secret for the link. Empty: <release fullname>-link-tls."
+            }
+          }
+        },
+        "service": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "ClusterIP",
+                "LoadBalancer",
+                "NodePort"
+              ]
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "annotations": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "loadBalancerSourceRanges": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "externalTrafficPolicy": {
+              "type": "string",
+              "enum": [
+                "",
+                "Cluster",
+                "Local"
+              ]
+            }
+          }
+        },
+        "ingress": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "className": {
+              "type": "string"
+            },
+            "annotations": {
+              "type": "object"
+            },
+            "host": {
+              "type": "string"
+            },
+            "tls": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "nats": {
+      "type": "object",
+      "description": "The deployment's NATS, where the Controller stores the configuration and the components read it. See docs/CONTROLLER.md.",
+      "properties": {
+        "replicas": {
+          "description": "NATS nodes: 1 (default) or 3, which form a cluster that keeps working when one node is lost.",
+          "type": "integer",
+          "enum": [
+            1,
+            3
+          ]
+        },
+        "image": {
+          "$ref": "#/definitions/image"
+        },
+        "persistence": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "storageClass": {
+              "type": "string"
+            },
+            "size": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "resources": {
+          "type": "object"
+        },
+        "metrics": {
+          "type": "object",
+          "properties": {
+            "exporter": {
+              "type": "object",
+              "description": "Optional sidecar that serves NATS's monitoring data as Prometheus metrics on the metrics port (9464).",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "image": {
+                  "$ref": "#/definitions/image"
+                },
+                "resources": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "priorityClassName": {
+          "type": "string"
+        },
+        "podAnnotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "nodeSelector": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "tolerations": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "affinity": {
+          "type": "object"
+        },
+        "networkPolicy": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "metricsFrom": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "properties": {
+        "podMonitor": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "interval": {
+              "type": "string"
+            },
+            "scrapeTimeout": {
+              "type": "string"
+            },
+            "labels": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "otel": {
+      "type": "object",
+      "description": "OpenTelemetry distributed tracing (ADR 0007). Opt-in; disabled by default.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "endpoint": {
+          "type": "string",
+          "description": "OTLP/gRPC collector endpoint (e.g. http://otel-collector.observability:4317). Empty relies on OpenTelemetry-Operator injection or the SDK default."
+        },
+        "env": {
+          "$ref": "#/definitions/envMap"
+        },
+        "networkPolicy": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "otlpPort": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,36 @@
+# The Controller's internal listener only (health, and the snapshot the edge
+# and the backend of this release read when NATS is unavailable at their
+# start). The operator interfaces (REST API, web UI, MCP) listen on the pod's
+# loopback address and are never published by a Service: reach them with
+#   kubectl port-forward deploy/{{ include "imageengine.fullname" . }}-controller 8080:8080
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "imageengine.fullname" . }}-controller
+  labels:
+    app: {{ include "imageengine.name" . }}
+    tier: controller
+spec:
+  type: ClusterIP
+  ports:
+    - name: internal
+      port: 8081
+      targetPort: internal
+  selector:
+    {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "controller") | nindent 4 }}
+{{- if gt (int .Values.controller.replicaCount) 1 }}
+---
+# With two or more replicas, keep one through drains and node upgrades.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "imageengine.fullname" . }}-controller
+  labels:
+    app: {{ include "imageengine.name" . }}
+    tier: controller
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "controller") | nindent 6 }}
+{{- end }}

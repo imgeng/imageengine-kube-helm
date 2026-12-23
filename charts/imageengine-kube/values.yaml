@@ -8,17 +8,30 @@ imagePullPolicy: Always
 # reading, and the image is pulled by its digest, so a chart version always
 # deploys exactly the images it was released (and signed) with.
 #
-# To run another version, set a plain tag (for example edge: "4.12.0"); it is
+# To run another version, set a plain tag (for example edge: "5.0.1"); it is
 # pulled by tag. If you mirror the images to your own registry, copy them so
 # their digests are kept (docs/SECURITY.md, "Mirroring the images"), or set
 # plain tags.
 images:
-  edge: "4.14.1@sha256:fade0b450d41957310e0bb1c0ebbc42b2c00df82390866732c10ea88ac1a8a59"
-  varnish: "9.1.0-3@sha256:73b28221630218a1468675e0ebef415f7c01194e07caaf891acaadcaa2cf3475"
-  backend: "2.16.1@sha256:a3bcd3e81fbb1598a099c137bcde8edd6414ce426d591715ad2bf821d350cf56"
-  fetcher: "1.32.1@sha256:485cce0ecef64746030e16df5bc16444e0afb0be53fbfa84ecac4feafb527b72"
-  processor: "3.31.0@sha256:5ca36acc02689642d14337ab398f3bec65ca7cb593d6d27a09aecd4084b14163"
-  osc: "3.7.1@sha256:84380bb8999ec6c07fd463474c5fa8c777b277d033174e5648973fd2987b1e77"
+  # Pin new tags with scripts/pin-digests.py. Edge 5 is the first version that
+  # takes its configuration and purges from the Controller over NATS
+  # (docs/CONTROLLER.md). OSC 5, whose cache cleaner (osc-expirer) runs as its
+  # own container in the OSC pod (objectStorageCache.expirer), works only with
+  # backend 3.2, fetcher 1.35 and processor 3.34 or later, and they only with
+  # OSC 5: change these four together. No earlier version of any of them works
+  # with this chart.
+  edge: "5.1.1@sha256:8dfe13d4982a052573da583183dee8788adf61128c180d9a7468ffdc55bb63d9"
+  varnish: "9.1.1-1@sha256:b1bfacc13a5a50d46fd32d2c07b49f8c5af9310f11dd47e00644f38c57d945a8"
+  backend: "3.2.3@sha256:3a5a429ab88a28e5762605b3ff9fcffc26293dd5a62fa82765a4dcdc4ce00268"
+  fetcher: "1.35.1@sha256:c48466c2cc3abe56c4c7df244b1a77d7f606e1cb04578498aae85a8465e32442"
+  processor: "3.34.3@sha256:1a66deed164f47da0779abddfcf65af671d529e7fa787a6b89e98fbf8c196106"
+  osc: "5.0.1@sha256:ac65475bb4942524a53ad049290d15334a0d5c3814bda3f413f236ca89d77e5c"
+  controller: "1.3.6@sha256:7277cba541d96c63df015d3da21f2110df7d2b5a58487090d548ef4ee18bf9f8"
+  # The official NATS server image, mirrored and signed.
+  nats: "2.15.4@sha256:a12897667ebef56d372cf2d3cc18bdea3491c1af362e641e28668f71e83fe23d"
+  # Optional NATS metrics exporter (nats.metrics.exporter.enabled), mirrored
+  # and signed.
+  natsExporter: "0.20.3@sha256:4b8ddc1c86fec360b5cd3d5e1fbc6fb52bdafd5805bba3901cc52926538af255"
 
 ###################################################
 # Deployment topology (ADR 0021)
@@ -89,9 +102,21 @@ provider: "custom"
 # Provider-specific default configurations
 # These are applied automatically when 'provider' is set
 # Do not modify unless you need to change the defaults
+#
+# oscExpirer: the I/O budget of the object storage cache's cleaner
+# (osc-expirer, objectStorageCache.expirer), about 10% of the preset storage
+# class's baseline IOPS and throughput, so expiring and evicting objects never
+# competes with serving them. An unthrottled cleaner can take a cloud disk's
+# whole IOPS allowance and stall every cache read on the shard. Set
+# objectStorageCache.expirer.maxIOPS / maxMiBps to change it for one release,
+# for example after provisioning a faster disk.
 providerPresets:
   aws:
     storageClass: "gp3"
+    # gp3 baseline: 3,000 IOPS, 125 MiB/s.
+    oscExpirer:
+      maxIOPS: 300
+      maxMiBps: 6
     # EKS provides the ALB ingress controller natively (EKS Auto Mode) or via the
     # AWS Load Balancer Controller add-on, so "alb" is the right default ingress
     # class. Clusters that run another controller should set its class in
@@ -119,6 +144,11 @@ providerPresets:
       service.beta.kubernetes.io/aws-load-balancer-proxy-protocol: "*"
   digitalocean:
     storageClass: "do-block-storage"
+    # Block Storage: up to 7,500 IOPS and 300 MB/s, shared by every volume
+    # attached to the Droplet.
+    oscExpirer:
+      maxIOPS: 500
+      maxMiBps: 10
     # No built-in Ingress controller: use the cluster's default IngressClass.
     ingressClass: ""
     ingressAnnotations: {}
@@ -127,6 +157,10 @@ providerPresets:
       service.beta.kubernetes.io/do-loadbalancer-enable-proxy-protocol: "true"
   linode:
     storageClass: "linode-block-storage-retain"
+    # Block Storage (NVMe): 8,000 IOPS and 350 MB/s per volume.
+    oscExpirer:
+      maxIOPS: 600
+      maxMiBps: 15
     # No built-in Ingress controller: use the cluster's default IngressClass.
     ingressClass: ""
     ingressAnnotations: {}
@@ -135,16 +169,36 @@ providerPresets:
       service.beta.kubernetes.io/linode-loadbalancer-default-proxy-protocol: "v2"
   gke:
     storageClass: "standard-rwo"
+    # Balanced Persistent Disk baseline: 3,000 IOPS, 140 MB/s.
+    oscExpirer:
+      maxIOPS: 300
+      maxMiBps: 7
     ingressClass: "gce"
     ingressAnnotations: {}
     serviceAnnotations: {}
   azure:
-    storageClass: "managed-csi-premium"
+    # Premium SSD v2: 3,000 IOPS and 125 MB/s at any size, which OSC needs.
+    # Premium SSD (managed-csi-premium) scales with size and runs small disks
+    # on burst credits: 120 IOPS at the 10Gi default. AKS 1.35+ creates this
+    # class; on earlier versions create it first (docs/providers/AZURE.md).
+    storageClass: "managed-csi-premium-v2"
     # AKS's controllers (application routing, AGIC) each have their own class;
     # without one set, use the cluster's default IngressClass.
     ingressClass: ""
     ingressAnnotations: {}
     serviceAnnotations: {}
+    # Premium SSD v2 baseline: 3,000 IOPS, 125 MB/s.
+    oscExpirer:
+      maxIOPS: 300
+      maxMiBps: 6
+  custom:
+    # No storage or ingress preset: storage class "standard" and the cluster's
+    # default IngressClass. The disk's speed is unknown, so the cleaner gets
+    # the binary's own conservative budget; raise it to about 10% of your
+    # disk's baseline.
+    oscExpirer:
+      maxIOPS: 100
+      maxMiBps: 4
 
 ###################################################
 # Scheduling Priority (optional)
@@ -161,10 +215,11 @@ priorityClass:
   varnishValue: 900000
 
 imageengine:
-  # Single source of truth for the emitter (MQTT/websocket) broker. The chart
-  # derives EDGE_EMITTER_SERVER / ORIGINCONF_EMITTER_SERVER / OSC_EMITTER_SERVER
-  # from this. Kube customers should keep the ScientiaMobile default so
-  # control-plane account changes propagate down into the cluster.
+  # Where a web-managed Controller (controller.mode) takes the configuration
+  # you manage in the ImageEngine Control Panel: the emitter broker, which
+  # pushes changes and purges, and the ImageEngine API, which the Controller
+  # reloads in full every controller.reloadInterval. Only the Controller
+  # connects to them; keep the defaults. Unused in unmanaged mode.
   emitterServer: "wss://emitter.eleven45.net:443"
   imageEngineApiUrl: "https://control-api.imageengine.io"
 
@@ -178,32 +233,33 @@ sentry:
   FETCHER_DSN: ""
   PROCESSOR_DSN: ""
   OSC_DSN: ""
+  CONTROLLER_DSN: ""
 
 secrets:
   imagePullSecretName: "ie-kube-image-pull"
 
 # NOTE ON <<SECRET: <name>.<key>>> PLACEHOLDERS
 # Several commented-out env vars below use a `<<SECRET: <secret-name>.<key>>>`
-# placeholder (e.g. "<<SECRET: ie-kube-emitter.KEY>>"). This is shorthand for
+# placeholder (e.g. "<<SECRET: ie-kube-fetcher.AWS_KEY>>"). This is shorthand for
 # "source this variable from the <key> key of the <secret-name> Secret." Any
 # variable under a <component>.env block may be given a MAP value instead of a
 # scalar; the map is rendered verbatim as the container env var's `valueFrom:`.
 # So the placeholder above becomes:
-#   edge:
+#   fetcher:
 #     env:
-#       EDGE_EMITTER_SERVER_KEY:
+#       IE_ORIGINFETCHER_AWS_ACCESS_KEY_ID:
 #         secretKeyRef:
-#           name: ie-kube-emitter
-#           key: KEY
+#           name: ie-kube-fetcher
+#           key: AWS_KEY
 # configMapKeyRef and fieldRef work the same way. The chart references Secrets by
 # name only — create them in the install namespace yourself. See CUSTOMIZATIONS.md.
 # Defining one of these variables also suppresses the chart's own definition of it,
-# so there is no duplicate env var. Note that overriding a component's API key
-# (EDGE_API_KEY / IE_BACKEND_IMAGEENGINE_API_KEY / IE_KUBE_API_KEY_RAW) means you
-# must also set that component's *_EMITTER_*_KEY vars: the chart's defaults for
-# those interpolate the API key, which Kubernetes can only resolve from a variable
-# defined earlier in the container, so the chart omits them rather than emit a
-# reference that would never resolve. See CUSTOMIZATIONS.md.
+# so there is no duplicate env var. Note that overriding the Controller's API key
+# (IE_CONTROLLER_API_KEY under controller.env) means you must also set
+# IE_CONTROLLER_EMITTER_KEY: the chart's default for it interpolates the API key,
+# which Kubernetes can only resolve from a variable defined earlier in the
+# container, so the chart omits it rather than emit a reference that would never
+# resolve. See CUSTOMIZATIONS.md.
 
 # Deployment identity — labels stamped on every structured log record and trace
 # span (mapped to ECS service.* / cloud.* / host.*). Friendly camelCase keys; the
@@ -373,6 +429,204 @@ clientIP:
 ###################################################
 
 ###################################################
+# ImageEngine Controller
+###################################################
+# The Controller is this deployment's one source of configuration: engine
+# settings, WAF, origin configuration and purges. It keeps them in the NATS
+# below and fans every change out to the edge, the backend and the object
+# storage cache, which have no other configuration input. It runs in every
+# topology (full, frontend-only and backend-only), one per release.
+# See docs/CONTROLLER.md.
+#
+# Its operator interfaces (REST API, web UI and MCP endpoint) listen on the
+# pod's loopback address only. No Service, Ingress or route exposes them;
+# reach them with:
+#   kubectl port-forward deploy/<release fullname>-controller 8080:8080
+controller:
+  # web-managed: configuration comes from the ImageEngine Control Panel, through
+  #              the emitter and the ImageEngine API (imageengine: above), with
+  #              the ie-kube-api-key Secret. The local interfaces show it
+  #              read-only, and can add side-loaded apps and purge.
+  # unmanaged:   you configure the deployment through the REST API, web UI or
+  #              MCP endpoint, or a seed file. No connection leaves the cluster
+  #              for configuration (air-gapped installs).
+  # This is the mode at first start; after that the Controller keeps the mode
+  # it has stored, so changing it here does not switch an existing install.
+  mode: web-managed
+  # One replica with single-node NATS; 2 recommended with nats.replicas: 3.
+  # Replicas share the work through a lease in NATS.
+  replicaCount: 1
+  minReadySeconds: 0
+  image:
+    repository: docker.scientiamobile.com/iekube/imageengine-controller.server
+  # The operator interfaces. Each can be turned off. With the REST API off, an
+  # unmanaged Controller cannot be changed until it is turned on again, and a
+  # web-managed one accepts no side-loaded apps.
+  interfaces:
+    rest:
+      enabled: true
+    ui:
+      enabled: true
+    mcp:
+      enabled: true
+      # Leave the MCP endpoint on but remove every operation that changes
+      # something (configuration writes, app registration, purges), so an
+      # agent can inspect the deployment without altering it.
+      readOnly: false
+  # Web-managed: how often the Controller reloads every engine's settings and
+  # origin configuration in full, which repairs a missed push (Go duration).
+  # In every mode, also how often it re-reads the credential keys and
+  # re-encrypts the stored origin credentials under the newest one.
+  reloadInterval: 300s
+  # Web-managed: the emitter channels. Keep the defaults.
+  emitter:
+    channels:
+      settings: production/imageengine/frontend/settings
+      originConf: production/imageengine/origin-conf/changes
+      deliveryPurge: production/imageengine/frontend/purge
+      objectPurge: production/imageengine/origin-cache/purge
+  # Optional seed file: an existing ConfigMap in the release namespace holding
+  # an export document under `key`. The Controller reads it at first start,
+  # when its store is empty, so a new cluster can be configured from a file
+  # kept in Git.
+  seed:
+    configMap: ""
+    key: seed.json
+  # Unmanaged: existing Secrets that origin credentials may reference instead
+  # of holding a value, so a seed file holds no secrets. Each is mounted into
+  # the Controller only, at /etc/imageengine/origin-credential-secrets/<name>.
+  originCredentialSecrets: []
+  # - origin-credentials-example
+  # The chart generates two Secrets on install and upgrade (see
+  # docs/CONTROLLER.md, "The generated Secrets"). To manage them yourself
+  # instead, name an existing Secret here and the chart uses it as it is:
+  #   natsAuth:       keys controller, edge, backend, osc and, where a backend
+  #                   runs, appworker: random passwords that start with a
+  #                   letter (docs/CONTROLLER.md)
+  #   credentialKeys: keys k1, k2, ... each a base64-encoded 32-byte key
+  existingSecrets:
+    natsAuth: ""
+    credentialKeys: ""
+  # The Job that generates those Secrets.
+  bootstrap:
+    resources:
+      requests:
+        memory: "32Mi"
+        cpu: "10m"
+      limits:
+        memory: "64Mi"
+  resources:
+    requests:
+      memory: "128Mi"
+      cpu: "100m"
+    limits:
+      memory: "512Mi"
+  # Optional scheduling priority (an existing PriorityClass).
+  priorityClassName: ""
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  # Optional NetworkPolicies (off by default):
+  #   enabled: only this release's edge and backend may reach the internal
+  #            listener (8081), and only the peers in metricsFrom the metrics
+  #            port. kubectl port-forward is not affected.
+  #   egress.enabled: the Controller may connect only to DNS, this release's
+  #            NATS, your OTLP collector (with otel.enabled), in web-managed
+  #            mode `egress.to` on `egress.ports`, and where a backend runs
+  #            its direct API (9190, for Try directives) and `egress.apps`. Use it with a default-deny egress posture; see
+  #            docs/CONTROLLER.md.
+  networkPolicy:
+    enabled: false
+    metricsFrom: []
+    # - namespaceSelector:
+    #     matchLabels:
+    #       kubernetes.io/metadata.name: monitoring
+    egress:
+      enabled: false
+      # Where the emitter and the ImageEngine API are (web-managed only).
+      to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports: [443]
+      # Where a backend runs: the apps, whose GET /api/v1/manifest the
+      # Controller fetches when one is registered without its manifest
+      # (docs/APPS.md). Default: any pod in the cluster, on any port (empty
+      # ports), and nothing outside it. Narrow it to your apps' namespaces and
+      # ports, or set to: [] and register apps with their manifest.
+      apps:
+        to:
+          - namespaceSelector: {}
+        ports: []
+      # Extra egress rules for the Controller, e.g. your Sentry server.
+      extra: []
+  # Extra Controller env vars, for example IE_CONTROLLER_LOGLEVEL (debug |
+  # info | warn | error). IE_CONTROLLER_SENTRY_ENV is derived from
+  # identity.environment. The chart sets IE_CONTROLLER_PURGE_MAX_BYTES (half
+  # of nats.persistence.size) and, where a backend runs,
+  # IE_CONTROLLER_APP_JOBS_MAX_BYTES (67108864, 64 MiB: the app job stream);
+  # both share the NATS volume, and the chart refuses limits that together
+  # take more than 70% of it.
+  env: {}
+
+###################################################
+# NATS
+###################################################
+# The deployment's message system: the Controller stores the configuration in
+# JetStream key-value buckets on NATS's volume, and the components read them
+# from it. Every topology runs it, so every topology needs a persistent volume,
+# frontend-only included. Clients authenticate with per-role passwords that the
+# chart generates (controller.existingSecrets.natsAuth). See docs/CONTROLLER.md.
+nats:
+  # 1 (default) or 3. Three nodes form a cluster that keeps working when one is
+  # lost; run controller.replicaCount: 2 with it. Choose at install: changing
+  # an existing installation between 1 and 3 is not supported in place yet.
+  replicas: 1
+  image:
+    repository: docker.scientiamobile.com/iekube/nats
+  persistence:
+    # Without persistence the store is an emptyDir: an unmanaged Controller
+    # then loses its configuration whenever the NATS pod is replaced.
+    enabled: true
+    storageClass: ""             # Leave empty to use the provider preset, or specify explicitly
+    size: "2Gi"                  # Per node. JetStream may use 80% of it.
+  resources:
+    requests:
+      memory: "128Mi"
+      cpu: "100m"
+    limits:
+      memory: "512Mi"
+  # NATS reports its own state as JSON on its monitoring port (8222). To scrape
+  # it with Prometheus, enable this exporter sidecar: it serves Prometheus
+  # metrics on the standard "metrics" port (9464), which the chart's PodMonitor
+  # and the scrape conventions in docs/MONITORING.md pick up. Off by default.
+  metrics:
+    exporter:
+      enabled: false
+      image:
+        repository: docker.scientiamobile.com/iekube/prometheus-nats-exporter
+      resources:
+        requests:
+          memory: "16Mi"
+          cpu: "10m"
+        limits:
+          memory: "64Mi"
+  # Optional scheduling priority (an existing PriorityClass).
+  priorityClassName: ""
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  # Empty: with three nodes, softly prefer one per Kubernetes node.
+  affinity: {}
+  # Optional NetworkPolicy (off by default): only this release's Controller,
+  # edge, backend, object storage cache and app worker may reach NATS (4222),
+  # only its NATS nodes the cluster port (6222), and only the peers in
+  # metricsFrom the exporter's metrics port (9464).
+  networkPolicy:
+    enabled: false
+    metricsFrom: []
+
+###################################################
 # ImageEngine Kube Edge Proxy Configuration
 ###################################################
 # Go edge proxy: traffic entry point, WURFL device detection, admission control.
@@ -403,7 +657,8 @@ edge:
     # limits.memory: 1M entries fit 1Gi, 2.5M need 1.5Gi, 5M need 2Gi. The chart
     # refuses a limit that can't hold a full store. A busy edge with many distinct
     # images gains from a bigger store; see docs/SIZING.md, "Edge memory and the
-    # natural-width store".
+    # natural-width store". Ignored, and not checked, with naturalWidthCache
+    # off (below).
     EDGE_WIDTH_CACHE_SIZE: "1000000"
     # Seconds the edge waits for Varnish's response headers before answering 504.
     # A cache miss waits here for the origin fetch and processing, and origins may
@@ -440,59 +695,58 @@ edge:
     # GET/POST /api/v1/loglevel on the internal admin listener (EDGE_METRICS_ADDR), never the
     # customer-facing router.
     EDGE_LOGLEVEL: info
-    # Origin config source: "file" or "api"
-    EDGE_ORIGIN_CONF_SOURCE: api
-    # EDGE_ORIGIN_CONF_REFRESH_INTERVAL: 1h
-    # Emitter. EDGE_EMITTER_SERVER is derived from imageengine.emitterServer.
-    # EDGE_EMITTER_SERVER_KEY: "<<SECRET: ie-kube-emitter.KEY>>"
-    EDGE_EMITTER_CHANNEL: production/imageengine/frontend/settings
-    # EDGE_EMITTER_BAN_KEY: "<<SECRET: ie-kube-emitter.KEY>>"
-    EDGE_EMITTER_BAN_CHANNEL: production/imageengine/frontend/purge
-    # Origin config changes: the edge refreshes a changed engine at once instead
-    # of waiting for EDGE_ORIGIN_CONF_REFRESH_INTERVAL.
-    # EDGE_EMITTER_ORIGINCONF_KEY: "<<SECRET: ie-kube-emitter.KEY>>"
-    EDGE_EMITTER_ORIGINCONF_CHANNEL: production/imageengine/origin-conf/changes
+    # Engine settings, origin configuration and purges come from this
+    # release's Controller over NATS: EDGE_NATS_URL, EDGE_NATS_USER,
+    # EDGE_NATS_PASSWORD and EDGE_CONTROLLER_URL are set by the chart. See
+    # docs/CONTROLLER.md.
     # Edge WAF (request rules): off | detect | enforce. MAX_MODE caps every rule,
     # including the always-on ones; DEFAULT_MODE applies to engines without their
     # own WAF settings. detect records would-be blocks without blocking.
     EDGE_WAF_MAX_MODE: enforce
     EDGE_WAF_DEFAULT_MODE: enforce
-    # Required if EDGE_ORIGIN_CONF_SOURCE is "file" with an S3 URL
-    # AWS_ACCESS_KEY_ID: "<<SECRET: ie-kube-origin-conf.AWS_KEY>>"
-    # AWS_SECRET_ACCESS_KEY: "<<SECRET: ie-kube-origin-conf.AWS_SECRET>>"
-    # EDGE_ORIGIN_CONF_FILE_1: "s3://bucket/path/origin-configs.json"
-    # EDGE_ORIGIN_CONF_FILE_2: "s3://bucket/path/origin-configs-fallback.json"
-  # Engine settings (UAS): loaded at start and on every refresh. Changes made
-  # in between arrive over the emitter settings channel (EDGE_EMITTER_CHANNEL).
-  uas:
-    # api: from the ImageEngine API with the install's API key (default).
-    # file: from fileConfigMap below, for air-gapped installs.
-    source: api
-    # How often the edge reloads every engine's settings (Go duration).
-    refreshInterval: 300s
-    # Air-gapped installs: the name of an existing ConfigMap in the release
-    # namespace with the settings JSON under the key uas.json (provided by
-    # ImageEngine). Setting it switches source to file. The edge reads the
-    # mounted file on every refresh, so updating the ConfigMap needs no restart.
-    fileConfigMap: ""
+    # Cap for the engines' URL rewrites and redirects (the "rewrites" list of an
+    # engine's WAF settings) and URL compatibility (its "compat" object):
+    # off | detect | enforce, independent of EDGE_WAF_MAX_MODE. detect reports
+    # what each would do and changes nothing; off turns them all off.
+    EDGE_WAF_REWRITE_MAX_MODE: enforce
   # Extra containers in every edge pod, such as a metrics adapter that scrapes
   # the edge's admin listener at http://localhost:9464/metrics. Rendered with
   # tpl, so strings may reference chart values, for example
   # "{{ .Values.identity.region }}". A pod-level ResourceQuota applies to these
   # containers too, so give them requests and limits.
   extraContainers: []
+  # The natural-width cache: each edge learns the original width of the images
+  # it serves and stops asking for a resize wider than that. On by default.
+  # The chart always sets the edge's EDGE_WIDTH_CACHE_ENABLED from this value;
+  # don't set it under edge.env, which the chart refuses.
+  # Turn it off only on a frontend whose edges serve an engine with ImageEngine
+  # Apps that change an image's size (an upscale, for example) when this release's
+  # Controller can't see those apps' settings, for example a frontend-only
+  # release in front of another installation's backend. An edge that learned
+  # an origin's width would then cap a request for the enlarged image at the
+  # origin's width. Off, every request is sized without a known width:
+  # images stay correct, but requests wider than the image can make more
+  # cache entries and lower hit rates. The edge then keeps no width store
+  # (EDGE_WIDTH_CACHE_SIZE and the memory check are skipped), does not share
+  # one under Edge Warm Start, and doesn't wait for the Controller's width
+  # policies (NATS bucket ie_width_policy). Turn it off on every edge serving
+  # the engine before the two installations' apps differ, and check they
+  # match again before turning it back on. To stop learning for one engine
+  # only, turn learning off for it in this release's Controller instead
+  # (ie-controller engines width off <engine>). See docs/CUSTOMIZATIONS.md,
+  # "How do I turn off the natural-width cache?".
+  naturalWidthCache:
+    enabled: true
   # Edge Warm Start (opt-in; planned to be on by default in a future release).
   # The edges of a release share the natural image widths they learn, so a new
   # or restarted edge starts warm instead of requesting uncapped variants that
   # miss every cache, and adding edges doesn't add cache misses. Adds a headless
-  # Service on the admin port, an edge PodDisruptionBudget, an emptyDir for the
-  # local snapshot, and a surge-only rollout. Needs an edge image with
-  # EDGE_WIDTH_SYNC_* support, and EDGE_WIDTH_CACHE_SIZE sized to fit
+  # Service on the admin port, an edge PodDisruptionBudget and an emptyDir for
+  # the local snapshot. Needs EDGE_WIDTH_CACHE_SIZE sized to fit
   # limits.memory: a new edge fills to its peers' size within seconds.
   # See docs/CUSTOMIZATIONS.md, "How do I turn on Edge Warm Start?".
-  # A surge-only rollout needs room in any namespace ResourceQuota for one
-  # extra edge pod, or a roll stalls. Run replicaCount 2 or more: the
-  # PodDisruptionBudget can't keep a drain from evicting a lone edge.
+  # Run replicaCount 2 or more: the PodDisruptionBudget can't keep a drain
+  # from evicting a lone edge.
   warmStart:
     enabled: false
     # emptyDir for the local snapshot (12 bytes per entry, 30 MB at 2.5M).
@@ -575,7 +829,11 @@ varnish:
   # 3 keeps blast radius per shard at ~33%. Set to 1 for a single-node (legacy) setup.
   # Do NOT put this behind an HPA — changing the count reshards ~1/N of the cache.
   replicaCount: 3
-  minReadySeconds: 0
+  # How long a new Varnish pod must be ready before the next one is replaced
+  # (seconds). The edge finds the pods through DNS, which a cluster may cache for
+  # 30 seconds. With a shorter wait, a roll can replace every pod that the edge
+  # knows before it learns the new addresses, and it answers 503 until then.
+  minReadySeconds: 45
   # Optional scheduling priority. Requires the class to exist (set
   # priorityClass.create=true, or reference an externally-managed class).
   priorityClassName: ""
@@ -607,7 +865,9 @@ varnish:
     requests:
       memory: "1Gi"
       cpu: "500m"
-      ephemeral-storage: "10Gi"
+      # Covers the two cache files below (24 GiB) and some room for logs.
+      # Raise it together with them.
+      ephemeral-storage: "30Gi"
     limits:
       memory: "4Gi"
       ephemeral-storage: "500Gi"
@@ -626,11 +886,16 @@ varnish:
     # reserve; it holds objects up to VARNISH_TIER1_MAX_OBJECT_SIZE.
     VARNISH_STORAGE_1: "malloc,70%"
     # Tier 2 is a file on the pod's local disk for mid-size objects, up to
-    # VARNISH_TIER2_MAX_OBJECT_SIZE.
-    VARNISH_STORAGE_2: "file,/u/cache/varnish-tier2.bin,50%,8K"
+    # VARNISH_TIER2_MAX_OBJECT_SIZE. Varnish creates the files of tier 2 and
+    # tier 3 at their full size when it starts, so the ephemeral-storage request
+    # above must cover both. A percentage in place of a size means a share of
+    # the disk space that is free on the node, whatever the pod requests: use it
+    # only when the pod has the node's disk to itself, because two or three such
+    # pods fill the disk and Kubernetes then evicts pods from the node.
+    VARNISH_STORAGE_2: "file,/u/cache/varnish-tier2.bin,20G,8K"
     # Tier 3 is a file for larger objects, kept apart so they do not fragment
     # tier 2.
-    VARNISH_STORAGE_3: "file,/u/cache/varnish-tier3.bin,8%,128K"
+    VARNISH_STORAGE_3: "file,/u/cache/varnish-tier3.bin,4G,128K"
     # Object size limits per tier: bytes, or a number with K, M or G (powers
     # of 1024). Defaults 16K and 1536K. Every object, in any tier, also costs
     # Varnish about 1.2-2 KB of heap in the pod's memory, so a cache of many
@@ -640,17 +905,20 @@ varnish:
     # VARNISH_TIER2_MAX_OBJECT_SIZE: "1536K"
     #
     # Additional parameters to pass to varnishd
+    #
+    # Keep nuke_limit high. It limits how many cached objects Varnish may evict
+    # to make room for one response. When the cache is full and the limit is
+    # reached, the client receives an image that is cut off, with status 200.
     # TODO: Compute these values based on the current instance's resources
     VARNISH_PARAMS: "-p thread_pools=2
       -p thread_pool_min=500
       -p thread_pool_max=5000
-      -p send_timeout=15
       -p listen_depth=65536
       -p workspace_client=128k
       -p workspace_backend=160k
       -p ban_lurker_batch=15
       -p ban_lurker_sleep=0.01
-      -p nuke_limit=350
+      -p nuke_limit=100000
       -p default_grace=60"
 
 ###################################################
@@ -659,6 +927,11 @@ varnish:
 backend:
   replicaCount: 2
   minReadySeconds: 0
+  # How long a pod that is being replaced keeps serving before it stops
+  # (seconds). It covers the time Kubernetes needs to send new requests to the
+  # other pods. After it, the backend itself waits up to 25 seconds for the
+  # running requests. 0 turns it off.
+  drainSeconds: 10
   image:
     repository: docker.scientiamobile.com/iekube/imageengine-backend.server
   # How the backend Service is published (ADR 0021). ClusterIP (the default) is
@@ -666,15 +939,21 @@ backend:
   # in-cluster Varnish -> backend hop. A backend-only install that serves remote
   # frontend tiers sets type: LoadBalancer here.
   #
-  # SECURITY: the backend's single listener (:8000) serves BOTH the data plane
-  # AND unauthenticated admin endpoints (POST /api/v1/loglevel,
-  # /api/v1/originreturn), and open-source Varnish cannot originate TLS to
+  # SECURITY: this Service publishes the backend's image port (:8000), which
+  # serves any image of any engine to whoever reaches it, without the edge's
+  # WAF and admission control, and open-source Varnish cannot originate TLS to
   # backends — so cross-region frontend->backend traffic is plain HTTP. A
   # backend LoadBalancer MUST therefore be private (internal LB reached over VPC
   # peering / VPN) or, at minimum, restricted via loadBalancerSourceRanges to
   # the frontend clusters' egress addresses. Never leave it open to the world.
   # Provider LB presets (e.g. the AWS internet-facing scheme) are NOT applied to
   # this Service; only the annotations you set below are rendered.
+  #
+  # The backend's other ports are never on this Service: the administrative
+  # routes (log level, origin return) are on its metrics port (9464), and the
+  # direct API for uploads (9190) has its own ClusterIP Service,
+  # <release>-backend-direct, with no authentication: never expose it outside
+  # the cluster (docs/APPS.md, "Uploads").
   service:
     type: ClusterIP            # ClusterIP | NodePort | LoadBalancer
     port: 80
@@ -708,25 +987,12 @@ backend:
     # IE_BACKEND_SENTRY_ENV is derived from imageengine.environment.
     # default is info (ADR 0009)
     # IE_BACKEND_LOGLEVEL:
-    # coreapi
-    # IE_BACKEND_COREAPI_CLIENT_SECRET: "<<SECRET: ie-kube-core-api.CLIENT_SECRET>>"
-    # CORE_API_HOST: "https://control-api.imageengine.io"
-    ### coredata
-    # intervel between coredata data refresh operations, 15 mins
-    COREDATA_REFRESH_INTERVAL: 300s
+    # Origin configuration and credentials come from this release's Controller
+    # over NATS: IE_BACKEND_NATS_URL, IE_BACKEND_NATS_USER,
+    # IE_BACKEND_NATS_PASSWORD, IE_BACKEND_CONTROLLER_URL and
+    # IE_BACKEND_CREDENTIAL_KEYS_DIR are set by the chart. See docs/CONTROLLER.md.
+    # The main domain stripped from engine addresses when looking one up.
     COREDATA_MAIN_DOMAIN: .imgeng.in
-    ### OriginConf
-    # Use the ImageEngine API to fetch origin configurations
-    IE_BACKEND_ORIGINCONFFILE_USE_API: true
-    # IE_BACKEND_ORIGINCONFFILE_1: "s3://your-bucket/origin-configs.json"
-    # IE_BACKEND_ORIGINCONFFILE_2: "s3://your-bucket/origin-configs-fallback.json"
-    ### Emitter env variables
-    # default is true
-    # ORIGINCONF_EMITTER_SERVER_ENABLE:
-    ORIGINCONF_EMITTER_CHANNEL: production/imageengine/origin-conf/changes
-    # ORIGINCONF_EMITTER_SERVER is derived from imageengine.emitterServer.
-    # default empty
-    # ORIGINCONF_EMITTER_CHANNEL_KEY: "<<SECRET: ie-kube-emitter.KEY>>"
     # default:1000
     IE_ORIGINFETCHER_MAX_CONN: 5000
     # default:15s
@@ -744,6 +1010,17 @@ backend:
     # IE_PROCESSOR_TIMEOUT:
     # Default to 50000
     # IE_PROCESSOR_ENQUEUEIMAGE_QUEUE_SIZE:
+    # Apps (docs/APPS.md). The direct API (IE_BACKEND_DIRECT_BIND_HOSTPORT,
+    # 0.0.0.0:9190) is set by the chart. The largest upload it accepts on
+    # POST /api/v1/upload, in bytes; a bigger one is answered 413.
+    # default:209715200 (200 MiB)
+    # IE_BACKEND_UPLOAD_MAX_BYTES:
+    # Uploads running at once (each is held in memory); over it an upload is
+    # answered 503 with Retry-After. default:4
+    # IE_BACKEND_UPLOAD_MAX_CONCURRENT:
+    # How long an upload waits for its job: processor.env's
+    # IE_PROCESSOR_JOB_TIMEOUT when set there, unless set here. default:900s
+    # IE_PROCESSOR_JOB_TIMEOUT:
     ### statsd env variables
     # Disabled by default: this chart no longer ships a bundled syslog receiver
     # (ADR 0009). Set to true and point IE_BACKEND_STATSD_SYSLOG_ADDRESS at your
@@ -760,11 +1037,81 @@ backend:
     # IE_BACKEND_STATSD_MIDDLEWARE_DATA_INTERVAL:
 
 ###################################################
+# ImageEngine Kube App Worker Configuration
+###################################################
+# Runs the out-of-band work of ImageEngine Kube Apps (docs/APPS.md): when the
+# backend stores an origin image, the worker calls each app that asked to see
+# it (an origin_stored hook) and writes the app's answer beside the image in
+# the object storage cache. It runs wherever the backend runs
+# (backendStack.enabled) and stays idle while no such app is enabled.
+# It is a second program in the backend image (backend.image.repository at
+# images.backend), so it has no image of its own, and no Service: the
+# PodMonitor scrapes its metrics port (9464) like the other pods.
+appWorker:
+  replicaCount: 1
+  minReadySeconds: 0
+  resources:
+    requests:
+      memory: "128Mi"
+      cpu: "100m"
+    # It holds one origin image (and the app's answer) per running job. An
+    # out-of-band transform job (docs/APPS.md) holds its input and the app's
+    # answer, up to IE_APPWORKER_TRANSFORM_RESPONSE_MAX_BYTES (200 MiB) each:
+    # raise the limit with IE_APPWORKER_TRANSFORM_CONCURRENCY when an engine
+    # runs an app out-of-band on large images.
+    limits:
+      memory: "1Gi"
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  # Extra app worker env vars; any setting of the worker may be set here
+  # (docs/APPS.md, "Settings"). The chart sets IE_APPWORKER_NATS_URL,
+  # IE_APPWORKER_NATS_USER (appworker), IE_APPWORKER_NATS_PASSWORD (the
+  # appworker key of the NATS auth Secret only), IE_APPWORKER_METRICS_ADDR
+  # (0.0.0.0:9464), OSCCLIENT_SRV_NAME, OSCCLIENT_HASH, IE_PROCESSOR_URL and
+  # the identity (ENVIRONMENT, HOST_ID, ...); IE_APPWORKER_SENTRY_DSN comes
+  # from sentry.BACKEND_DSN and IE_APPWORKER_SENTRY_ENV from
+  # imageengine.environment. The cache client's settings in backend.env
+  # (IE_OSC_URL, IE_OSC_TIMEOUT, IE_OSC_MAX_CONN, OSCCLIENT_SRV_PORTNAME,
+  # OSCCLIENT_MAINDOMAIN, OSCCLIENT_ENVCONFIG) are copied here unless set here.
+  # The pod's terminationGracePeriodSeconds is IE_APPWORKER_SHUTDOWN_TIMEOUT
+  # (default 25s) plus 15 s.
+  # default:info
+  # IE_APPWORKER_LOGLEVEL:
+  # Analysis jobs one pod runs at once. default:8
+  # IE_APPWORKER_CONCURRENCY:
+  # The longest an app's call may take. default:600s
+  # IE_APPWORKER_HOOK_TIMEOUT_MAX:
+  # Out-of-band transform jobs (ADR 0036), beside the analysis jobs:
+  # how many one pod runs at once, default:2
+  # IE_APPWORKER_TRANSFORM_CONCURRENCY:
+  # the longest one call may take, default:1800s
+  # IE_APPWORKER_TRANSFORM_TIMEOUT_MAX:
+  # the largest answer read from the app, default:209715200 (200 MiB)
+  # IE_APPWORKER_TRANSFORM_RESPONSE_MAX_BYTES:
+  # the most pixels of the image the app returns; the chart copies
+  # processor.env's IE_PROCESSOR_HOOK_MAX_PIXELS here unless set. default:50000000
+  # IE_APPWORKER_MAX_PIXELS:
+  # how long a refused, invalid or dropped job's failure marker stops
+  # requests from queueing it again. default:1h
+  # IE_APPWORKER_FAILURE_TTL:
+  # Calls in flight to one app per pod, analysis and transform jobs together. default:8
+  # IE_APPWORKER_MAX_CALLS_PER_APP:
+  # The Processor's timeout, also the limit of one conversion. default:60s
+  # IE_PROCESSOR_TIMEOUT:
+  env: {}
+
+###################################################
 # ImageEngine Kube Origin Fetcher Configuration
 ###################################################
 fetcher:
   replicaCount: 2
   minReadySeconds: 0
+  # How long a pod that is being replaced keeps serving before it stops
+  # (seconds). It covers the time Kubernetes needs to send new requests to the
+  # other pods, and lets the running ones finish. 0 turns it off.
+  drainSeconds: 20
   image:
     repository: docker.scientiamobile.com/iekube/imageengine-origin-fetcher.server
   resources:
@@ -877,6 +1224,10 @@ fetcher:
 processor:
   replicaCount: 2
   minReadySeconds: 0
+  # How long a pod that is being replaced keeps serving before it stops
+  # (seconds). It covers the time Kubernetes needs to send new requests to the
+  # other pods, and lets the running ones finish. 0 turns it off.
+  drainSeconds: 20
   image:
     repository: docker.scientiamobile.com/iekube/imageengine-processor.server
   resources:
@@ -895,9 +1246,28 @@ processor:
   tolerations: []
   affinity: {}
   env:
-    # HTTP Server timeouts
+    # HTTP Server timeouts. The write timeout counts from the start of a
+    # request, so it must not be shorter than IE_PROCESSOR_JOB_TIMEOUT (below):
+    # the job's 900s plus a minute to read the request and write the answer.
+    # The chart refuses a write timeout shorter than the job timeout.
     IE_PROCESSOR_HTTP_READ_TIMEOUT: 15m
-    IE_PROCESSOR_HTTP_WRITE_TIMEOUT: 15m
+    IE_PROCESSOR_HTTP_WRITE_TIMEOUT: 16m
+    # Apps (docs/APPS.md, "Time limits"). Defaults shown.
+    # The deadline of a job with apps, from when the Processor accepts it.
+    # IE_PROCESSOR_JOB_TIMEOUT: 900s
+    # The cap on one call of an app (an app's own timeout_seconds is shorter).
+    # IE_PROCESSOR_HOOK_TIMEOUT_MAX: 600s
+    # The JPEG XL the Processor writes for an app that reads it: 0 is lossless;
+    # a value above 0 is the lossy form's distance (higher loses more).
+    # IE_PROCESSOR_HOOK_JXL_DISTANCE: 0
+    # The largest answer an app may give, in MiB.
+    # IE_PROCESSOR_HOOK_MAX_RESPONSE_SIZE_IN_MB: 200
+    # The largest image, in pixels, converted for an app or accepted back from one.
+    # IE_PROCESSOR_HOOK_MAX_PIXELS: 50000000
+    # Jobs with apps in flight per pod (they hold no CPU worker while they wait
+    # on an app), and calls in flight to any one app.
+    # IE_PROCESSOR_HOOK_MAX_JOBS: 64
+    # IE_PROCESSOR_HOOK_MAX_CALLS_PER_APP: 16
     # default:info (ADR 0009)
     # IE_PROCESSOR_LOGLEVEL
     # Object Storage Cache
@@ -1012,30 +1382,78 @@ objectStorageCache:
       # For a leak backstop only, you may set a generous limit (e.g. several x peak anon):
       # limits:
       #   memory: "2Gi"
+      # Without a limit the server's Go memory limit is off; with one it is
+      # 90% of it (OSC_MEMLIMIT_RATIO in env below). A GOMEMLIMIT in env wins.
   podAnnotations: {}
   nodeSelector: {}
   tolerations: []
   affinity: {}
   # OSC filesystem path — single source of truth for both the PV mount path and
-  # the OSC binary's OSC_FS_STORAGE_PATH (derived at template time).
+  # OSC_FS_STORAGE_PATH of the server and of its cache cleaner (derived at
+  # template time).
   storagePath: "/u/data"
+  # How long Kubernetes waits after SIGTERM before it kills the pod. The server
+  # waits up to 1m for the requests in flight, then syncs and closes its
+  # expiry journal; keep this above 60. Most shards stop in a second.
+  terminationGracePeriodSeconds: 75
+  # Server limits (OSC 5). Defaults are the binary's; a key of the same name
+  # in env below wins.
+  #
+  # Object requests (object GET, POST and DELETE, extensions, metadata
+  # patches) served at once by one shard; health and admin routes are exempt.
+  # One more waits up to admissionWait for a slot, then gets 503 overloaded
+  # with Retry-After: 1. A negative value disables the limit.
+  # OSC_MAX_INFLIGHT.
+  maxInflight: 256
+  # How long a request waits for a slot before 503 (a Go duration).
+  # OSC_ADMISSION_WAIT.
+  admissionWait: "1s"
+  # The largest object content a put may store, in bytes (512 MiB); a bigger
+  # put is refused (413) before its content is read. OSC_MAX_OBJECT_BYTES.
+  maxObjectBytes: 536870912
+  # How often the server syncs the expiry journal to disk (a Go duration). A
+  # put doesn't wait for it. A kernel crash or power loss can lose the
+  # journal records written since the last sync; the cleaner then holds back
+  # purge rules longer, and the weekly safety walk removes those objects once
+  # they are older than OSC_MAX_TTL. A crash of the server process alone loses
+  # nothing. OSC_JOURNAL_SYNC_INTERVAL.
+  journalSyncInterval: "1s"
+  # Settings of the server (osc) and its cache cleaner (osc-expirer). Each
+  # container gets only what its binary reads: the cleaner's own settings
+  # (OSC_EXPIRER_*, OSC_FS_DISK_FREE_*, OSC_FS_INODE_FREE_*) go to the cleaner
+  # only; OSC_LOGLEVEL, OSC_MAX_TTL, OSC_MEMLIMIT_RATIO and OSC_SENTRY_* to
+  # both, with the same value; everything else to the server only.
   env:
-    # Log level : ERROR, WARN, INFO, DEBUG, default info (ADR 0009)
+    # Log level : ERROR, WARN, INFO, DEBUG, default info (ADR 0009). Both.
     OSC_LOGLEVEL: info
-    # max time in cache, default:2160h (90 days)
+    # max time in cache, default:2160h (90 days). Both: the server clamps TTLs
+    # to it and keeps purge rules for it plus 24h; the cleaner's safety walk
+    # removes objects older than it plus 24h.
     OSC_MAX_TTL: 2160h
+    # How far before its start a pod with no recorded purge position replays
+    # the purge stream: at least the Processor's IE_PROCESSOR_JOB_TIMEOUT
+    # plus 5 minutes, and not under 10m (docs/CONTROLLER.md, "Purges").
+    # default:20m
+    # OSC_PURGE_REPLAY_MARGIN: 20m
     # The maximum number of operating system threads that the OSC can use. Default 20000
     # OSC_MAXTHREADS: 20000
     # FileSystem env variables. OSC_FS_STORAGE_PATH is derived from
     # objectStorageCache.storagePath (which also sets the volume mount path).
+    # Shard directory depth, server only (the cleaner reads it from the
+    # store). Changing it on a populated store empties the cache. default:2
     #OSC_FS_STORAGE_SHARD_PATH_DEPTH: 2
     # Sentry env variables. OSC_SENTRY_ENV is derived from imageengine.environment.
-    # Emitter env variables. OSC_EMITTER_SERVER is derived from imageengine.emitterServer.
-    # OSC_EMITTER_CHANNEL_KEY: "<<SECRET: ie-kube-emitter.KEY>>"
-    OSC_EMITTER_CHANNEL: production/imageengine/origin-cache/purge
-    # OSC_EMITTER_RESULT_CHANNEL_KEY: "<<SECRET: ie-kube-emitter.KEY>>"
-    OSC_EMITTER_RESULT_CHANNEL: production/imageengine/origin-cache/purge-result
-    # statsd env variables
+    # Purges come from this release's Controller over NATS: OSC_NATS_URL,
+    # OSC_NATS_USER and OSC_NATS_PASSWORD are set by the chart.
+    # Apps' metadata stored beside an origin image (docs/APPS.md): the largest
+    # value, and the most in all for one image, in bytes. A bigger write is
+    # refused (413).
+    # OSC_APPMETA_MAX_VALUE_BYTES: 65536
+    # OSC_APPMETA_MAX_BYTES: 262144
+    # The largest input snapshot of an app's out-of-band step (its metadata
+    # and directives), in bytes. A bigger one is refused (413). Above 0.
+    # OSC_STEPSNAPSHOT_MAX_BYTES: 1048576
+    # statsd env variables (server only; the cleaner sends no statsd)
     # Disabled by default: this chart no longer ships a bundled syslog receiver
     # (ADR 0009). Set to true and point OSC_STATSD_SYSLOG_ADDRESS at your own
     # syslog-speaking StatsD/metrics receiver to emit.
@@ -1049,10 +1467,12 @@ objectStorageCache:
     # OSC_STATSD_SAMPLE_RATE
     # default:1s
     # OSC_STATSD_MIDDLEWARE_DATA_INTERVAL
-    # osc-expirer settings
+    # Cache cleaner (osc-expirer) thresholds. The cleaner runs in its own
+    # container (objectStorageCache.expirer below) and takes these from here;
+    # the server doesn't get them.
     #
-    # Disk-pressure cleaner thresholds. The cleaner triggers when free disk
-    # drops at or below LIMIT, and runs until free disk reaches at least TARGET.
+    # Disk-pressure eviction. The cleaner evicts when free disk drops at or
+    # below LIMIT, and runs until free disk reaches at least TARGET.
     # TARGET MUST be greater than LIMIT (the application enforces this and will
     # silently bump TARGET to LIMIT+2 with a warning if you violate it).
     # App defaults are LIMIT=4 / TARGET=6; the chart raises both so the cleaner
@@ -1066,16 +1486,69 @@ objectStorageCache:
     # default:6 Free inodes percentage target
     # OSC_FS_INODE_FREE_TARGET_PERC
     #
-    # default:1000000 Freespace check cadence (number of traversed entries)
-    # OSC_DISK_FREE_CHECK_COUNT
+    # OSC_WALKERDELAY, OSC_DISK_FREE_CHECK_COUNT, OSC_EXPIRER_LOOP_DELAY and
+    # OSC_CLEANUP_MAX_TTL are gone: the cleaner no longer walks the store on a
+    # timer. Its I/O budget is objectStorageCache.expirer.maxIOPS / maxMiBps.
     #
-    # TTL to consider when clean-mode is active and we check if an unexpired object must be removed anyway
-    # If set (in the form of duration), it is used only if its value is smaller than "current MaxTTL"/5.
-    # OSC_CLEANUP_MAX_TTL
-    #
-    # default:1us time to wait before checking an entry when traversing fs (to prevent osc-expirer from becoming resource-greedy)
-    OSC_WALKERDELAY: 1ms
-    #
-    # default: 5m Defines the sleep interval between subsequent runs for the osc-expirer CLI tool
-    # OSC_EXPIRER_LOOP_DELAY
-    #
+    # Server (OSC 5). OSC_MAX_INFLIGHT, OSC_ADMISSION_WAIT,
+    # OSC_MAX_OBJECT_BYTES and OSC_JOURNAL_SYNC_INTERVAL are set from
+    # objectStorageCache.maxInflight, admissionWait, maxObjectBytes and
+    # journalSyncInterval above.
+    # How long a purge waits for others to share one write of the purge rule
+    # snapshot; its result is published once that write is synced. default:50ms
+    # OSC_BAN_SAVE_WINDOW: 50ms
+    # How often the server reads the ban floor the cleaner writes, and drops
+    # the purge rules older than every stored object. default:10m
+    # OSC_BAN_FLOOR_POLL: 10m
+    # Both the server and the cleaner set their Go memory limit to this share
+    # of their container's memory limit, when it has one (the server has none
+    # by default, see resources above). A GOMEMLIMIT in a container's env wins
+    # (env here for the server, expirer.env for the cleaner). default:0.9
+    # OSC_MEMLIMIT_RATIO: 0.9
+  # The cache cleaner (osc-expirer): a second container in each OSC pod, from
+  # the same image, on the shard's volume. It reads the expiry journal the
+  # server writes, instead of walking the store: it deletes each object
+  # OSC_EXPIRER_GRACE after the hour it expires in, and when free disk or
+  # inodes fall below OSC_FS_*_FREE_LIMIT_PERC (env above) it evicts the
+  # objects that expire soonest, skipping those read in the last
+  # OSC_EXPIRER_SECOND_CHANCE. It serves no traffic: it has a liveness probe
+  # (/healthz) but no readiness probe, so it never takes the shard out of its
+  # Service, and a restart of it leaves the server running. Its Prometheus
+  # metrics are on port 9465, named expirer-metrics.
+  expirer:
+    # Its I/O budget: disk operations per second (stat, unlink, readdir,
+    # journal reads) and MiB per second of journal and directory reads. Empty
+    # takes the provider preset's (providerPresets.<provider>.oscExpirer):
+    #   aws 300 / 6, gke 300 / 7, azure 300 / 6, linode 600 / 15,
+    #   digitalocean 500 / 10, custom 100 / 4,
+    # about a tenth of the preset disk's baseline. On a faster disk, raise both
+    # to about a tenth of what it sustains, not more: the budget is what keeps
+    # the cleaner from starving the server of IOPS.
+    maxIOPS: ""
+    maxMiBps: ""
+    resources:
+      requests:
+        memory: "64Mi"
+        cpu: "50m"
+      # Unlike the server, the cleaner keeps nothing in memory that grows with
+      # the cache, so a limit costs nothing and keeps a fault from taking the
+      # node's memory. It sets its Go memory limit to 90% of this
+      # (OSC_MEMLIMIT_RATIO). No CPU limit (chart-wide policy above).
+      limits:
+        memory: "128Mi"
+    # Its own settings. It also takes OSC_LOGLEVEL, OSC_MEMLIMIT_RATIO,
+    # OSC_SENTRY_*, the disk and inode thresholds and any OSC_EXPIRER_* from
+    # objectStorageCache.env; a key set here wins. OSC_MAX_TTL and
+    # OSC_FS_STORAGE_PATH can't be set here (the chart refuses them): the
+    # server and the cleaner must agree on them.
+    env: {}
+      # How long after the end of an expiry hour its objects are deleted: the
+      # window in which a client can still extend an expired object whose
+      # origin hasn't changed. default:1h
+      # OSC_EXPIRER_GRACE: 1h
+      # Eviction skips an object read within this time (from its access time;
+      # don't mount the volume with noatime). default:72h
+      # OSC_EXPIRER_SECOND_CHANCE: 72h
+      # How often it walks the whole store (stat only, within the budget) for
+      # files the journal doesn't list. default:168h
+      # OSC_EXPIRER_SAFETY_WALK_INTERVAL: 168h

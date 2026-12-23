@@ -14,10 +14,59 @@ Topology: BACKEND-ONLY (backend + fetcher + processor + OSC). Remote frontend
 tiers reach this stack via the backend Service — see below.
 {{- end }}
 
-Watch the components come up (about 1-2 minutes
-{{- if .Values.backendStack.enabled }}; the OSC tier is slowest to become ready because it binds PersistentVolumes{{- end }}):
+Watch the components come up (about 1-2 minutes). NATS {{ if .Values.backendStack.enabled }}and the OSC tier
+bind PersistentVolumes{{ else }}binds
+a PersistentVolume{{ end }}, and the other components become ready once the
+Controller has loaded the configuration:
 
   kubectl --namespace {{ .Release.Namespace }} get pods -l app={{ include "imageengine.name" . }} -w
+
+{{- $ctrlMode := .Values.controller.mode | default "web-managed" }}
+{{- $ifaces := default (dict) .Values.controller.interfaces }}
+{{- $rest := dig "rest" "enabled" true $ifaces }}
+{{- $ui := dig "ui" "enabled" true $ifaces }}
+{{- $mcp := dig "mcp" "enabled" true $ifaces }}
+
+The ImageEngine Controller is this deployment's configuration service; the
+edge, backend and object storage cache take their configuration and purges
+from it through the release's NATS.
+{{- if eq $ctrlMode "unmanaged" }} It is UNMANAGED: you configure the deployment
+through its interfaces (or controller.seed.configMap), and nothing leaves the
+cluster for configuration.
+{{- else }} It is WEB-MANAGED: it follows your ImageEngine
+Control Panel, and its own interfaces show the configuration read-only (they
+can still purge and manage side-loaded apps).
+{{- end }}
+{{- if or $rest $ui $mcp }}
+
+Its interfaces listen only inside the pod. Reach them with port-forwarding:
+
+  kubectl --namespace {{ .Release.Namespace }} port-forward deploy/{{ include "imageengine.fullname" . }}-controller 8080:8080
+{{- if $ui }}
+
+  Web UI:        http://localhost:8080/
+{{- end }}
+{{- if $rest }}
+  REST API:      http://localhost:8080/api/v1/
+{{- end }}
+{{- if $mcp }}
+  MCP endpoint:  http://localhost:8080/mcp{{ if dig "mcp" "readOnly" false $ifaces }} (read-only){{ end }}
+{{- end }}
+{{- else }}
+
+All of its operator interfaces are turned off (controller.interfaces).
+{{- end }}
+
+NATS and the Controller use two Secrets: {{ include "imageengine.natsAuthSecret" . }}
+(NATS passwords) and {{ include "imageengine.credentialKeysSecret" . }} (the
+origin-credential key). Those the chart generates stay in place after
+helm uninstall.
+{{- if eq $ctrlMode "unmanaged" }}
+Back up {{ include "imageengine.credentialKeysSecret" . }} and export the
+configuration regularly: without that Secret, a restored NATS volume has lost
+its origin credentials.
+{{- end }}
+See {{ $docs }}/CONTROLLER.md.
 
 {{- if and .Values.backendStack.enabled (gt (int .Values.objectStorageCache.replicaCount) 1) }}
 
@@ -116,7 +165,7 @@ tier's varnish.ieBackends at this stack's backend Service address:
        frontend/backend branch above so it fires whenever the backend is
        reachable from OUTSIDE the cluster — via a LoadBalancer (any topology) or
        via an Ingress on a backend-only install — not just in one branch. The
-       backend listener carries unauthenticated admin endpoints over plain HTTP
+       backend serves every engine's images, unauthenticated, over plain HTTP
        (ADR 0021). */ -}}
 {{- if .Values.backendStack.enabled }}
 {{- $lbExposed := and (eq .Values.backend.service.type "LoadBalancer") (not .Values.backend.service.loadBalancerSourceRanges) }}
@@ -125,9 +174,10 @@ tier's varnish.ieBackends at this stack's backend Service address:
 
   ****************************************************************************
   WARNING: the ImageEngine backend is being exposed OUTSIDE the cluster. Its
-  listener (:8000) serves UNAUTHENTICATED admin endpoints (POST
-  /api/v1/loglevel, /api/v1/originreturn) and Varnish reaches it over PLAIN
-  HTTP. It must NOT be reachable from the public internet.
+  image listener (:8000) serves every engine's images to anyone who reaches
+  it, UNAUTHENTICATED and without the edge's WAF and admission control, and
+  Varnish reaches it over PLAIN HTTP. It must NOT be reachable from the
+  public internet.
 {{- if $lbExposed }}
     - backend.service.type=LoadBalancer with an EMPTY loadBalancerSourceRanges.
       Use a private/internal LoadBalancer, or set loadBalancerSourceRanges to
@@ -149,6 +199,8 @@ Docs for the version you just installed ({{ .Chart.Name }}-{{ .Chart.Version }})
 
   Getting started (includes the smoke test in step 6):
     {{ $docs }}/GETTING_STARTED.md
+  The ImageEngine Controller (modes, interfaces, backups):
+    {{ $docs }}/CONTROLLER.md
   Deployment topologies (full / frontend-only / backend-only):
     {{ $docs }}/TOPOLOGIES.md
   Requirements / prerequisites:

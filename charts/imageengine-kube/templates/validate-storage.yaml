@@ -1,0 +1,41 @@
+{{- /*
+Storage validation. Renders no resources.
+
+A StatefulSet's volume template cannot change, so an upgrade that would put
+the OSC or NATS volumes on another storage class (for example from chart
+1.13.0, whose azure preset moved from managed-csi-premium to
+managed-csi-premium-v2) is refused by Kubernetes with a message that does not
+say why. This fails first and says what to do. The chart can see the cluster
+only at install and upgrade (lookup); under helm template it is not checked.
+
+Also refuses OSC_MAX_TTL and OSC_FS_STORAGE_PATH under
+objectStorageCache.expirer.env: the server and its cache cleaner must agree on
+them (the cleaner's safety walk and floor holds follow OSC_MAX_TTL, and it
+must clean the store the server writes), so both take them from
+objectStorageCache.env and objectStorageCache.storagePath.
+*/ -}}
+{{- if .Values.backendStack.enabled }}
+{{- $own := default (dict) (dig "expirer" "env" (dict) .Values.objectStorageCache) }}
+{{- range $k := list "OSC_MAX_TTL" "OSC_FS_STORAGE_PATH" }}
+{{- if hasKey $own $k }}
+{{- fail (printf "\n\nImageEngine: objectStorageCache.expirer.env.%s would give the cache cleaner another value than the server's. Both containers take it from %s; remove it from objectStorageCache.expirer.env. See docs/CUSTOMIZATIONS.md, \"How do I tune the OSC cache cleaner?\"." $k (ternary "objectStorageCache.env" "objectStorageCache.storagePath" (eq $k "OSC_MAX_TTL"))) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $full := include "imageengine.fullname" . }}
+{{- $checks := list }}
+{{- if and .Values.backendStack.enabled .Values.objectStorageCache.persistence.enabled }}
+{{- $checks = append $checks (dict "name" (printf "%s-osc" $full) "what" "object storage cache" "key" "objectStorageCache.persistence.storageClass" "class" (include "imageengine.storageClass" .)) }}
+{{- end }}
+{{- if .Values.nats.persistence.enabled }}
+{{- $checks = append $checks (dict "name" (printf "%s-nats" $full) "what" "NATS" "key" "nats.persistence.storageClass" "class" (include "imageengine.storageClassFor" (dict "ctx" . "explicit" .Values.nats.persistence.storageClass))) }}
+{{- end }}
+{{- range $check := $checks }}
+{{- $sts := lookup "apps/v1" "StatefulSet" $.Release.Namespace $check.name }}
+{{- range $vct := dig "spec" "volumeClaimTemplates" (list) $sts }}
+{{- $current := dig "spec" "storageClassName" "" $vct }}
+{{- if ne $current $check.class }}
+{{- fail (printf "\n\nImageEngine: the %s volumes use the storage class %q, and this upgrade would give them %q. A StatefulSet's volume template cannot change. To keep the current disks, set %s: %q. To move to the new class, delete the StatefulSet %s and its volume claims first; the volumes start empty. See docs/providers/AZURE.md, \"Upgrading an install that uses Premium SSD\"." $check.what $current $check.class $check.key $current $check.name) }}
+{{- end }}
+{{- end }}
+{{- end }}

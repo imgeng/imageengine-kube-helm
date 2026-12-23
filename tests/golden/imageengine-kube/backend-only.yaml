@@ -1,0 +1,1827 @@
+---
+# Source: imageengine-kube/templates/controller-networkpolicy.yaml
+# NATS: clients only from this release's Controller and components, the
+# cluster port only from its own nodes, metrics only from metricsFrom.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: t-imageengine-kube-nats
+  labels:
+    app: imageengine-kube
+    tier: nats
+spec:
+  podSelector:
+    matchLabels:
+      app: imageengine-kube
+      tier: nats
+      app.kubernetes.io/instance: "t"
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: imageengine-kube
+              tier: controller
+              app.kubernetes.io/instance: "t"
+        - podSelector:
+            matchLabels:
+              app: imageengine-kube
+              tier: backend
+              app.kubernetes.io/instance: "t"
+        - podSelector:
+            matchLabels:
+              app: imageengine-kube
+              tier: object-storage
+              app.kubernetes.io/instance: "t"
+        - podSelector:
+            matchLabels:
+              app: imageengine-kube
+              tier: app-worker
+              app.kubernetes.io/instance: "t"
+      ports:
+        - port: 4222
+          protocol: TCP
+    - from:
+        - podSelector:
+            matchLabels:
+              app: imageengine-kube
+              tier: nats
+              app.kubernetes.io/instance: "t"
+      ports:
+        - port: 6222
+          protocol: TCP
+---
+# Source: imageengine-kube/templates/controller-networkpolicy.yaml
+# The Controller's internal listener (health and the component snapshot,
+# nothing that changes the Controller) only from this release's edge and
+# backend; metrics only from metricsFrom. The operator listener (REST API,
+# UI, MCP and the log level) is on the pod's loopback address and unreachable
+# over the network in any case.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: t-imageengine-kube-controller
+  labels:
+    app: imageengine-kube
+    tier: controller
+spec:
+  podSelector:
+    matchLabels:
+      app: imageengine-kube
+      tier: controller
+      app.kubernetes.io/instance: "t"
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: imageengine-kube
+              tier: backend
+              app.kubernetes.io/instance: "t"
+      ports:
+        - port: 8081
+          protocol: TCP
+---
+# Source: imageengine-kube/templates/pdb.yaml
+# PodDisruptionBudgets for the cache tiers. These constrain *voluntary*
+# disruptions (node drains, autoscaler scale-down, rolling node upgrades) and
+# are honored by kubectl, cluster-autoscaler, and Karpenter alike -- the
+# provider-agnostic equivalent of a "do not evict" hint.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: t-imageengine-kube-osc
+  labels:
+    app: imageengine-kube
+    tier: object-storage
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: imageengine-kube
+      tier: object-storage
+---
+# Source: imageengine-kube/templates/nats-configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: t-imageengine-kube-nats-config
+  labels:
+    app: imageengine-kube
+    tier: nats
+data:
+  nats.conf: |
+    # Rendered by the imageengine-kube chart. Passwords come from the
+    # environment, not from this file.
+    server_name: $NATS_SERVER_NAME
+    port: 4222
+    http_port: 8222
+    pid_file: "/var/run/nats/nats.pid"
+    # Configuration values and purges are small; 1 MiB is NATS's default.
+    max_payload: 1048576
+    lame_duck_duration: "30s"
+    lame_duck_grace_period: "10s"
+
+    jetstream {
+      store_dir: "/data"
+      # 80% of nats.persistence.size.
+      max_file_store: 1717986918
+      # The Controller keeps everything on file; this bounds memory storage.
+      max_memory_store: 67108864
+    }
+    authorization {
+      users: [
+        # Full access: the Controller creates and writes every bucket and stream.
+        {user: controller, password: $NATS_PASSWORD_CONTROLLER, permissions: {
+          publish: ">"
+          subscribe: ">"
+        }}
+        {user: edge, password: $NATS_PASSWORD_EDGE, permissions: {
+          publish: {allow: [
+            "$JS.API.STREAM.INFO.KV_ie_params",
+            "$JS.API.CONSUMER.CREATE.KV_ie_params.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_params.*",
+            "$JS.API.DIRECT.GET.KV_ie_params.>",
+            "$JS.FC.KV_ie_params.>",
+            "$JS.API.STREAM.INFO.KV_ie_waf",
+            "$JS.API.CONSUMER.CREATE.KV_ie_waf.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_waf.*",
+            "$JS.API.DIRECT.GET.KV_ie_waf.>",
+            "$JS.FC.KV_ie_waf.>",
+            "$JS.API.STREAM.INFO.KV_ie_origin",
+            "$JS.API.CONSUMER.CREATE.KV_ie_origin.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_origin.*",
+            "$JS.API.DIRECT.GET.KV_ie_origin.>",
+            "$JS.FC.KV_ie_origin.>",
+            "$JS.API.STREAM.INFO.KV_ie_width_policy",
+            "$JS.API.CONSUMER.CREATE.KV_ie_width_policy.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_width_policy.*",
+            "$JS.API.DIRECT.GET.KV_ie_width_policy.>",
+            "$JS.FC.KV_ie_width_policy.>",
+            "$JS.API.STREAM.INFO.IE_PURGE",
+            "$JS.API.CONSUMER.CREATE.IE_PURGE.*.ie.purge.delivery",
+            "$JS.API.CONSUMER.MSG.NEXT.IE_PURGE.*",
+            "$JS.API.CONSUMER.DELETE.IE_PURGE.*",
+            "ie.purge.ack.delivery",
+            "ie.status.edge.*"
+          ]}
+          subscribe: {allow: ["_INBOX_edge.>"]}
+        }}
+        {user: backend, password: $NATS_PASSWORD_BACKEND, permissions: {
+          publish: {allow: [
+            "$JS.API.STREAM.INFO.KV_ie_origin",
+            "$JS.API.CONSUMER.CREATE.KV_ie_origin.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_origin.*",
+            "$JS.API.DIRECT.GET.KV_ie_origin.>",
+            "$JS.FC.KV_ie_origin.>",
+            "$JS.API.STREAM.INFO.KV_ie_origin_secrets",
+            "$JS.API.CONSUMER.CREATE.KV_ie_origin_secrets.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_origin_secrets.*",
+            "$JS.API.DIRECT.GET.KV_ie_origin_secrets.>",
+            "$JS.FC.KV_ie_origin_secrets.>",
+            "$JS.API.STREAM.INFO.KV_ie_apps",
+            "$JS.API.CONSUMER.CREATE.KV_ie_apps.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_apps.*",
+            "$JS.API.DIRECT.GET.KV_ie_apps.>",
+            "$JS.FC.KV_ie_apps.>",
+            "$JS.API.STREAM.INFO.KV_ie_sideapps",
+            "$JS.API.CONSUMER.CREATE.KV_ie_sideapps.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_sideapps.*",
+            "$JS.API.DIRECT.GET.KV_ie_sideapps.>",
+            "$JS.FC.KV_ie_sideapps.>",
+            "$JS.API.STREAM.INFO.KV_ie_app_budget",
+            "$JS.API.DIRECT.GET.KV_ie_app_budget.>",
+            "$KV.ie_app_budget.>",
+            "ie.status.backend.*",
+            "ie.app.event.>",
+            "ie.app.job.origin_stored",
+            "ie.app.job.pre_transform"
+          ]}
+          subscribe: {allow: ["_INBOX_backend.>"]}
+        }}
+        {user: osc, password: $NATS_PASSWORD_OSC, permissions: {
+          publish: {allow: [
+            "$JS.API.STREAM.INFO.IE_PURGE",
+            "$JS.API.CONSUMER.CREATE.IE_PURGE.*.ie.purge.object",
+            "$JS.API.CONSUMER.MSG.NEXT.IE_PURGE.*",
+            "$JS.API.CONSUMER.DELETE.IE_PURGE.*",
+            "ie.purge.ack.object",
+            "ie.status.osc.*"
+          ]}
+          subscribe: {allow: ["_INBOX_osc.>"]}
+        }}
+        {user: appworker, password: $NATS_PASSWORD_APPWORKER, permissions: {
+          publish: {allow: [
+            "$JS.API.STREAM.INFO.KV_ie_apps",
+            "$JS.API.CONSUMER.CREATE.KV_ie_apps.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_apps.*",
+            "$JS.API.DIRECT.GET.KV_ie_apps.>",
+            "$JS.FC.KV_ie_apps.>",
+            "$JS.API.STREAM.INFO.KV_ie_sideapps",
+            "$JS.API.CONSUMER.CREATE.KV_ie_sideapps.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_sideapps.*",
+            "$JS.API.DIRECT.GET.KV_ie_sideapps.>",
+            "$JS.FC.KV_ie_sideapps.>",
+            "$JS.API.CONSUMER.INFO.IE_APP_JOBS.events",
+            "$JS.API.CONSUMER.INFO.IE_APP_JOBS.jobs",
+            "$JS.API.CONSUMER.INFO.IE_APP_JOBS.transforms",
+            "$JS.API.CONSUMER.MSG.NEXT.IE_APP_JOBS.events",
+            "$JS.API.CONSUMER.MSG.NEXT.IE_APP_JOBS.jobs",
+            "$JS.API.CONSUMER.MSG.NEXT.IE_APP_JOBS.transforms",
+            "$JS.ACK.IE_APP_JOBS.events.>",
+            "$JS.ACK.IE_APP_JOBS.jobs.>",
+            "$JS.ACK.IE_APP_JOBS.transforms.>",
+            "$JS.API.STREAM.INFO.KV_ie_app_leases",
+            "$JS.API.DIRECT.GET.KV_ie_app_leases.>",
+            "$KV.ie_app_leases.>",
+            "$JS.API.STREAM.INFO.KV_ie_app_budget",
+            "$JS.API.DIRECT.GET.KV_ie_app_budget.>",
+            "$KV.ie_app_budget.>",
+            "ie.app.job.>",
+            "ie.status.appworker.*"
+          ]}
+          subscribe: {allow: ["_INBOX_appworker.>"]}
+        }}
+      ]
+    }
+---
+# Source: imageengine-kube/templates/controller-service.yaml
+# The Controller's internal listener only (health, and the snapshot the edge
+# and the backend of this release read when NATS is unavailable at their
+# start). The operator interfaces (REST API, web UI, MCP) listen on the pod's
+# loopback address and are never published by a Service: reach them with
+#   kubectl port-forward deploy/t-imageengine-kube-controller 8080:8080
+apiVersion: v1
+kind: Service
+metadata:
+  name: t-imageengine-kube-controller
+  labels:
+    app: imageengine-kube
+    tier: controller
+spec:
+  type: ClusterIP
+  ports:
+    - name: internal
+      port: 8081
+      targetPort: internal
+  selector:
+    app: imageengine-kube
+    tier: controller
+    app.kubernetes.io/instance: "t"
+---
+# Source: imageengine-kube/templates/nats-service.yaml
+# The deployment's NATS (docs/CONTROLLER.md). Clients (the Controller, the
+# edge, the backend and the object storage cache of this release) connect to
+# this ClusterIP Service on 4222. Nothing outside the cluster needs it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: t-imageengine-kube-nats
+  labels:
+    app: imageengine-kube
+    tier: nats
+spec:
+  type: ClusterIP
+  ports:
+    - name: client
+      port: 4222
+      targetPort: client
+  selector:
+    app: imageengine-kube
+    tier: nats
+    app.kubernetes.io/instance: "t"
+---
+# Source: imageengine-kube/templates/nats-service.yaml
+# Headless Service governing the NATS StatefulSet. It gives each node a stable
+# name for the cluster routes (nats.replicas: 3). Not-ready nodes are published
+# so that the nodes of a starting cluster can find each other.
+apiVersion: v1
+kind: Service
+metadata:
+  name: t-imageengine-kube-nats-headless
+  labels:
+    app: imageengine-kube
+    tier: nats
+spec:
+  type: ClusterIP
+  clusterIP: None
+  publishNotReadyAddresses: true
+  ports:
+    - name: client
+      port: 4222
+      targetPort: client
+    - name: cluster
+      port: 6222
+      targetPort: cluster
+    - name: monitor
+      port: 8222
+      targetPort: monitor
+  selector:
+    app: imageengine-kube
+    tier: nats
+    app.kubernetes.io/instance: "t"
+---
+# Source: imageengine-kube/templates/osc-service.yaml
+# ImageEngine Kube Object Storage Cache Service
+# ClusterIP service kept for ad-hoc/debug access and health checks. Sharded
+# clients do NOT use this (it would round-robin across shards); they address
+# individual shards via the headless service's stable per-pod DNS names below.
+apiVersion: v1
+kind: Service
+metadata:
+  name: t-imageengine-kube-osc
+  labels:
+    app: imageengine-kube
+    tier: object-storage
+spec:
+  type: ClusterIP
+  ports:
+    - port: 80
+      targetPort: 8000
+  selector:
+    app: imageengine-kube
+    tier: object-storage
+---
+# Source: imageengine-kube/templates/osc-service.yaml
+# Headless service governing the OSC StatefulSet. clusterIP: None makes DNS
+# return per-pod A records (e.g. <release>-osc-2.<release>-osc-headless), which
+# are stable across reschedules. The named "osc" port also yields SRV records
+# (_osc._tcp.<headless>) that the sharding client uses to discover shards and
+# their ordinals (OSCCLIENT_SRV_NAME, ADR 0019). publishNotReadyAddresses: true
+# so a shard's name resolves during startup, letting clients establish the pool
+# without waiting for readiness.
+apiVersion: v1
+kind: Service
+metadata:
+  name: t-imageengine-kube-osc-headless
+  labels:
+    app: imageengine-kube
+    tier: object-storage
+spec:
+  type: ClusterIP
+  clusterIP: None
+  publishNotReadyAddresses: true
+  ports:
+    - name: osc
+      port: 8000
+      targetPort: 8000
+  selector:
+    app: imageengine-kube
+    tier: object-storage
+---
+# Source: imageengine-kube/templates/services.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: t-imageengine-kube-backend
+  labels:
+    app: imageengine-kube
+    tier: backend
+spec:
+  ports:
+    - port: 80
+      targetPort: 8000
+  selector:
+    app: imageengine-kube
+    tier: backend
+---
+# Source: imageengine-kube/templates/services.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: t-imageengine-kube-backend-direct
+  labels:
+    app: imageengine-kube
+    tier: backend
+spec:
+  type: ClusterIP
+  ports:
+    - name: direct
+      port: 9190
+      targetPort: direct
+  selector:
+    app: imageengine-kube
+    tier: backend
+    app.kubernetes.io/instance: "t"
+---
+# Source: imageengine-kube/templates/services.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: t-imageengine-kube-processor
+  labels:
+    app: imageengine-kube
+    tier: processor
+spec:
+  ports:
+    - port: 80
+      targetPort: 8000
+  selector:
+    app: imageengine-kube
+    tier: processor
+---
+# Source: imageengine-kube/templates/services.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: t-imageengine-kube-fetcher
+  labels:
+    app: imageengine-kube
+    tier: fetcher
+spec:
+  ports:
+    - port: 80
+      targetPort: 8000
+  selector:
+    app: imageengine-kube
+    tier: fetcher
+---
+# Source: imageengine-kube/templates/app-worker-deployment.yaml
+# ImageEngine Kube App Worker (docs/APPS.md). It runs the out-of-band work of
+# apps: it turns the backend's storage events into jobs on the app job stream
+# (IE_APP_JOBS, in this release's NATS), calls each app for its job, and writes
+# the app's answer beside the origin image in the object storage cache. With no
+# app registered it only waits on the stream.
+#
+# It is a second program of the backend image, so it has no image of its own.
+# Listener: 9464, metrics, /api/v1/health (readiness) and /api/v1/live
+# (liveness). No Service points at it; the PodMonitor scrapes the pods.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: t-imageengine-kube-app-worker
+  labels:
+    app: imageengine-kube
+    tier: app-worker
+spec:
+  replicas: 1
+  minReadySeconds: 0
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # Workers share the stream's consumers, so a new pod can start beside
+      # the old one; a message goes to one pod.
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: imageengine-kube
+      tier: app-worker
+      app.kubernetes.io/instance: "t"
+  template:
+    metadata:
+      # app, tier and app.kubernetes.io/instance select exactly this release's
+      # workers, for an app's NetworkPolicy (docs/APPS.md).
+      labels:
+        app: imageengine-kube
+        tier: app-worker
+        app.kubernetes.io/instance: "t"
+    spec:
+      # The worker does not call the Kubernetes API.
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 40
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      imagePullSecrets:
+        - name: ie-kube-image-pull
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: imageengine-kube
+              tier: app-worker
+              app.kubernetes.io/instance: "t"
+      containers:
+        - name: app-worker
+          image: "docker.scientiamobile.com/iekube/imageengine-backend.server:3.2.3@sha256:3a5a429ab88a28e5762605b3ff9fcffc26293dd5a62fa82765a4dcdc4ce00268"
+          imagePullPolicy: Always
+          command:
+            - /u/apps/site/bin/ie-app-worker
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop:
+              - ALL
+          resources:
+            limits:
+              memory: 1Gi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          ports:
+            - containerPort: 9464
+              name: metrics
+          # Readiness: 503 until the app lists have loaded from NATS, then
+          # 200 (also before the job stream's consumers are bound). Liveness
+          # is 200 whenever the process serves HTTP and never depends on NATS,
+          # so waiting for it does not restart the pod.
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          startupProbe:
+            httpGet:
+              path: /api/v1/live
+              port: metrics
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet:
+              path: /api/v1/live
+              port: metrics
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          env:
+            # The app lists and the job stream: this release's NATS, as the
+            # appworker role (its own key of the NATS auth Secret only). The
+            # worker has no other source for them: it needs NATS for the
+            # stream anyway.
+            
+            - name: IE_APPWORKER_NATS_URL
+              value: "nats://t-imageengine-kube-nats:4222"
+            - name: IE_APPWORKER_NATS_USER
+              value: "appworker"
+            - name: IE_APPWORKER_NATS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: t-imageengine-kube-nats-auth
+                  key: appworker
+            
+            - name: IE_APPWORKER_METRICS_ADDR
+              value: "0.0.0.0:9464"
+            # The object storage cache (the origin image, and where an app's
+            # answer is written) and the Processor (conversions for apps),
+            # under the backend's names. The cache client is the backend's
+            # (its settings in backend.env are copied, see above); the
+            # Processor's IE_PROCESSOR_TIMEOUT (60s, also the limit of a
+            # convert call) and IE_PROCESSOR_MAX_CONN are the worker's own.
+            - name: OSCCLIENT_SRV_NAME
+              value: "t-imageengine-kube-osc-headless.ie.svc.cluster.local"
+            - name: OSCCLIENT_HASH
+              value: "hrw"
+            
+            - name: IE_PROCESSOR_URL
+              value: "http://t-imageengine-kube-processor:80"
+            # It ships in the backend image, so it reports to the backend's
+            # DSN. Unset (sentry.BACKEND_DSN empty), the worker's default,
+            # "none", keeps Sentry off.
+            
+            
+            - name: ENVIRONMENT
+              value: "testing"
+            - name: PROVIDER
+              value: "custom"
+            - name: PRODUCT
+              value: "imageengine"
+            - name: HOST_ID
+              value: "k8s-pod"
+            
+            - name: IE_APPWORKER_SENTRY_ENV
+              value: "testing"
+            # Env vars below this line are from values.yaml (appWorker.env, the
+            # cache client's settings from backend.env, and
+            # IE_APPWORKER_MAX_PIXELS from processor.env)
+---
+# Source: imageengine-kube/templates/backend-deployment.yaml
+# ImageEngine Kube Backend Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: t-imageengine-kube-backend
+spec:
+  replicas: 2
+  minReadySeconds: 0
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # Surge only: an old pod is removed only once its replacement is ready.
+      # A new backend is not ready until it has the origin configuration from
+      # NATS (on an upgrade from a chart before 1.13.0, until NATS and the
+      # Controller are up), so the old pods keep serving meanwhile.
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: imageengine-kube
+      tier: backend
+  template:
+    metadata:
+      labels:
+        app: imageengine-kube
+        tier: backend
+        # Not in the (immutable) Deployment selector; lets the chart's
+        # NetworkPolicies select only this release's backends.
+        app.kubernetes.io/instance: "t"
+    spec:
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+      imagePullSecrets:
+        - name: ie-kube-image-pull
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: imageengine-kube
+              tier: backend
+      # On SIGTERM the backend takes no new connections and gives the running
+      # requests up to 25 seconds. The preStop sleep (below) gives Kubernetes
+      # time to take the pod out of its Service first.
+      terminationGracePeriodSeconds: 40
+      containers:
+        - name: backend
+          image: "docker.scientiamobile.com/iekube/imageengine-backend.server:3.2.3@sha256:3a5a429ab88a28e5762605b3ff9fcffc26293dd5a62fa82765a4dcdc4ce00268"
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop:
+              - ALL
+          resources:
+            limits:
+              memory: 2Gi
+            requests:
+              cpu: 250m
+              memory: 500Mi
+          ports:
+            # Images, from Varnish (or remote frontends on a backend-only
+            # install), through the <release>-backend Service.
+            - containerPort: 8000
+              name: http
+            # The direct API: uploads (POST /api/v1/upload) for services
+            # inside the cluster, through the ClusterIP Service
+            # <release>-backend-direct only. It has no authentication: never
+            # put it behind an Ingress, a route, a gateway or a load balancer
+            # (docs/APPS.md, "Uploads").
+            - containerPort: 9190
+              name: direct
+            # Metrics, and the administrative routes (log level, origin
+            # return), which no chart Service publishes.
+            - containerPort: 9464
+              name: metrics
+          # Readiness: 503 until the origin configuration has arrived from
+          # NATS (or the Controller), which can take long; once ready it stays
+          # ready through NATS outages. Never use /api/v1/health for liveness
+          # or startup: waiting for configuration must not restart the pod.
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 10
+          # Liveness: /api/v1/live answers 200 whenever the process serves
+          # HTTP, and never depends on NATS.
+          startupProbe:
+            httpGet:
+              path: /api/v1/live
+              port: 8000
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet:
+              path: /api/v1/live
+              port: 8000
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          env:
+            - name: IE_BACKEND_BIND_HOSTPORT
+              value: "0.0.0.0:8000"
+            - name: IE_BACKEND_DIRECT_BIND_HOSTPORT
+              value: "0.0.0.0:9190"
+            - name: IE_ORIGINFETCHER_URL
+              value: "http://t-imageengine-kube-fetcher:80"
+            - name: IE_PROCESSOR_URL
+              value: "http://t-imageengine-kube-processor:80"
+            # OSC sharding client: one OSC{N}_HOST per cache shard (see helper)
+            - name: OSCCLIENT_SRV_NAME
+              value: "t-imageengine-kube-osc-headless.ie.svc.cluster.local"
+            - name: OSCCLIENT_HASH
+              value: "hrw"
+            # Origin configuration and credentials: this release's NATS, and its
+            # Controller's internal listener for a snapshot when NATS is down at
+            # start. The credential keys decrypt origin credentials; only the
+            # backend and the Controller mount them.
+            
+            - name: IE_BACKEND_NATS_URL
+              value: "nats://t-imageengine-kube-nats:4222"
+            - name: IE_BACKEND_NATS_USER
+              value: "backend"
+            - name: IE_BACKEND_NATS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: t-imageengine-kube-nats-auth
+                  key: backend
+            
+            - name: IE_BACKEND_CONTROLLER_URL
+              value: "http://t-imageengine-kube-controller:8081"
+            
+            - name: IE_BACKEND_CREDENTIAL_KEYS_DIR
+              value: "/etc/imageengine/credential-keys"
+            
+            - name: IE_BACKEND_SENTRY_DSN
+              value: ""
+            # Env vars for statistics
+            
+            - name: ENVIRONMENT
+              value: "testing"
+            - name: PROVIDER
+              value: "custom"
+            - name: PRODUCT
+              value: "imageengine"
+            - name: HOST_ID
+              value: "k8s-pod"
+            
+            - name: IE_BACKEND_SENTRY_ENV
+              value: "testing"
+            
+            # Env vars below this line are from values.yaml (backend.env, and
+            # IE_PROCESSOR_JOB_TIMEOUT from processor.env)
+            
+            - name: COREDATA_MAIN_DOMAIN
+              value: ".imgeng.in"
+            - name: IE_BACKEND_ORIGINRETURNABLE_TTL
+              value: "30s"
+            - name: IE_BACKEND_STATSD_ENABLE
+              value: "false"
+            - name: IE_ORIGINFETCHER_MAX_CONN
+              value: "5000"
+          volumeMounts:
+            - name: credential-keys
+              mountPath: /etc/imageengine/credential-keys
+              readOnly: true
+      volumes:
+        # Until the bootstrap Job has created this Secret, the pod waits in
+        # ContainerCreating; it starts once the Secret exists.
+        - name: credential-keys
+          secret:
+            secretName: t-imageengine-kube-credential-keys
+---
+# Source: imageengine-kube/templates/controller-deployment.yaml
+# The ImageEngine Controller (docs/CONTROLLER.md): the one place this
+# deployment's configuration comes from. It holds every engine's settings,
+# origin configuration and purges in NATS, where the edge, the backend and
+# the object storage cache read them. In web-managed mode it is the only pod
+# that talks to the emitter and the ImageEngine API, and the only pod that
+# receives the API key.
+#
+# Listeners:
+#   127.0.0.1:8080  REST API, web UI, MCP endpoint and log level. Loopback
+#                   only: reach it with kubectl port-forward. No Service,
+#                   Ingress or route points at it, and it is not declared as
+#                   a container port.
+#   :8081           Internal: only health and the snapshot components read
+#                   when NATS is unavailable at their start (<release>-controller
+#                   Service). Nothing on it changes the Controller.
+#   :9464           Prometheus metrics.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: t-imageengine-kube-controller
+  labels:
+    app: imageengine-kube
+    tier: controller
+spec:
+  replicas: 1
+  minReadySeconds: 0
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # Replicas coordinate through a lease in NATS, so a new pod can start
+      # beside the old one.
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: imageengine-kube
+      tier: controller
+      app.kubernetes.io/instance: "t"
+  template:
+    metadata:
+      labels:
+        app: imageengine-kube
+        tier: controller
+        app.kubernetes.io/instance: "t"
+    spec:
+      # The Controller does not call the Kubernetes API.
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      imagePullSecrets:
+        - name: ie-kube-image-pull
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: imageengine-kube
+              tier: controller
+              app.kubernetes.io/instance: "t"
+      containers:
+        - name: controller
+          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.3.6@sha256:7277cba541d96c63df015d3da21f2110df7d2b5a58487090d548ef4ee18bf9f8"
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop:
+              - ALL
+          resources:
+            limits:
+              memory: 512Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          ports:
+            # The operator listener (127.0.0.1:8080) is deliberately absent.
+            - containerPort: 8081
+              name: internal
+            - containerPort: 9464
+              name: metrics
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: internal
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          env:
+            # Listeners. The operator listener is pinned to loopback here.
+            - name: IE_CONTROLLER_OPERATOR_ADDR
+              value: "127.0.0.1:8080"
+            - name: IE_CONTROLLER_INTERNAL_ADDR
+              value: ":8081"
+            - name: IE_CONTROLLER_METRICS_ADDR
+              value: ":9464"
+            # This release's NATS. The whole NATS auth Secret is mounted: the
+            # Controller connects as "controller" and checks the other roles'
+            # passwords on its internal listener.
+            - name: IE_CONTROLLER_NATS_URL
+              value: "nats://t-imageengine-kube-nats:4222"
+            - name: IE_CONTROLLER_NATS_AUTH_DIR
+              value: /etc/imageengine/nats-auth
+            - name: IE_CONTROLLER_NATS_REPLICAS
+              value: "1"
+            # Half of the NATS volume: beyond it the purge stream discards its
+            # oldest purges, so a flood of purges cannot fill NATS.
+            - name: IE_CONTROLLER_PURGE_MAX_BYTES
+              value: "1073741824"
+            # The app job stream (apps' out-of-band work), where a backend
+            # runs: 64 MiB; when full, new work is refused and nothing queued
+            # is discarded. It shares the NATS volume with the purge stream
+            # (validate-apps.yaml checks that both fit).
+            - name: IE_CONTROLLER_APP_JOBS_MAX_BYTES
+              value: "67108864"
+            # Try directives sends uploads to this release's backend direct API
+            # (the <release>-backend-direct Service). Without a backend the
+            # Controller offers no Try directives.
+            - name: IE_CONTROLLER_BACKEND_DIRECT_URL
+              value: "http://t-imageengine-kube-backend-direct:9190"
+            - name: IE_CONTROLLER_CREDENTIAL_KEYS_DIR
+              value: /etc/imageengine/credential-keys
+            - name: IE_CONTROLLER_TOPOLOGY
+              value: "backend"
+            - name: IE_CONTROLLER_MODE
+              value: "web-managed"
+            # Operator interfaces.
+            - name: IE_CONTROLLER_REST_ENABLED
+              value: "true"
+            - name: IE_CONTROLLER_UI_ENABLED
+              value: "true"
+            - name: IE_CONTROLLER_MCP_ENABLED
+              value: "true"
+            - name: IE_CONTROLLER_MCP_READ_ONLY
+              value: "false"
+            # Web-managed: the emitter and the ImageEngine API, with the
+            # installation's API key. No other pod receives these.
+            
+            - name: IE_CONTROLLER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ie-kube-api-key
+                  key: KEY
+            
+            - name: IE_CONTROLLER_EMITTER_KEY
+              value: "api-key:$(IE_CONTROLLER_API_KEY)"
+            
+            - name: IE_CONTROLLER_EMITTER_SERVER
+              value: "wss://emitter.eleven45.net:443"
+            
+            - name: IE_CONTROLLER_EMITTER_SETTINGS_CHANNEL
+              value: "production/imageengine/frontend/settings"
+            
+            - name: IE_CONTROLLER_EMITTER_ORIGINCONF_CHANNEL
+              value: "production/imageengine/origin-conf/changes"
+            
+            - name: IE_CONTROLLER_EMITTER_DELIVERY_PURGE_CHANNEL
+              value: "production/imageengine/frontend/purge"
+            
+            - name: IE_CONTROLLER_EMITTER_OBJECT_PURGE_CHANNEL
+              value: "production/imageengine/origin-cache/purge"
+            
+            - name: IE_CONTROLLER_API_URL
+              value: "https://control-api.imageengine.io"
+            # The full reload (web-managed), and in every mode how often the
+            # Controller re-reads the credential keys and re-encrypts.
+            
+            - name: IE_CONTROLLER_RELOAD_INTERVAL
+              value: "300s"
+            # The same main domain as the backend's.
+            
+            - name: IE_CONTROLLER_MAIN_DOMAIN
+              value: ".imgeng.in"
+            
+            
+            - name: IE_CONTROLLER_SENTRY_ENV
+              value: "testing"
+            
+            - name: ENVIRONMENT
+              value: "testing"
+            - name: PROVIDER
+              value: "custom"
+            - name: PRODUCT
+              value: "imageengine"
+            - name: HOST_ID
+              value: "k8s-pod"
+            
+            # Env vars below this line are from values.yaml
+            
+          volumeMounts:
+            - name: nats-auth
+              mountPath: /etc/imageengine/nats-auth
+              readOnly: true
+            - name: credential-keys
+              mountPath: /etc/imageengine/credential-keys
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        # Until the bootstrap Job has created these Secrets, the pod waits in
+        # ContainerCreating; it starts once they exist.
+        - name: nats-auth
+          secret:
+            secretName: t-imageengine-kube-nats-auth
+        - name: credential-keys
+          secret:
+            secretName: t-imageengine-kube-credential-keys
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+# Source: imageengine-kube/templates/fetcher-deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: t-imageengine-kube-fetcher
+spec:
+  replicas: 2
+  minReadySeconds: 0
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: imageengine-kube
+      tier: fetcher
+  template:
+    metadata:
+      labels:
+        app: imageengine-kube
+        tier: fetcher
+    spec:
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+      imagePullSecrets:
+        - name: ie-kube-image-pull
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: imageengine-kube
+              tier: fetcher
+      # On SIGTERM the fetcher exits at once, also with requests in process.
+      # The preStop sleep (below) gives Kubernetes time to take the pod out of
+      # its Service, and the running requests time to finish.
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: fetcher
+          image: "docker.scientiamobile.com/iekube/imageengine-origin-fetcher.server:1.35.1@sha256:c48466c2cc3abe56c4c7df244b1a77d7f606e1cb04578498aae85a8465e32442"
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop:
+              - ALL
+          resources:
+            limits:
+              memory: 2Gi
+            requests:
+              cpu: 250m
+              memory: 500Mi
+          ports:
+            - containerPort: 8000
+              name: http
+            - containerPort: 9464
+              name: metrics
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 20
+          env:
+            - name: IE_ORIGINFETCHER_BIND_HOSTPORT
+              value: "0.0.0.0:8000"
+            # OSC sharding client: one OSC{N}_HOST per cache shard (see helper)
+            - name: OSCCLIENT_SRV_NAME
+              value: "t-imageengine-kube-osc-headless.ie.svc.cluster.local"
+            - name: OSCCLIENT_HASH
+              value: "hrw"
+            - name: IE_PROCESSOR_URL
+              value: "http://t-imageengine-kube-processor:80"
+            
+            - name: IE_ORIGINFETCHER_SENTRY_DSN
+              value: ""
+            # Secrets
+            
+            - name: IE_ORIGINFETCHER_AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: ie-kube-fetcher
+                  key: AWS_KEY
+                  optional: true
+            
+            - name: IE_ORIGINFETCHER_AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ie-kube-fetcher
+                  key: AWS_SECRET
+                  optional: true
+            
+            - name: IE_ORIGINFETCHER_WASABI_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: ie-kube-fetcher
+                  key: WASABI_KEY
+                  optional: true
+            
+            - name: IE_ORIGINFETCHER_WASABI_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ie-kube-fetcher
+                  key: WASABI_SECRET
+                  optional: true
+            # Env vars for statistics
+            
+            - name: ENVIRONMENT
+              value: "testing"
+            - name: PROVIDER
+              value: "custom"
+            - name: PRODUCT
+              value: "imageengine"
+            - name: HOST_ID
+              value: "k8s-pod"
+            
+            - name: IE_ORIGINFETCHER_SENTRY_ENV
+              value: "testing"
+            
+            # Env vars below this line are from values.yaml
+            
+            - name: IE_ORIGINFETCHER_FETCHER_CLIENT_DIAL_TIMEOUT
+              value: "10s"
+            - name: IE_ORIGINFETCHER_FETCHER_THREADS_FOR_DOMAIN
+              value: "200"
+            - name: IE_ORIGINFETCHER_FETCH_LOG_SCHEMA
+              value: "ecs"
+            - name: IE_ORIGINFETCHER_FETCH_LOG_TARGET
+              value: "stdout"
+            - name: IE_ORIGINFETCHER_MAX_QUEUE_PER_ORIGIN
+              value: "2000"
+            - name: IE_ORIGINFETCHER_STATSD_ENABLE
+              value: "false"
+            - name: IE_ORIGINFETCHER_TIMEOUT_QUEUE_FULL_ORIGIN
+              value: "50ms"
+            - name: IE_OSC_ENQUEUE_QUEUE_SIZE
+              value: "4000"
+---
+# Source: imageengine-kube/templates/processor-deployment.yaml
+# ImageEngine Kube Processor Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: t-imageengine-kube-processor
+spec:
+  replicas: 2
+  minReadySeconds: 0
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: imageengine-kube
+      tier: processor
+  template:
+    metadata:
+      labels:
+        app: imageengine-kube
+        tier: processor
+        # Not in the (immutable) Deployment selector. With app and tier it
+        # selects only this release's processors, so an app's NetworkPolicy
+        # can let exactly them call the app (docs/APPS.md).
+        app.kubernetes.io/instance: "t"
+    spec:
+      securityContext:
+        fsGroup: 1000
+      imagePullSecrets:
+        - name: ie-kube-image-pull
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: imageengine-kube
+              tier: processor
+      # On SIGTERM the processor exits at once, also with requests in process.
+      # The preStop sleep (below) gives Kubernetes time to take the pod out of
+      # its Service, and the running requests time to finish.
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: processor
+          image: "docker.scientiamobile.com/iekube/imageengine-processor.server:3.34.3@sha256:1a66deed164f47da0779abddfcf65af671d529e7fa787a6b89e98fbf8c196106"
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+          resources:
+            limits:
+              memory: 6Gi
+            requests:
+              cpu: 800m
+              memory: 2400Mi
+          ports:
+            - containerPort: 8000
+              name: http
+            - containerPort: 9464
+              name: metrics
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 20
+          env:
+            - name: IE_PROCESSOR_BIND_HOSTPORT
+              value: "0.0.0.0:8000"
+            # OSC sharding client: one OSC{N}_HOST per cache shard (see helper)
+            - name: OSCCLIENT_SRV_NAME
+              value: "t-imageengine-kube-osc-headless.ie.svc.cluster.local"
+            - name: OSCCLIENT_HASH
+              value: "hrw"
+            # Secrets
+            
+            - name: IE_PROCESSOR_SENTRY_DSN
+              value: ""
+            # Env vars for statistics
+            
+            - name: ENVIRONMENT
+              value: "testing"
+            - name: PROVIDER
+              value: "custom"
+            - name: PRODUCT
+              value: "imageengine"
+            - name: HOST_ID
+              value: "k8s-pod"
+            
+            - name: IE_PROCESSOR_SENTRY_ENV
+              value: "testing"
+            
+            # Env vars below this line are from values.yaml
+            
+            - name: IE_PROCESSOR_DEFAULT_JP2_COMPRESSION
+              value: "1>80;2>75;3>70;4>60"
+            - name: IE_PROCESSOR_HTTP_READ_TIMEOUT
+              value: "15m"
+            - name: IE_PROCESSOR_HTTP_WRITE_TIMEOUT
+              value: "16m"
+            - name: IE_PROCESSOR_MALLOC
+              value: "tcmalloc"
+            - name: IE_PROCESSOR_PROCESSINGTHREADS_PER_CORE
+              value: "1.2"
+            - name: IE_PROCESSOR_STATSD_ENABLE
+              value: "false"
+            - name: IE_PROCESSOR_VIPS_DISC_THRESHOLD
+              value: "10g"
+---
+# Source: imageengine-kube/templates/nats-statefulset.yaml
+# The deployment's NATS (docs/CONTROLLER.md): the Controller keeps the
+# configuration in JetStream key-value buckets on this volume and fans every
+# change and purge out to the edge, the backend and the object storage cache.
+# One node by default; nats.replicas: 3 forms a cluster that keeps working
+# when one node is lost.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: t-imageengine-kube-nats
+  labels:
+    app: imageengine-kube
+    tier: nats
+spec:
+  serviceName: t-imageengine-kube-nats-headless
+  replicas: 1
+  # The nodes of a cluster find each other through the headless Service; start
+  # them together so that they can form the cluster.
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app: imageengine-kube
+      tier: nats
+      app.kubernetes.io/instance: "t"
+  template:
+    metadata:
+      labels:
+        app: imageengine-kube
+        tier: nats
+        app.kubernetes.io/instance: "t"
+      annotations:
+        # Restart NATS when its configuration changes.
+        checksum/config: 74d3680ba49d9bb75340a80b473721221bd6fceeaa2cf752e4751ee66efbf43a
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      imagePullSecrets:
+        - name: ie-kube-image-pull
+      containers:
+        - name: nats
+          image: "docker.scientiamobile.com/iekube/nats:2.15.4@sha256:a12897667ebef56d372cf2d3cc18bdea3491c1af362e641e28668f71e83fe23d"
+          imagePullPolicy: Always
+          args:
+            - --config
+            - /etc/nats-config/nats.conf
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop:
+              - ALL
+          resources:
+            limits:
+              memory: 512Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          ports:
+            - containerPort: 4222
+              name: client
+            - containerPort: 6222
+              name: cluster
+            - containerPort: 8222
+              name: monitor
+          env:
+            - name: NATS_SERVER_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            # Keep the Go heap inside the container's memory limit (90% of it).
+            - name: GOMEMLIMIT
+              value: "483183821"
+            - name: NATS_PASSWORD_CONTROLLER
+              valueFrom:
+                secretKeyRef:
+                  name: t-imageengine-kube-nats-auth
+                  key: controller
+            - name: NATS_PASSWORD_EDGE
+              valueFrom:
+                secretKeyRef:
+                  name: t-imageengine-kube-nats-auth
+                  key: edge
+            - name: NATS_PASSWORD_BACKEND
+              valueFrom:
+                secretKeyRef:
+                  name: t-imageengine-kube-nats-auth
+                  key: backend
+            - name: NATS_PASSWORD_OSC
+              valueFrom:
+                secretKeyRef:
+                  name: t-imageengine-kube-nats-auth
+                  key: osc
+            - name: NATS_PASSWORD_APPWORKER
+              valueFrom:
+                secretKeyRef:
+                  name: t-imageengine-kube-nats-auth
+                  key: appworker
+          # /healthz answers once the server and JetStream are up. A starting
+          # node of a cluster may first catch up with the others, so the
+          # startup probe allows it up to 15 minutes.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: monitor
+            periodSeconds: 10
+            failureThreshold: 90
+          readinessProbe:
+            httpGet:
+              path: /healthz?js-server-only=true
+              port: monitor
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz?js-enabled-only=true
+              port: monitor
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nats-config
+              readOnly: true
+            - name: pid
+              mountPath: /var/run/nats
+            - name: nats-data
+              mountPath: /data
+      volumes:
+        - name: config
+          configMap:
+            name: t-imageengine-kube-nats-config
+        - name: pid
+          emptyDir:
+            sizeLimit: 1Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: nats-data
+        labels:
+          app: imageengine-kube
+          tier: nats
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 2Gi
+        storageClassName: standard
+---
+# Source: imageengine-kube/templates/osc-statefulset.yaml
+# ImageEngine Kube Object Storage Cache (OSC) StatefulSet
+# Each ordinal (osc-0, osc-1, ...) is an independent cache shard with its own
+# PersistentVolume. Clients (backend/fetcher/processor) consistent-hash the
+# origin key across shards via the OSC sharding client, so each shard owns a
+# disjoint slice of the keyspace -- no shared-volume write races, and losing a
+# shard is a 1/N cache dip, not a full miss storm. The governing headless
+# Service gives each pod a stable DNS name used for OSC[N]_HOST wiring.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: t-imageengine-kube-osc
+  labels:
+    app: imageengine-kube
+    tier: object-storage
+spec:
+  serviceName: t-imageengine-kube-osc-headless
+  replicas: 4
+  minReadySeconds: 0
+  # Shards have no ordering dependency on each other, so bring them up/down in
+  # parallel rather than one ordinal at a time.
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app: imageengine-kube
+      tier: object-storage
+  template:
+    metadata:
+      labels:
+        app: imageengine-kube
+        tier: object-storage
+        # Not in the (immutable) StatefulSet selector; lets the chart's
+        # NetworkPolicies select only this release's cache shards.
+        app.kubernetes.io/instance: "t"
+    spec:
+      # On SIGTERM the server stops taking connections, waits up to 1m (its
+      # shutdown timeout) for the requests in flight, then syncs and closes
+      # the expiry journal. A SIGKILL before that leaves the journal unclosed:
+      # if the shard then starts on another node, the server can't tell it
+      # from a crash and holds the ban floor back for OSC_MAX_TTL (it keeps
+      # purge rules longer). Both binaries run as their containers' process,
+      # not under a shell, so each gets the SIGTERM itself.
+      terminationGracePeriodSeconds: 75
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        # Without this the kubelet changes the group and mode of every file on
+        # the cache volume at each pod start. On a volume with millions of
+        # objects that delays startup, and it resets each file's change time,
+        # which the cache reads as the time the object was stored.
+        fsGroupChangePolicy: OnRootMismatch
+      imagePullSecrets:
+        - name: ie-kube-image-pull
+      # Default: softly push each shard onto a different node so a single node
+      # loss takes out at most one shard. Soft (preferred) so scheduling
+      # never blocks on small clusters. Override via objectStorageCache.affinity.
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app: imageengine-kube
+                    tier: object-storage
+      # Spread shards across nodes and zones. Soft (ScheduleAnyway) so a
+      # capacity-constrained cluster can still place every shard. Override via
+      # objectStorageCache.topologySpreadConstraints (e.g. DoNotSchedule to force
+      # each shard onto a distinct node).
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: imageengine-kube
+              tier: object-storage
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: imageengine-kube
+              tier: object-storage
+      containers:
+        - name: object-storage-cache
+          image: "docker.scientiamobile.com/iekube/object-storage-cache.server:5.0.1@sha256:ac65475bb4942524a53ad049290d15334a0d5c3814bda3f413f236ca89d77e5c"
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop:
+              - ALL
+          ports:
+            - containerPort: 8000
+              name: http
+            - containerPort: 9464
+              name: metrics
+          # The health endpoint creates and removes a file on the volume; it
+          # doesn't depend on NATS (purges are retried in the background).
+          # Readiness takes a shard whose volume can't be written out of its
+          # Service. There is no liveness probe: a restart doesn't fix a full
+          # or read-only volume.
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 900m
+              memory: 512Mi
+          volumeMounts:
+            # Path where origin images and processed images are stored
+            - name: osc-storage
+              mountPath: /u/data
+          env:
+            - name: OSC_BIND_HOSTPORT
+              value: "0.0.0.0:8000"
+            
+            - name: OSC_SENTRY_DSN
+              value: ""
+            # Purges: this release's NATS.
+            
+            - name: OSC_NATS_URL
+              value: "nats://t-imageengine-kube-nats:4222"
+            - name: OSC_NATS_USER
+              value: "osc"
+            - name: OSC_NATS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: t-imageengine-kube-nats-auth
+                  key: osc
+            # Env vars for statistics
+            
+            - name: ENVIRONMENT
+              value: "testing"
+            - name: PROVIDER
+              value: "custom"
+            - name: PRODUCT
+              value: "imageengine"
+            - name: HOST_ID
+              value: "k8s-pod"
+            
+            - name: OSC_SENTRY_ENV
+              value: "testing"
+            
+            - name: OSC_FS_STORAGE_PATH
+              value: "/u/data"
+            # Admission, object size and journal sync: objectStorageCache.
+            
+            - name: OSC_MAX_INFLIGHT
+              value: "256"
+            
+            - name: OSC_ADMISSION_WAIT
+              value: "1s"
+            
+            - name: OSC_MAX_OBJECT_BYTES
+              value: "536870912"
+            
+            - name: OSC_JOURNAL_SYNC_INTERVAL
+              value: "1s"
+            
+            # Env vars below this line are from values.yaml
+            
+            - name: OSC_LOGLEVEL
+              value: "info"
+            - name: OSC_MAX_TTL
+              value: "2160h"
+            - name: OSC_STATSD_ENABLE
+              value: "false"
+        # The cache cleaner (OSC 5): a daemon of the same image on the same
+        # volume. It deletes expired objects and evicts under disk pressure from
+        # the expiry journal the server writes, within an I/O budget, so it
+        # never competes with serving. It serves no traffic: no readiness probe
+        # (it never takes the shard out of its Service), and a liveness failure
+        # restarts this container only.
+        - name: osc-expirer
+          image: "docker.scientiamobile.com/iekube/object-storage-cache.server:5.0.1@sha256:ac65475bb4942524a53ad049290d15334a0d5c3814bda3f413f236ca89d77e5c"
+          imagePullPolicy: Always
+          command:
+            - /u/apps/site/bin/osc-expirer
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop:
+              - ALL
+          ports:
+            - containerPort: 9465
+              name: expirer-metrics
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: expirer-metrics
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 50m
+              memory: 64Mi
+          volumeMounts:
+            - name: osc-storage
+              mountPath: /u/data
+          # Only the settings osc-expirer reads (imageengine.oscEnvs): no NATS,
+          # statsd or shard depth (it reads the depth from the store).
+          env:
+            
+            - name: OSC_SENTRY_DSN
+              value: ""
+            
+            - name: ENVIRONMENT
+              value: "testing"
+            - name: PROVIDER
+              value: "custom"
+            - name: PRODUCT
+              value: "imageengine"
+            - name: HOST_ID
+              value: "k8s-pod"
+            
+            - name: OSC_SENTRY_ENV
+              value: "testing"
+            
+            - name: OSC_FS_STORAGE_PATH
+              value: "/u/data"
+            # I/O budget: objectStorageCache.expirer, else the provider preset.
+            
+            - name: OSC_EXPIRER_MAX_IOPS
+              value: "100"
+            
+            - name: OSC_EXPIRER_MAX_MIBPS
+              value: "4"
+            # Env vars below this line are from values.yaml
+            
+            - name: OSC_FS_DISK_FREE_LIMIT_PERC
+              value: "15"
+            - name: OSC_FS_DISK_FREE_TARGET_PERC
+              value: "20"
+            - name: OSC_LOGLEVEL
+              value: "info"
+            - name: OSC_MAX_TTL
+              value: "2160h"
+  volumeClaimTemplates:
+    - metadata:
+        name: osc-storage
+        labels:
+          app: imageengine-kube
+          tier: object-storage
+      spec:
+        accessModes:
+          - ReadWriteOnce            # Each shard's volume is mounted by a single pod
+        resources:
+          requests:
+            storage: 10Gi
+        storageClassName: standard
+---
+# Source: imageengine-kube/templates/frontend-carbontxt-configmap.yaml
+# ConfigMap for custom carbon.txt content. Only created when GWF verification is
+# enabled AND the customer supplied both a hash and their own content — the edge
+# never serves its embedded ScientiaMobile default for a customer deployment.
+---
+# Source: imageengine-kube/templates/priorityclass.yaml
+# Optional cluster-scoped PriorityClasses for the cache tiers. Off by default
+# because PriorityClasses are cluster-wide objects (not namespaced) and may
+# collide with org-managed classes. Enable with priorityClass.create=true, then
+# reference them via objectStorageCache.priorityClassName / varnish.priorityClassName.
+# Higher priority => preempted last and rescheduled first.
+# Each class is emitted only when its tier is enabled (ADR 0021) — no point
+# creating a cluster-scoped class that nothing in this release references.
+---
+# Source: imageengine-kube/templates/controller-bootstrap-job.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: t-imageengine-kube-controller-bootstrap
+  labels:
+    app.kubernetes.io/name: imageengine-kube
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/component: controller-bootstrap
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-20"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+---
+# Source: imageengine-kube/templates/controller-bootstrap-job.yaml
+# The least the bootstrap needs: read and update the two named Secrets (it
+# adds a missing key with an update that carries the resourceVersion), and
+# create Secrets. Kubernetes cannot limit "create" to a name (the name is not
+# known when the request is authorized), so create applies to any Secret in
+# this namespace. The Role is a hook resource and is deleted with the Job's
+# ServiceAccount once the Job has succeeded, so no permission remains.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: t-imageengine-kube-controller-bootstrap
+  labels:
+    app.kubernetes.io/name: imageengine-kube
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/component: controller-bootstrap
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-20"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames:
+      - t-imageengine-kube-nats-auth
+      - t-imageengine-kube-credential-keys
+    verbs: ["get", "update"]
+---
+# Source: imageengine-kube/templates/controller-bootstrap-job.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: t-imageengine-kube-controller-bootstrap
+  labels:
+    app.kubernetes.io/name: imageengine-kube
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/component: controller-bootstrap
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-15"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: t-imageengine-kube-controller-bootstrap
+subjects:
+  - kind: ServiceAccount
+    name: t-imageengine-kube-controller-bootstrap
+    namespace: ie
+---
+# Source: imageengine-kube/templates/controller-bootstrap-job.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: t-imageengine-kube-controller-bootstrap
+  labels:
+    app.kubernetes.io/name: imageengine-kube
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/component: controller-bootstrap
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 6
+  activeDeadlineSeconds: 600
+  # Helm deletes the Job when it succeeds. Applied without Helm, a finished
+  # Job is removed after 10 minutes so that the next apply can create it again.
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      # Deliberately without the chart's app label, so that the chart's
+      # NetworkPolicies and PodMonitor never select this pod.
+      labels:
+        app.kubernetes.io/name: imageengine-kube
+        app.kubernetes.io/instance: "t"
+        app.kubernetes.io/component: controller-bootstrap
+    spec:
+      serviceAccountName: t-imageengine-kube-controller-bootstrap
+      # The bootstrap calls the Kubernetes API with this token.
+      automountServiceAccountToken: true
+      restartPolicy: OnFailure
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      imagePullSecrets:
+        - name: ie-kube-image-pull
+      containers:
+        - name: bootstrap
+          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.3.6@sha256:7277cba541d96c63df015d3da21f2110df7d2b5a58487090d548ef4ee18bf9f8"
+          imagePullPolicy: Always
+          args:
+            - bootstrap
+            - --nats-auth-secret
+            - t-imageengine-kube-nats-auth
+            - --credential-keys-secret
+            - t-imageengine-kube-credential-keys
+            # Added to the Secrets it creates, to find them later. The command
+            # also labels them app.kubernetes.io/managed-by=ie-controller-bootstrap.
+            - --labels=app.kubernetes.io/name=imageengine-kube,app.kubernetes.io/instance=t
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop:
+              - ALL
+          resources:
+            limits:
+              memory: 64Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi

@@ -1,0 +1,3 @@
+edge:
+  env:
+    AWS_ACCESS_KEY_ID: AKIAEXAMPLE

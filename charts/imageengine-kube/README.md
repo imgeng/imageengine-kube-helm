@@ -4,11 +4,13 @@ ImageEngine Kube deploys the [ImageEngine](https://imageengine.io) image-optimiz
 
 **New in 1.10: Edge Warm Start.** A cache normally starts empty on every new server, so each deploy, scale-up or restart costs a dip in cache hit rate while it relearns. ImageEngine's edges size every image for the device asking for it, and to do that they learn each image's original dimensions. With Edge Warm Start, a new or restarted edge copies what the running edges already know before it takes traffic, so it serves the same cached variants from its first request; running edges keep sharing what they learn, so adding edges doesn't add cache misses either. In testing, a rolling deploy with Warm Start kept the cache hit rate steady where a deploy without it lost 18 points. It is opt-in in this release and planned to be on by default in a future one: see [How do I turn on Edge Warm Start?](docs/CUSTOMIZATIONS.md#how-do-i-turn-on-edge-warm-start).
 
+**New in 1.13: the ImageEngine Controller.** Every deployment now runs one Controller and its own NATS. The Controller is the only component that talks to the ImageEngine Control Panel and the only one that holds your API key; the edge, backend and cache take their configuration and purges from it, inside the cluster. It can also run **unmanaged**, configured through its own REST API, web UI or MCP endpoint, for air-gapped installs. Through the Controller you can also add **apps**: containers of your own that ImageEngine calls while it processes images, such as a watermark or a classifier (see [docs/APPS.md](docs/APPS.md)). Upgrading from an earlier version removes some component settings: see [docs/CONTROLLER.md](docs/CONTROLLER.md#moving-from-an-earlier-chart-version).
+
 ImageEngine Kube runs on both **arm64** and **x86-64** nodes. arm64 is recommended wherever your provider offers it, since it gives the best price/performance (see [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md#cpu-architecture)).
 
 The chart is published to the Helm repository at `https://kube.imageengine.io`. Source and issue tracking live at [`imgeng/imageengine-kube-helm`](https://github.com/imgeng/imageengine-kube-helm) on GitHub.
 
-> **Active trial or subscription required.** A single ImageEngine API key is used for both runtime authentication (origin configs, device data, purges) and for pulling the chart's container images from `docker.scientiamobile.com`. You cannot install the chart without one. Sign up for a trial or subscription at [imageengine.io](https://imageengine.io) to get your key.
+> **Active trial or subscription required.** A single ImageEngine API key is used for both runtime authentication (the Controller's access to origin configs, engine settings and purges) and for pulling the chart's container images from `docker.scientiamobile.com`. You cannot install the chart without one. Sign up for a trial or subscription at [imageengine.io](https://imageengine.io) to get your key.
 
 For anything beyond the quick-start below, see the docs linked in [Where to next](#where-to-next) at the bottom of this page.
 
@@ -33,7 +35,7 @@ For anything beyond the quick-start below, see the docs linked in [Where to next
      --docker-password=<your-api-key> \
      --docker-email=<your-email>
    ```
-   You need an **active** ImageEngine Kube trial or subscription to create the API key.
+   You need an **active** ImageEngine Kube trial or subscription to create the API key. The chart generates its own internal secrets (NATS passwords, the origin-credential key) during the install.
 
 3. **Write a minimal `imageengine-values.yaml`** — `provider:` is the only must-have. On a cloud provider this alone exposes the edge via a public LoadBalancer:
    ```yaml
@@ -102,16 +104,16 @@ Full details — verifying every image, reading the SBOM/provenance, the vulnera
 
 ## Provider presets
 
-Setting `provider:` auto-configures the right storage class for that platform, and the ingress class where the platform ships its own Ingress controller. Elsewhere the chart leaves the class unset, so the cluster's default IngressClass serves the Ingress. Explicit values in your file always take precedence. Cloud-LB-specific annotations (LB name, NLB type, scheme, etc.) live under `service.annotations` — see your provider doc ([AWS](docs/providers/AWS.md), [Azure](docs/providers/AZURE.md), [DigitalOcean](docs/providers/DIGITALOCEAN.md), [GKE](docs/providers/GKE.md), [Linode](docs/providers/LINODE.md), or [self-managed](docs/providers/CUSTOM.md)) for the right keys.
+Setting `provider:` auto-configures the right storage class for that platform, the I/O budget of the OSC's cache cleaner (about a tenth of that storage class's baseline, so it never competes with cache reads; see [docs/SIZING.md](docs/SIZING.md#object-storage-cache-osc)), and the ingress class where the platform ships its own Ingress controller. Elsewhere the chart leaves the class unset, so the cluster's default IngressClass serves the Ingress. Explicit values in your file always take precedence. Cloud-LB-specific annotations (LB name, NLB type, scheme, etc.) live under `service.annotations` — see your provider doc ([AWS](docs/providers/AWS.md), [Azure](docs/providers/AZURE.md), [DigitalOcean](docs/providers/DIGITALOCEAN.md), [GKE](docs/providers/GKE.md), [Linode](docs/providers/LINODE.md), or [self-managed](docs/providers/CUSTOM.md)) for the right keys.
 
-| Provider | Storage Class | Ingress Class | Doc |
-|----------|--------------|---------------|-----|
-| `aws` | `gp3` | `alb` | [docs/providers/AWS.md](docs/providers/AWS.md) |
-| `azure` | `managed-csi-premium` | cluster default | [docs/providers/AZURE.md](docs/providers/AZURE.md) |
-| `digitalocean` | `do-block-storage` | cluster default | [docs/providers/DIGITALOCEAN.md](docs/providers/DIGITALOCEAN.md) |
-| `gke` | `standard-rwo` | `gce` | [docs/providers/GKE.md](docs/providers/GKE.md) |
-| `linode` | `linode-block-storage-retain` | cluster default | [docs/providers/LINODE.md](docs/providers/LINODE.md) |
-| `custom` | `standard` | cluster default | [docs/providers/CUSTOM.md](docs/providers/CUSTOM.md) — bare metal, on-premise, self-managed |
+| Provider | Storage Class | OSC cleaner budget | Ingress Class | Doc |
+|----------|--------------|--------------------|---------------|-----|
+| `aws` | `gp3` | 300 IOPS, 6 MiB/s | `alb` | [docs/providers/AWS.md](docs/providers/AWS.md) |
+| `azure` | `managed-csi-premium-v2` | 300 IOPS, 6 MiB/s | cluster default | [docs/providers/AZURE.md](docs/providers/AZURE.md) |
+| `digitalocean` | `do-block-storage` | 500 IOPS, 10 MiB/s | cluster default | [docs/providers/DIGITALOCEAN.md](docs/providers/DIGITALOCEAN.md) |
+| `gke` | `standard-rwo` | 300 IOPS, 7 MiB/s | `gce` | [docs/providers/GKE.md](docs/providers/GKE.md) |
+| `linode` | `linode-block-storage-retain` | 600 IOPS, 15 MiB/s | cluster default | [docs/providers/LINODE.md](docs/providers/LINODE.md) |
+| `custom` | `standard` | 100 IOPS, 4 MiB/s | cluster default | [docs/providers/CUSTOM.md](docs/providers/CUSTOM.md) — bare metal, on-premise, self-managed |
 
 ## Upgrading
 
@@ -130,6 +132,8 @@ To pin a specific chart version: `helm upgrade ... --version 1.2.3 -f imageengin
 - [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) — Kubernetes version, CPU architecture (arm64 / x86-64), storage, network, and compute minimums.
 - [docs/SIZING.md](docs/SIZING.md) — recommended footprints for low / medium / high traffic.
 - [docs/CUSTOMIZATIONS.md](docs/CUSTOMIZATIONS.md) — Edge Warm Start, replicas, autoscaling, ingress, Gateway API, TLS, HTTP/3, OSC sizing, Varnish tuning, OpenTelemetry tracing, and the rest.
+- [docs/CONTROLLER.md](docs/CONTROLLER.md) — the Controller and NATS: modes, reaching the REST API / web UI / MCP endpoint, unmanaged (air-gapped) installs, the generated Secrets, and upgrading from earlier versions.
+- [docs/APPS.md](docs/APPS.md) — apps: your own containers that ImageEngine calls while it processes images (a watermark, a background remover, a classifier). Deploying, registering and enabling one, URL directives, uploads, time limits and network policies.
 - [docs/TOPOLOGIES.md](docs/TOPOLOGIES.md) — running the full pipeline (default) vs. splitting it into frontend-only / backend-only tiers across clusters or regions.
 - [docs/MONITORING.md](docs/MONITORING.md) — scraping the Prometheus metrics, what to watch, example dashboard and alerts.
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — common issues and fixes.

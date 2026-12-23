@@ -9,6 +9,10 @@
 #
 # See docs/TOPOLOGIES.md.
 
+# This release runs its own Controller and NATS (a 2 GiB volume), separate from
+# the frontend releases'. In the default web-managed mode every Controller
+# follows the same ImageEngine Control Panel. See docs/CONTROLLER.md.
+
 frontend:
   enabled: false
 backendStack:
@@ -21,10 +25,11 @@ backendStack:
 backend:
   service:
     type: LoadBalancer
-    # !! KEEP THIS PRIVATE !!  The backend listener serves unauthenticated admin
-    # endpoints and Varnish reaches it over plain HTTP. Use an internal LB and/or
-    # restrict the source ranges to your frontend clusters. NEVER expose it to
-    # the open internet.
+    # !! KEEP THIS PRIVATE !!  The backend serves every engine's images without
+    # the edge's WAF and admission control, and Varnish reaches it over plain
+    # HTTP. Use an internal LB and/or restrict the source ranges to your
+    # frontend clusters. NEVER expose it to the open internet. (The backend's
+    # upload API, port 9190, is never on this Service: see docs/APPS.md.)
     annotations:
       # AWS example — internal (non-internet-facing) NLB:
       service.beta.kubernetes.io/aws-load-balancer-scheme: internal

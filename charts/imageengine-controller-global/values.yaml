@@ -1,0 +1,241 @@
+imagePullPolicy: Always
+
+###################################################
+# Image Tags
+###################################################
+# Each release of this chart pins every image by digest, as
+# "<tag>@sha256:<digest>", like the imageengine-kube chart. To run another
+# version, set a plain tag.
+images:
+  # Pin new tags with scripts/pin-digests.py.
+  controller: "1.3.6@sha256:7277cba541d96c63df015d3da21f2110df7d2b5a58487090d548ef4ee18bf9f8"
+  # The official NATS server image, mirrored and signed.
+  nats: "2.15.4@sha256:a12897667ebef56d372cf2d3cc18bdea3491c1af362e641e28668f71e83fe23d"
+  # Optional NATS metrics exporter (nats.metrics.exporter.enabled).
+  natsExporter: "0.20.3@sha256:4b8ddc1c86fec360b5cd3d5e1fbc6fb52bdafd5805bba3901cc52926538af255"
+
+###################################################
+# Provider Configuration
+###################################################
+# Selects the default storage class for the NATS volume.
+# Supported: aws | azure | digitalocean | gke | linode | custom
+provider: "custom"
+providerPresets:
+  aws:
+    storageClass: "gp3"
+  digitalocean:
+    storageClass: "do-block-storage"
+  linode:
+    storageClass: "linode-block-storage-retain"
+  gke:
+    storageClass: "standard-rwo"
+  azure:
+    # Premium SSD v2. AKS 1.35+ creates this class; on earlier versions create
+    # it first (imageengine-kube docs/providers/AZURE.md).
+    storageClass: "managed-csi-premium-v2"
+
+# The image-pull Secret for docker.scientiamobile.com, created as for the
+# imageengine-kube chart.
+secrets:
+  imagePullSecretName: "ie-kube-image-pull"
+
+# Web-managed mode only: where the global Controller takes the configuration
+# you manage in the ImageEngine Control Panel. It authenticates with the
+# ie-kube-api-key Secret (key KEY), created as for the imageengine-kube chart.
+imageengine:
+  emitterServer: "wss://emitter.eleven45.net:443"
+  imageEngineApiUrl: "https://control-api.imageengine.io"
+
+# Deployment identity, stamped on logs and traces (see the imageengine-kube
+# chart's identity block).
+identity:
+  environment: "production"
+  deploy: ""
+  product: "imageengine"
+  region: ""
+  availabilityZone: ""
+  hostId: "k8s-pod"
+  provider: ""
+
+sentry:
+  CONTROLLER_DSN: ""
+
+# OpenTelemetry tracing, opt-in (see the imageengine-kube chart).
+otel:
+  enabled: false
+  endpoint: ""
+  env: {}
+
+metrics:
+  # Optional Prometheus Operator PodMonitor for the Controller and, with
+  # nats.metrics.exporter.enabled, NATS. Scrapes the "metrics" port (9464).
+  podMonitor:
+    enabled: false
+    interval: 30s
+    scrapeTimeout: 10s
+    labels: {}
+
+###################################################
+# The global Controller
+###################################################
+# The same Controller as in every ImageEngine Kube cluster, in its global
+# role: clusters register with it (see README.md, "Joining a cluster") and
+# take their configuration from it.
+#
+# Its operator interfaces (REST API, web UI and MCP endpoint) listen on the
+# pod's loopback address only; reach them with:
+#   kubectl port-forward deploy/<release fullname>-controller 8080:8080
+# A global Controller can change origins and turn off the WAF on every
+# registered cluster: keep access to that port-forward to its operators.
+controller:
+  # unmanaged (default): you configure the fleet through the interfaces or a
+  #                      seed file.
+  # web-managed:         configuration comes from the ImageEngine Control Panel
+  #                      (imageengine: above); the interfaces are read-only.
+  # This is the mode at first start; the Controller keeps the mode it stored.
+  mode: unmanaged
+  # One replica with single-node NATS; 2 recommended with nats.replicas: 3.
+  replicaCount: 1
+  minReadySeconds: 0
+  image:
+    repository: docker.scientiamobile.com/iekube/imageengine-controller.server
+  interfaces:
+    rest:
+      enabled: true
+    ui:
+      enabled: true
+    mcp:
+      enabled: true
+      readOnly: false
+  # Web-managed: the period of the full reload. In every mode, also how often
+  # the Controller re-reads the credential keys and re-encrypts under the
+  # newest one.
+  reloadInterval: 300s
+  emitter:
+    channels:
+      settings: production/imageengine/frontend/settings
+      originConf: production/imageengine/origin-conf/changes
+      deliveryPurge: production/imageengine/frontend/purge
+      objectPurge: production/imageengine/origin-cache/purge
+  # Optional seed file: an existing ConfigMap with an export document under
+  # `key`, read at first start when the store is empty.
+  seed:
+    configMap: ""
+    key: seed.json
+  # Existing Secrets that origin credentials may reference instead of holding
+  # a value, mounted at /etc/imageengine/origin-credential-secrets/<name>.
+  originCredentialSecrets: []
+  # The bootstrap Job generates the NATS passwords and the origin-credential
+  # encryption key. Name existing Secrets here to manage them yourself
+  # (natsAuth: keys controller, edge, backend and osc, random passwords that
+  # start with a letter; only controller is used here. credentialKeys: k1,
+  # k2, ... each a base64-encoded 32-byte key).
+  existingSecrets:
+    natsAuth: ""
+    credentialKeys: ""
+  bootstrap:
+    resources:
+      requests:
+        memory: "32Mi"
+        cpu: "10m"
+      limits:
+        memory: "64Mi"
+  resources:
+    requests:
+      memory: "128Mi"
+      cpu: "100m"
+    limits:
+      memory: "512Mi"
+  priorityClassName: ""
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  # Optional NetworkPolicy (off by default): the link port from linkFrom (any
+  # source when empty), metrics only from metricsFrom.
+  networkPolicy:
+    enabled: false
+    linkFrom: []
+    metricsFrom: []
+  env: {}
+
+###################################################
+# The link listener
+###################################################
+# The one interface of the global Controller that is published: registered
+# clusters connect to it (HTTPS, port 8443 in the pod). The Controller
+# terminates TLS itself with the certificate in link.tls.secretName.
+link:
+  tls:
+    # A kubernetes.io/tls Secret (tls.crt, tls.key) for the address clusters
+    # use. Empty: "<release fullname>-link-tls". Create it yourself
+    # (kubectl create secret tls), or let cert-manager issue it (README.md,
+    # "TLS for the link"). The Controller pod waits until it exists.
+    secretName: ""
+  service:
+    # ClusterIP (with the Ingress below, or for clusters in the same network),
+    # or LoadBalancer.
+    type: ClusterIP
+    port: 443
+    annotations: {}
+    loadBalancerSourceRanges: []
+    externalTrafficPolicy: ""
+  ingress:
+    enabled: false
+    className: ""
+    # Your ingress controller must pass TLS through to the Controller, or
+    # re-encrypt to it; see README.md. For ingress-nginx, one of:
+    #   nginx.ingress.kubernetes.io/ssl-passthrough: "true"
+    #   nginx.ingress.kubernetes.io/backend-protocol: "HTTPS"
+    annotations: {}
+    host: ""
+    # TLS for the Ingress's own listener. With cert-manager, annotate the
+    # Ingress (cert-manager.io/cluster-issuer) and name link.tls.secretName
+    # here, so the same certificate serves both.
+    tls: []
+    #  - secretName: global-controller-link-tls
+    #    hosts:
+    #      - controller.example.com
+
+###################################################
+# NATS
+###################################################
+# The global Controller's own store, like a cluster's (imageengine-kube
+# chart, nats:). An unmanaged global Controller holds the only copy of the
+# whole fleet's configuration on this volume: back it up, with export, and
+# back up the credential-key Secret.
+nats:
+  # 1 (default) or 3.
+  replicas: 1
+  image:
+    repository: docker.scientiamobile.com/iekube/nats
+  persistence:
+    enabled: true
+    storageClass: ""
+    size: "2Gi"
+  resources:
+    requests:
+      memory: "128Mi"
+      cpu: "100m"
+    limits:
+      memory: "512Mi"
+  metrics:
+    exporter:
+      enabled: false
+      image:
+        repository: docker.scientiamobile.com/iekube/prometheus-nats-exporter
+      resources:
+        requests:
+          memory: "16Mi"
+          cpu: "10m"
+        limits:
+          memory: "64Mi"
+  priorityClassName: ""
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  # Optional NetworkPolicy: only this release's Controller may reach NATS.
+  networkPolicy:
+    enabled: false
+    metricsFrom: []

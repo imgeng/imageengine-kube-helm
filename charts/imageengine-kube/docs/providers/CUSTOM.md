@@ -7,6 +7,7 @@ For Kubernetes clusters you run yourself: bare metal, on-premise, hybrid, self-m
 - `storageClass: standard`
 - No ingress class: the cluster's default IngressClass serves the Ingress
 - No extra Service or ingress annotations
+- The OSC cache cleaner's I/O budget at 100 IOPS and 4 MiB/s per shard, safe on a slow disk. Set `objectStorageCache.expirer.maxIOPS` / `maxMiBps` to about a tenth of what your disk sustains (see [SIZING.md](../SIZING.md#object-storage-cache-osc))
 
 You're responsible for telling the chart what storage class to actually use, what ingress class is actually installed, and so on. This doc walks you through the typical baseline.
 
@@ -159,6 +160,7 @@ By setting `service.type: ClusterIP`, the chart's edge Service won't try to grab
 
 - The OSC PVC is `ReadWriteOnce` — pods are pinned to whichever node owns the underlying volume. With **local-path-provisioner**, that means OSC effectively pins to a single node and won't reschedule if that node dies. For production durability use a CSI that replicates across nodes (Longhorn, Rook-Ceph, OpenEBS Mayastor) or accept the single-node failure mode.
 - See [SIZING.md](../SIZING.md) for OSC and Varnish sizing — both want significant disk and RAM at non-PoC traffic levels.
+- Don't mount the OSC volumes with `noatime`: the cache cleaner reads access times to spare recently read objects under disk pressure. `lazytime` in the StorageClass's `mountOptions` cuts access-time writes instead.
 
 ## TLS
 
@@ -172,8 +174,8 @@ cert-manager works the same on a self-managed cluster as anywhere else:
 Worker nodes need outbound access to:
 
 - `docker.scientiamobile.com` (image pull).
-- `https://control-api.imageengine.io` (origin config API).
-- `wss://emitter.eleven45.net:443` (config and purge emitter).
+- `https://control-api.imageengine.io` (engine settings and origin configuration; the Controller pod only, web-managed mode).
+- `wss://emitter.eleven45.net:443` (configuration changes and purges; the Controller pod only, web-managed mode).
 - Your image origins (whatever the fetcher will pull from).
 
 If you're behind a strict firewall or HTTP proxy, allow-list those before installing.

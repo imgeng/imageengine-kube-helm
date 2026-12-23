@@ -1,0 +1,13 @@
+# Three-node NATS with two Controller replicas; only the credential-key Secret
+# is supplied, so the Job generates the NATS passwords only.
+nats:
+  replicas: 3
+  persistence:
+    size: 5Gi
+  metrics:
+    exporter:
+      enabled: true
+controller:
+  replicaCount: 2
+  existingSecrets:
+    credentialKeys: my-credential-keys

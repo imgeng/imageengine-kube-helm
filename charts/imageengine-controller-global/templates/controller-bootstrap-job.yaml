@@ -1,0 +1,169 @@
+{{- /*
+Generates the Secrets the Controller and NATS need (README.md, "The generated
+Secrets"). The same Job as in the imageengine-kube chart:
+
+  <fullname>-nats-auth        one NATS password per role
+  <fullname>-credential-keys  the key that encrypts origin credentials
+
+The Job runs the Controller image's bootstrap command (ie-controller
+bootstrap; exit codes 0 done, 1 failure, 2 bad configuration, 3 refused by
+the Kubernetes API) before every install and upgrade. It creates a Secret that is absent and adds keys that are
+missing; it never changes a key that exists, so a second upgrade leaves both
+Secrets as they are. The Secrets are not part of the release: helm uninstall
+leaves them, so a reinstall over a kept NATS volume can still decrypt it.
+
+A Secret named in controller.existingSecrets is the operator's; the Job skips
+it, and runs not at all when both are supplied.
+
+Under helm template | kubectl apply, or Argo CD (which runs these hooks as
+PreSync), the Job is applied with everything else. The pods that use the
+Secrets wait in ContainerCreating or CreateContainerConfigError until the Job
+has created them, then start.
+*/ -}}
+{{- $full := include "imageengine.fullname" . }}
+{{- $ctrl := .Values.controller }}
+{{- $natsAuth := not (dig "existingSecrets" "natsAuth" "" $ctrl) }}
+{{- $credKeys := not (dig "existingSecrets" "credentialKeys" "" $ctrl) }}
+{{- if or $natsAuth $credKeys }}
+{{- $name := printf "%s-controller-bootstrap" $full }}
+{{- $secrets := list }}
+{{- if $natsAuth }}{{ $secrets = append $secrets (include "imageengine.natsAuthSecret" .) }}{{ end }}
+{{- if $credKeys }}{{ $secrets = append $secrets (include "imageengine.credentialKeysSecret" .) }}{{ end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels:
+    app.kubernetes.io/name: {{ include "imageengine.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name | quote }}
+    app.kubernetes.io/component: controller-bootstrap
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-20"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+---
+# The least the bootstrap needs: read and update the two named Secrets (it
+# adds a missing key with an update that carries the resourceVersion), and
+# create Secrets. Kubernetes cannot limit "create" to a name (the name is not
+# known when the request is authorized), so create applies to any Secret in
+# this namespace. The Role is a hook resource and is deleted with the Job's
+# ServiceAccount once the Job has succeeded, so no permission remains.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  labels:
+    app.kubernetes.io/name: {{ include "imageengine.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name | quote }}
+    app.kubernetes.io/component: controller-bootstrap
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-20"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames:
+      {{- range $secrets }}
+      - {{ . }}
+      {{- end }}
+    verbs: ["get", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    app.kubernetes.io/name: {{ include "imageengine.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name | quote }}
+    app.kubernetes.io/component: controller-bootstrap
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-15"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  labels:
+    app.kubernetes.io/name: {{ include "imageengine.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name | quote }}
+    app.kubernetes.io/component: controller-bootstrap
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 6
+  activeDeadlineSeconds: 600
+  # Helm deletes the Job when it succeeds. Applied without Helm, a finished
+  # Job is removed after 10 minutes so that the next apply can create it again.
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      # Deliberately without the chart's app label, so that the chart's
+      # NetworkPolicies and PodMonitor never select this pod.
+      labels:
+        app.kubernetes.io/name: {{ include "imageengine.name" . }}
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
+        app.kubernetes.io/component: controller-bootstrap
+    spec:
+      serviceAccountName: {{ $name }}
+      # The bootstrap calls the Kubernetes API with this token.
+      automountServiceAccountToken: true
+      restartPolicy: OnFailure
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      imagePullSecrets:
+        - name: {{ .Values.secrets.imagePullSecretName }}
+      {{- with $ctrl.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $ctrl.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: bootstrap
+          image: "{{ $ctrl.image.repository }}:{{ .Values.images.controller }}"
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          args:
+            - bootstrap
+            {{- if $natsAuth }}
+            - --nats-auth-secret
+            - {{ include "imageengine.natsAuthSecret" . }}
+            {{- end }}
+            {{- if $credKeys }}
+            - --credential-keys-secret
+            - {{ include "imageengine.credentialKeysSecret" . }}
+            {{- end }}
+            # Added to the Secrets it creates, to find them later. The command
+            # also labels them app.kubernetes.io/managed-by=ie-controller-bootstrap.
+            - --labels=app.kubernetes.io/name={{ include "imageengine.name" . }},app.kubernetes.io/instance={{ .Release.Name }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop:
+              - ALL
+          resources:
+            {{- toYaml (dig "bootstrap" "resources" (dict) $ctrl) | nindent 12 }}
+{{- end }}

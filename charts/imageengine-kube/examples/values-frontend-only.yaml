@@ -9,6 +9,10 @@
 #
 # See docs/TOPOLOGIES.md.
 
+# This release runs its own Controller and NATS (a 2 GiB volume), separate from
+# the backend release's. In the default web-managed mode both Controllers
+# follow the same ImageEngine Control Panel. See docs/CONTROLLER.md.
+
 frontend:
   enabled: true
 backendStack:

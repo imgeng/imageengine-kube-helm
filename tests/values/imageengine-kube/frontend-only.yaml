@@ -1,0 +1,24 @@
+frontend:
+  enabled: true
+backendStack:
+  enabled: false
+varnish:
+  ieBackends: "ie-backend.us-east.internal.example.com"
+nats:
+  networkPolicy:
+    enabled: true
+controller:
+  networkPolicy:
+    enabled: true
+edge:
+  # A frontend that can't mirror the backend's apps: no natural-width cache.
+  # The memory limit is below what a full store needs, which the chart allows
+  # only with the cache off.
+  naturalWidthCache:
+    enabled: false
+  resources:
+    requests:
+      memory: "384Mi"
+      cpu: "250m"
+    limits:
+      memory: "512Mi"

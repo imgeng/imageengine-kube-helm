@@ -1,0 +1,27 @@
+controller:
+  mode: web-managed
+  networkPolicy:
+    enabled: true
+    metricsFrom:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: monitoring
+link:
+  tls:
+    secretName: global-link-tls
+  ingress:
+    enabled: true
+    className: nginx
+    host: controller.example.com
+    annotations:
+      cert-manager.io/cluster-issuer: letsencrypt
+      nginx.ingress.kubernetes.io/ssl-passthrough: "true"
+    tls:
+      - secretName: global-link-tls
+        hosts: [controller.example.com]
+metrics:
+  podMonitor:
+    enabled: true
+nats:
+  networkPolicy:
+    enabled: true

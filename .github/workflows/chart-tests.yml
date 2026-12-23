@@ -1,0 +1,47 @@
+name: Chart tests
+
+# Lints and renders every chart with each value set in tests/values/, checks
+# the renders with kubeconform and scripts/check-render.py, compares them
+# with the golden renders in tests/golden/, and checks that each value set in
+# tests/negative/ is refused. Run locally with `make test`; after an intended
+# change, `make golden` rewrites the golden renders.
+
+on:
+  pull_request:
+    paths:
+      - "charts/**"
+      - "scripts/**"
+      - "tests/**"
+      - "Makefile"
+      - ".github/workflows/chart-tests.yml"
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.21.2
+
+      - name: Install kubeconform
+        env:
+          KUBECONFORM_VERSION: v0.8.0
+        run: |
+          curl -fsSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin kubeconform
+          kubeconform -v
+
+      - name: Install PyYAML
+        run: python3 -m pip install --user pyyaml
+
+      - name: Run the chart tests
+        run: make test

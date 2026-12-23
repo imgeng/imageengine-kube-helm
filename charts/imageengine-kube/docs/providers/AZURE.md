@@ -2,35 +2,101 @@
 
 ImageEngine Kube on Azure Kubernetes Service with `provider: azure`.
 
+> ## ⚠️ Required: Premium SSD v2 (`managed-csi-premium-v2`)
+>
+> **`provider: azure` puts the OSC and NATS volumes on the `managed-csi-premium-v2` StorageClass (Premium SSD v2), and that class must exist before you install — otherwise those pods stay `Pending`.**
+>
+> **AKS 1.35 and later create it for you.** On earlier versions, create it yourself before `helm install`:
+>
+> ```yaml
+> # managed-csi-premium-v2.yaml
+> apiVersion: storage.k8s.io/v1
+> kind: StorageClass
+> metadata:
+>   name: managed-csi-premium-v2
+> provisioner: disk.csi.azure.com
+> parameters:
+>   skuName: PremiumV2_LRS
+>   cachingMode: None          # the only mode Premium SSD v2 supports
+> reclaimPolicy: Delete
+> volumeBindingMode: WaitForFirstConsumer
+> allowVolumeExpansion: true
+> ```
+>
+> ```bash
+> kubectl apply -f managed-csi-premium-v2.yaml
+> ```
+>
+> Premium SSD v2 attaches only to VMs in an availability zone, in regions that offer it: run the node pools in zones, in a region that supports it. Why it is required, and how to upgrade an install that uses Premium SSD, are in [Storage](#storage) below.
+
 ## Recommended cluster
 
-- **AKS, Kubernetes 1.34+** AKS deprecated 1.32 in early 2026, and the chart minimum is 1.30.
+- **AKS, Kubernetes 1.35+**, which creates the Premium SSD v2 StorageClass the chart uses. AKS deprecated 1.32 in early 2026, and the chart minimum is 1.30; before 1.35, create the class yourself (see the callout above).
 - Worker nodes: **arm64 (Cobalt) is recommended where your region offers it.** It's fully supported and gives the best price/performance. The chart's images are multi-arch, so no extra configuration is needed.
   - `Standard_D4ps_v6` (Cobalt 100, 4 vCPU / 16 GiB) as the default.
   - `Standard_D4ps_v5` (Ampere Altra) in regions without Cobalt.
   - `Standard_D2ps_v6` for PoC clusters.
   - x86-64 is also fully supported if arm64 isn't available: `Standard_D4s_v5` (or `Standard_D4s_v6` if available in your region) as the default, `Standard_D2s_v5` for PoC.
-- At least 3 nodes across 3 AZs (in regions that support AZs) so the chart's topology-spread is meaningful.
+- At least 3 nodes across 3 AZs, so the chart's topology-spread is meaningful. Node pools in availability zones are also what Premium SSD v2 needs.
 - Use the **Azure Disk CSI driver** (the in-tree driver was removed in k8s 1.26) and the **Azure CNI** networking plugin.
 
 See [SIZING.md](../SIZING.md) for traffic-tier specific guidance.
 
 ## What `provider: azure` configures for you
 
-- **Storage class:** `managed-csi-premium` (Premium SSD via the Azure Disk CSI driver). On multi-AZ clusters with k8s 1.29+, AKS automatically backs this with **Premium ZRS** (Zone-Redundant Storage); single-AZ clusters get LRS.
+- **Storage class:** `managed-csi-premium-v2` (Premium SSD v2 via the Azure Disk CSI driver, locally redundant). **AKS creates it only from 1.35; see the callout at the top.**
 - **Ingress class:** none. AKS's controllers each use their own class, so set `ingress.className` for the one you run; without it, the cluster's default IngressClass serves the Ingress.
 - **External DNS provider:** `azure` (used by metric tagging only — the chart doesn't deploy ExternalDNS itself).
+- **OSC cache cleaner I/O budget:** 300 IOPS and 6 MiB/s per shard, about a tenth of Premium SSD v2's 3,000 IOPS and 125 MB/s baseline. If you provision more IOPS for the disks, or keep the cache on a Premium SSD, set `objectStorageCache.expirer.maxIOPS` / `maxMiBps` to about a tenth of what the disk sustains (a 10 GiB Premium SSD sustains only 120 IOPS); see [SIZING.md](../SIZING.md#object-storage-cache-osc).
 
 You can override any of these explicitly — see [CUSTOMIZATIONS.md](../CUSTOMIZATIONS.md).
 
 ## Storage
 
-The chart picks `managed-csi-premium` (Premium SSD) by default — the right answer for OSC, which is on the hot path for every cache hit. Other options if your needs differ:
+`provider: azure` uses **Premium SSD v2** (`managed-csi-premium-v2`), the counterpart of `gp3` on AWS. The object storage cache is on the path of every cache miss in Varnish, and the purge and expiry work of every shard runs on its disk, so it needs steady IOPS:
 
-- `managed-csi` — Standard SSD. Cheaper, lower IOPS. Fine for development; will likely bottleneck OSC at production traffic.
-- `managed-csi-premium-v2` — Premium SSD v2. Lets you provision IOPS and throughput independently of size. Good for very large OSC volumes.
+| Disk | Sustained IOPS | Sustained throughput | Above that |
+|---|---|---|---|
+| **Premium SSD v2** (`managed-csi-premium-v2`), any size | 3,000 | 125 MB/s | provision more IOPS and throughput, independent of size |
+| Premium SSD (`managed-csi-premium`), 10 GiB (P3) | 120 | 25 MB/s | burst credits: 3,500 IOPS for up to 30 minutes |
+| Premium SSD, 128 GiB (P10) | 500 | 100 MB/s | burst credits |
+| Premium SSD, 512 GiB (P20) | 2,300 | 150 MB/s | burst credits |
 
-If your cluster was upgraded from a pre-1.29 version and you expected ZRS, check the actual SKU with `kubectl get pv <pv-name> -o jsonpath='{.spec.csi.volumeAttributes.skuName}'`. Pre-existing clusters may keep LRS until redeployed.
+A Premium SSD's performance follows its size, and below 1 TiB it leans on burst credits. A small cache disk serves its first half hour well, then falls to its baseline, and a cold shard, which needs the most I/O, is exactly when the credits run out. Premium SSD v2 is billed by size, with the 3,000 IOPS and 125 MB/s baseline included at every size.
+
+**Requirements:**
+
+- The `managed-csi-premium-v2` StorageClass: AKS creates it from 1.35; before that, create it (callout at the top).
+- Node pools in availability zones, in a region that offers Premium SSD v2. Check your region and zones in Microsoft's Premium SSD v2 documentation.
+- Premium SSD v2 is locally redundant (LRS) and has no host caching. For the object storage cache neither matters: each shard is a cache on its own disk. A single NATS node (`nats.replicas: 1`) cannot move to another zone while its own zone is down; `nats.replicas: 3` keeps working when one is lost (see [CONTROLLER.md](../CONTROLLER.md)).
+
+**Another class.** To use another one, for example on a region without Premium SSD v2, set it explicitly; size Premium SSD at 512 GiB or more:
+
+```yaml
+objectStorageCache:
+  persistence:
+    storageClass: managed-csi-premium
+    size: "512Gi"
+nats:
+  persistence:
+    storageClass: managed-csi-premium
+```
+
+### Upgrading an install that uses Premium SSD
+
+Charts before 1.13.0 put the OSC volumes on `managed-csi-premium`. A StatefulSet's volume template cannot change, so `helm upgrade` stops with a message naming the volume's current class instead of moving it. Choose one:
+
+- **Keep the current disks:** set `objectStorageCache.persistence.storageClass: managed-csi-premium`. NATS, new in 1.13.0, still uses the preset, so create `managed-csi-premium-v2` too, or set `nats.persistence.storageClass` as well.
+- **Move to Premium SSD v2:** the cache starts empty, as after any new disk. Create the StorageClass, then delete the OSC StatefulSet and its volume claims, and upgrade:
+
+  ```bash
+  kubectl -n <namespace> delete statefulset <release>-imageengine-kube-osc
+  kubectl -n <namespace> get pvc -l tier=object-storage     # this release's osc-storage-* claims
+  kubectl -n <namespace> delete pvc <each osc-storage-* claim of this release>
+  helm upgrade <release> ... -f values.yaml
+  ```
+
+  Until the upgrade has created the new shards, the backend, fetcher and processor get no answers from the object storage cache and work from the origin, so do this at a quiet time.
 
 ## LoadBalancer (the edge Service)
 
@@ -94,7 +160,7 @@ provider: azure
 objectStorageCache:
   persistence:
     size: "500Gi"
-    # storageClass left empty -> uses the chart's azure preset (managed-csi-premium)
+    # storageClass left empty -> uses the chart's azure preset (managed-csi-premium-v2)
 
 processor:
   autoscaling:

@@ -43,6 +43,7 @@ ImageEngine Kube on Amazon EKS with `provider: aws`.
   - `t4g.large` for PoC clusters.
   - x86-64 is also fully supported if you need it: `m7i.xlarge` (Sapphire Rapids) as the default, `c7i.xlarge` for processor pools, `t3.large` for PoC.
 - At least 3 nodes in 3 AZs so the chart's topology-spread constraint is meaningful.
+- **Root volumes of at least 50 GiB.** Each Varnish pod requests 30 GiB of the node's own disk. A managed node group created without a disk size gets 20 GiB, where the pod stays `Pending`.
 - **Karpenter** is the standard cluster autoscaler in 2026 — install it (or use EKS Auto Mode, which embeds it) and let it provision nodes on demand based on pod requests.
 
 See [SIZING.md](../SIZING.md) for traffic-tier specific guidance — most importantly, OSC wants a fast disk and Varnish wants a lot of RAM.
@@ -53,6 +54,7 @@ See [SIZING.md](../SIZING.md) for traffic-tier specific guidance — most import
 - **Edge LoadBalancer scheme:** `internet-facing`. EKS (especially Auto Mode) provisions `type: LoadBalancer` Services as **internal** by default; the preset adds `service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing` so the edge gets a public address out of the box. Set it back to `internal` via `service.annotations` for private deployments.
 - **Ingress class:** `alb` (only used if you set `ingress.enabled: true`). EKS provides the ALB ingress controller natively in Auto Mode, or via the AWS Load Balancer Controller add-on on standard EKS. The preset also defaults the ALB to `internet-facing` with `target-type: ip`.
 - **External DNS provider:** `aws` (used by metric tagging only — the chart doesn't deploy ExternalDNS itself).
+- **OSC cache cleaner I/O budget:** 300 IOPS and 6 MiB/s per shard, about a tenth of a `gp3` volume's 3,000 IOPS and 125 MiB/s baseline, so expiry and eviction never compete with cache reads. Provision a `gp3` class with more IOPS (or `io2`) and raise `objectStorageCache.expirer.maxIOPS` / `maxMiBps` to match; see [SIZING.md](../SIZING.md#object-storage-cache-osc).
 
 You can override any of these explicitly — see [CUSTOMIZATIONS.md](../CUSTOMIZATIONS.md).
 
@@ -94,7 +96,8 @@ objectStorageCache:
 
 **Other notes:**
 
-- For very high traffic deployments where OSC is the bottleneck, consider `io2` (provisioned IOPS) or instance-store-backed nodes for OSC pods.
+- For very high traffic deployments where OSC is the bottleneck, consider `io2` (provisioned IOPS) or instance-store-backed nodes for OSC pods, and raise the cache cleaner's I/O budget to about a tenth of what the disk sustains.
+- Optionally add `mountOptions: [lazytime]` to the StorageClass to cut the disk writes of access-time updates. Don't use `noatime`: the cache cleaner reads access times to spare recently read objects ([SIZING.md](../SIZING.md#object-storage-cache-osc)).
 - `WaitForFirstConsumer` binding (as above) is recommended so the volume is created in the same AZ as the pod that mounts it.
 
 ## Exposing the edge — two paths

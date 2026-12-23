@@ -2,11 +2,13 @@
 
 Every ImageEngine Kube component exposes Prometheus metrics. This guide covers how to scrape them, which ones to watch, and a starting set of dashboard panels and alerts. The metric reference at the end lists everything each component exports.
 
-This guide matches chart 1.12.2 and the images it pins (edge 4.14.1, Varnish 9.1.0-3, backend 2.16.1, fetcher 1.32.1, processor 3.31.0, OSC 3.7.1). Metric names can change between image versions; `curl` a pod's `/metrics` (below) to see exactly what your version exports.
+This guide matches chart 1.13.0 and the images it pins. The Controller, NATS and the app worker are new in 1.13.0; see [The Controller and NATS](#the-controller-and-nats) and [Apps](#apps). Metric names can change between image versions; `curl` a pod's `/metrics` (below) to see exactly what your version exports.
 
 ## Where the metrics are
 
 Each pod serves Prometheus text format at `/metrics` on port **9464**, a container port named `metrics`. It is separate from the port that serves images, and it is **not** on the edge LoadBalancer or any other chart Service, so nothing outside the cluster can reach it. Scrape the pods directly.
+
+Each OSC pod has a second endpoint: its cache cleaner (`osc-expirer`, a container of its own) serves `/metrics` on port **9465**, named `expirer-metrics`.
 
 To look at one pod's metrics by hand:
 
@@ -15,15 +17,15 @@ kubectl port-forward -n imageengine deploy/imageengine-kube-edge 9464:9464 &
 curl -s localhost:9464/metrics | grep '^imageengine_'
 ```
 
-Use `pod/imageengine-kube-varnish-0`, `deploy/imageengine-kube-backend`, `deploy/imageengine-kube-fetcher`, `deploy/imageengine-kube-processor` or `pod/imageengine-kube-osc-0` for the other components (prefix the names with your release name if it isn't `imageengine-kube`).
+Use `pod/imageengine-kube-varnish-0`, `deploy/imageengine-kube-backend`, `deploy/imageengine-kube-fetcher`, `deploy/imageengine-kube-processor`, `pod/imageengine-kube-osc-0` or `deploy/imageengine-kube-app-worker` for the other components (prefix the names with your release name if it isn't `imageengine-kube`).
 
-Every pod carries the labels `app: imageengine-kube` and `tier`, where `tier` is one of `edge`, `varnish`, `backend`, `fetcher`, `processor` or `object-storage`.
+Every pod carries the labels `app: imageengine-kube` and `tier`, where `tier` is one of `edge`, `varnish`, `backend`, `fetcher`, `processor`, `object-storage`, `app-worker`, `controller` or `nats`. (The short-lived `controller-bootstrap` Job pod has no `app` label and is never scraped.)
 
 ## Scraping
 
 ### With the Prometheus Operator (kube-prometheus-stack)
 
-The chart can create a `PodMonitor` that scrapes every component on its `metrics` port. It needs the Prometheus Operator CRDs (`monitoring.coreos.com/v1`) in the cluster.
+The chart can create a `PodMonitor` that scrapes every component on its `metrics` port, and the OSC's cache cleaner on `expirer-metrics`. It needs the Prometheus Operator CRDs (`monitoring.coreos.com/v1`) in the cluster.
 
 ```yaml
 metrics:
@@ -39,7 +41,7 @@ By default kube-prometheus-stack only picks up PodMonitors labelled with its own
 
 The PodMonitor is created in the release namespace and selects pods in that namespace only. It copies the pod's `tier` label onto every series, so `tier` is available in queries alongside the `namespace` and `pod` labels Prometheus adds.
 
-Check that it works in the Prometheus UI under **Status → Targets**: there should be one target per ImageEngine pod, all `UP`.
+Check that it works in the Prometheus UI under **Status → Targets**: there should be one target per ImageEngine pod, and a second one per OSC pod (the cleaner), all `UP`.
 
 ### With scrape annotations
 
@@ -63,13 +65,17 @@ processor:
   podAnnotations: *metricsAnnotations
 objectStorageCache:
   podAnnotations: *metricsAnnotations
+controller:
+  podAnnotations: *metricsAnnotations
+nats:                       # only with nats.metrics.exporter.enabled
+  podAnnotations: *metricsAnnotations
 ```
 
-These annotations are a convention, not a Kubernetes feature: they do nothing unless your scrape config reads them. Keep the `tier` pod label when relabelling (`__meta_kubernetes_pod_label_tier`) so the queries below work.
+These annotations are a convention, not a Kubernetes feature: they do nothing unless your scrape config reads them. They name one port per pod, so they don't reach the OSC's cache cleaner on 9465; scrape it with the PodMonitor or a scrape job that keeps container ports named `expirer-metrics`. Keep the `tier` pod label when relabelling (`__meta_kubernetes_pod_label_tier`) so the queries below work.
 
 ### With other agents
 
-Grafana Alloy, the OpenTelemetry Collector's Prometheus receiver, Datadog's OpenMetrics check and similar agents all work the same way: discover pods with the label `app=imageengine-kube`, scrape port 9464 at `/metrics`, and keep the `tier` pod label.
+Grafana Alloy, the OpenTelemetry Collector's Prometheus receiver, Datadog's OpenMetrics check and similar agents all work the same way: discover pods with the label `app=imageengine-kube`, scrape port 9464 at `/metrics` (and 9465 on the `object-storage` pods, for the cache cleaner), and keep the `tier` pod label.
 
 ### NetworkPolicies
 
@@ -85,6 +91,8 @@ edge:
             matchLabels:
               kubernetes.io/metadata.name: monitoring
 ```
+
+The Controller's and NATS's optional policies (`controller.networkPolicy`, `nats.networkPolicy`, see [CONTROLLER.md](CONTROLLER.md#network-policies)) have a `metricsFrom` list of their own; add your scraper there too.
 
 Apply the same allowance to any NetworkPolicies of your own that cover the other components.
 
@@ -188,6 +196,42 @@ With `edge.warmStart.enabled`, each edge reports how its start-up copy went and 
 
 [TROUBLESHOOTING.md](TROUBLESHOOTING.md) explains what each start-up result means.
 
+### The Controller and NATS
+
+The Controller serves Prometheus metrics on port 9464 like the other
+components; see the Controller's documentation for its metric names. Watch
+that it is up and ready (`up{tier="controller"}`): while it is down, the
+deployment keeps serving with the configuration it has, but receives no
+changes or purges.
+
+NATS has no Prometheus endpoint of its own. Set
+`nats.metrics.exporter.enabled: true` to run the official NATS Prometheus
+exporter beside each NATS node on port 9464 (named `metrics`), so the
+PodMonitor or your scrape annotations pick it up. Its metrics are prefixed
+`gnatsd_` (server, connections, routes) and `jetstream_` (streams, consumers,
+storage). Useful ones:
+
+| What | Query |
+|---|---|
+| NATS up | `up{tier="nats"}` |
+| Client connections | `gnatsd_varz_connections` |
+| JetStream storage used | `jetstream_server_total_store_used_bytes` (or the `gnatsd_varz_jetstream_stats_storage` family, depending on the exporter version) |
+| Cluster routes (with 3 nodes) | `gnatsd_varz_routes` |
+
+### Apps
+
+The app worker (`tier="app-worker"`) runs apps' work on stored images, and the
+Processor calls apps while it processes a request ([APPS.md](APPS.md)). With no
+app registered these stay at zero.
+
+| What | Query | Look for |
+|---|---|---|
+| Dropped jobs | `sum by (app_id) (increase(imageengine_appworker_jobs_total{outcome="dropped"}[1h]))` | Any: an app gave up on an image after every retry (about six hours); the image's key is in the worker's log |
+| Jobs being retried | `sum by (app_id) (rate(imageengine_appworker_jobs_total{outcome="retried"}[5m]))` | An app that is down or failing |
+| Skipped app calls | `sum by (app_id, stage) (rate(imageengine_processor_hook_calls_total{outcome="skipped"}[5m]))` | Images delivered without an app's work |
+| App call p95 | `histogram_quantile(0.95, sum by (le, app_id, stage) (rate(imageengine_processor_hook_duration_seconds_bucket[5m])))` | Calls near the app's timeout |
+| Refused storage events | `sum(rate(imageengine_backend_app_events_total{result="refused"}[5m]))` | The app job stream is full |
+
 ## Example dashboard
 
 A Grafana dashboard with these rows covers most day-to-day questions. Use a `namespace` variable if you run several releases.
@@ -212,7 +256,10 @@ Starting points; tune the thresholds and durations to your traffic.
 | Edge near its admission limit | `max(imageengine_edge_inflight_requests / imageengine_edge_concurrency_limit) > 0.8` | 10m |
 | Processor queue full | `rate(imageengine_processor_queue_full_total[5m]) > 0` | 5m |
 | OSC disk filling | `min(imageengine_osc_disk_free_ratio) < 0.1` | 15m |
+| OSC refusing requests | `sum(rate(imageengine_osc_admission_rejected_total[5m])) > 0` | 10m |
 | Target missing | `up{namespace="imageengine"} == 0` | 5m |
+| Controller down | `absent(up{namespace="imageengine",tier="controller"} == 1)` | 10m |
+| App jobs dropped | `sum by (app_id) (increase(imageengine_appworker_jobs_total{outcome="dropped"}[1h])) > 0` | 0m |
 
 ## Metric reference
 
@@ -329,6 +376,17 @@ Exported from `varnishstat` by an exporter inside the Varnish container.
 | `processor_null_processed_total` | counter | `reason` | Images passed through unchanged |
 | `processor_osc_put_queue_depth` | gauge | | Writes queued to the OSC |
 
+### Apps
+
+| Metric | Type | Labels | Description |
+|---|---|---|---|
+| `appworker_jobs_total` | counter | `engine`, `app_id`, `outcome` | Deliveries of app jobs: `done`, `stale`, `refused`, `invalid_response`, `retried`, `dropped` (out of deliveries), `cancelled` (the app is no longer enabled), `not_applicable` |
+| `appworker_job_duration_seconds` | histogram | `app_id` | Time of one delivery of a job, from reading the image to its outcome |
+| `appworker_events_total` | counter | `result` | Storage events the worker read: `published`, `retried`, `dropped`, `invalid` |
+| `processor_hook_calls_total` | counter | `app_id`, `stage`, `outcome` | The Processor's calls of apps: `ok`, `cached`, `not_applicable`, `skipped` |
+| `processor_hook_duration_seconds` | histogram | `app_id`, `stage` | Time of one call of an app by the Processor |
+| `backend_app_events_total` | counter | `engine`, `result` | Stored images announced to the app worker: `published`, `refused`, `error` |
+
 ### Object Storage Cache (OSC)
 
 Each OSC shard reports its own disk and object metrics.
@@ -343,3 +401,16 @@ Each OSC shard reports its own disk and object metrics.
 | `osc_ban_operations_total` | counter | `op` | Purge rule operations |
 | `osc_responses_total` | counter | `code`, `reason` | 410 responses for purged (`banned`) or `expired` objects |
 | `osc_cache_invalidations_total` | counter | `event` | Objects invalidated when read |
+| `osc_get_outcomes_total` | counter | `outcome` | Object reads by outcome: `hit`, `stale` (an expired or purged object a client asked for to revalidate it), `not_found`, `expired`, `banned`, `error` (OSC 5) |
+| `osc_object_size_bytes` | histogram | | Content size of stored objects (OSC 5) |
+| `osc_admission_wait_seconds` | histogram | | How long object requests waited for a slot under `objectStorageCache.maxInflight`, counting only those that waited (OSC 5) |
+| `osc_admission_rejected_total` | counter | | Object requests answered `503 overloaded` after `objectStorageCache.admissionWait` (OSC 5) |
+| `osc_ban_check_duration_seconds` | histogram | | Time of one purge rule check on a read (OSC 5) |
+| `osc_journal_append_duration_seconds` | histogram | | Time a put took to append its expiry journal record (OSC 5) |
+
+The cache cleaner of each shard (`osc-expirer`, port 9465) reports its own metrics; `curl` its `/metrics` for the names in your version:
+
+```bash
+kubectl port-forward -n imageengine pod/imageengine-kube-osc-0 9465:9465 &
+curl -s localhost:9465/metrics | grep -v '^#'
+```
