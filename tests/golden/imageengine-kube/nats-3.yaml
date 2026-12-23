@@ -1964,7 +1964,7 @@ metadata:
 spec:
   serviceName: t-imageengine-kube-varnish-headless
   replicas: 3
-  minReadySeconds: 0
+  minReadySeconds: 45
   # Shards have no ordering dependency, so cycle them in parallel.
   podManagementPolicy: Parallel
   selector:

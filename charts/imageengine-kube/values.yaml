@@ -829,7 +829,11 @@ varnish:
   # 3 keeps blast radius per shard at ~33%. Set to 1 for a single-node (legacy) setup.
   # Do NOT put this behind an HPA — changing the count reshards ~1/N of the cache.
   replicaCount: 3
-  minReadySeconds: 0
+  # How long a new Varnish pod must be ready before the next one is replaced
+  # (seconds). The edge finds the pods through DNS, which a cluster may cache for
+  # 30 seconds. With a shorter wait, a roll can replace every pod that the edge
+  # knows before it learns the new addresses, and it answers 503 until then.
+  minReadySeconds: 45
   # Optional scheduling priority. Requires the class to exist (set
   # priorityClass.create=true, or reference an externally-managed class).
   priorityClassName: ""
