@@ -549,7 +549,7 @@ spec:
               app.kubernetes.io/instance: "t"
       containers:
         - name: app-worker
-          image: "docker.scientiamobile.com/iekube/imageengine-backend.server:3.2.2@sha256:675dff0d3caabd1eba5939e3e7a8167a879d4599ea49e88fd2297c6813057c7a"
+          image: "docker.scientiamobile.com/iekube/imageengine-backend.server:3.2.3@sha256:3a5a429ab88a28e5762605b3ff9fcffc26293dd5a62fa82765a4dcdc4ce00268"
           imagePullPolicy: Always
           command:
             - /u/apps/site/bin/ie-app-worker
@@ -689,7 +689,7 @@ spec:
               tier: backend
       containers:
         - name: backend
-          image: "docker.scientiamobile.com/iekube/imageengine-backend.server:3.2.2@sha256:675dff0d3caabd1eba5939e3e7a8167a879d4599ea49e88fd2297c6813057c7a"
+          image: "docker.scientiamobile.com/iekube/imageengine-backend.server:3.2.3@sha256:3a5a429ab88a28e5762605b3ff9fcffc26293dd5a62fa82765a4dcdc4ce00268"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -1389,7 +1389,7 @@ spec:
       terminationGracePeriodSeconds: 30
       containers:
         - name: processor
-          image: "docker.scientiamobile.com/iekube/imageengine-processor.server:3.34.2@sha256:37f7dae0973f07c449f4bcefe565386b9acb2f37902d6c975dddecc29f27eff1"
+          image: "docker.scientiamobile.com/iekube/imageengine-processor.server:3.34.3@sha256:1a66deed164f47da0779abddfcf65af671d529e7fa787a6b89e98fbf8c196106"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false

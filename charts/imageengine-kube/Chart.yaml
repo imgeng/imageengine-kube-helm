@@ -36,13 +36,17 @@ annotations:
     - kind: added
       description: "The Controller's REST API, web UI and MCP endpoint listen on the pod's loopback address only; reach them with kubectl port-forward deploy/<release>-imageengine-kube-controller 8080:8080. Each can be turned off (controller.interfaces), and the MCP endpoint can be made read-only."
     - kind: changed
-      description: "Component images: edge 5.1.1, backend 3.2.2, origin fetcher 1.35.1, processor 3.34.2 and object storage cache 5.0.1. Object storage cache 5 works only with backend 3.2, origin fetcher 1.35 and processor 3.34 or later, and they only with it, so don't mix them with earlier versions. No edge before 5.0.0 works with this chart: it is the first that takes its configuration and purges from the Controller over NATS."
+      description: "Component images: edge 5.1.1, backend 3.2.3, origin fetcher 1.35.1, processor 3.34.3 and object storage cache 5.0.1. Object storage cache 5 works only with backend 3.2, origin fetcher 1.35 and processor 3.34 or later, and they only with it, so don't mix them with earlier versions. No edge before 5.0.0 works with this chart: it is the first that takes its configuration and purges from the Controller over NATS."
     - kind: added
       description: "URL compatibility: an engine can keep serving the image URLs of Cloudflare, Cloudinary, Adobe Scene7, ImageKit, Akamai, Fastly or imgix, so that a site can move to ImageEngine without changing its pages. Turn a provider on in the Controller, on the engine's Compatibility tab. It needs an unmanaged Controller. EDGE_WAF_REWRITE_MAX_MODE caps it together with the URL rewrites."
     - kind: changed
       description: "The crop (cr_) and rotation (r_) directives run in the order written in the URL. Before, the rotation always came first. After a crop, a rotation must be a multiple of 90 degrees; any other angle is answered with 412. Only URLs that crop and then rotate change."
     - kind: added
       description: "processor.drainSeconds and fetcher.drainSeconds (default 20): a pod that is being replaced keeps serving for this long before it stops, so that an upgrade, a rollout or a scale-down doesn't cut off running requests. terminationGracePeriodSeconds is 10 seconds longer. 0 turns it off."
+    - kind: fixed
+      description: "An original image that is served because the processor did not answer, for example while it restarts, is kept for a short time only (IE_BACKEND_ORIGINRETURNABLE_TTL, 30 seconds). Before, caches and browsers could keep the unprocessed image for as long as the origin allows."
+    - kind: changed
+      description: "The processor's log at the default level has no more lines about the normal work of its image library, several for each image before, and repeats a warning about damaged files once a minute at most. Set IE_PROCESSOR_LOGLEVEL to debug to see them all."
     - kind: changed
       description: "With more than one shard, images are spread evenly over the Varnish pods and over the object storage cache pods. Most images move to another pod, so both caches start mostly cold after the upgrade."
     - kind: changed

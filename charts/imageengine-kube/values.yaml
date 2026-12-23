@@ -22,9 +22,9 @@ images:
   # with this chart.
   edge: "5.1.1@sha256:8dfe13d4982a052573da583183dee8788adf61128c180d9a7468ffdc55bb63d9"
   varnish: "9.1.1-1@sha256:b1bfacc13a5a50d46fd32d2c07b49f8c5af9310f11dd47e00644f38c57d945a8"
-  backend: "3.2.2@sha256:675dff0d3caabd1eba5939e3e7a8167a879d4599ea49e88fd2297c6813057c7a"
+  backend: "3.2.3@sha256:3a5a429ab88a28e5762605b3ff9fcffc26293dd5a62fa82765a4dcdc4ce00268"
   fetcher: "1.35.1@sha256:c48466c2cc3abe56c4c7df244b1a77d7f606e1cb04578498aae85a8465e32442"
-  processor: "3.34.2@sha256:37f7dae0973f07c449f4bcefe565386b9acb2f37902d6c975dddecc29f27eff1"
+  processor: "3.34.3@sha256:1a66deed164f47da0779abddfcf65af671d529e7fa787a6b89e98fbf8c196106"
   osc: "5.0.1@sha256:ac65475bb4942524a53ad049290d15334a0d5c3814bda3f413f236ca89d77e5c"
   controller: "1.3.6@sha256:7277cba541d96c63df015d3da21f2110df7d2b5a58487090d548ef4ee18bf9f8"
   # The official NATS server image, mirrored and signed.
