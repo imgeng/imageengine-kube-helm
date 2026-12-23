@@ -50,6 +50,8 @@ annotations:
     - kind: changed
       description: "Upgrading from 1.12: for about a minute, images that Varnish does not have are answered with 503, because the old backend and the new origin fetcher do not understand each other. Plan the upgrade for a quiet time, or install the new chart as a second release and move your traffic to it. See docs/CONTROLLER.md, \"What you see during the upgrade\"."
     - kind: changed
+      description: "The Varnish cache files on the node's disk have fixed default sizes, 20 GiB and 4 GiB per pod, and the pod requests 30 GiB of ephemeral storage to match. Before, each pod took 58% of the disk space that was free on its node but requested 10 GiB, so two or three Varnish pods on one node could fill its disk and get pods evicted. Nodes need 30 GiB of free disk per Varnish pod. For a larger cache, raise VARNISH_STORAGE_2, VARNISH_STORAGE_3 and the ephemeral-storage request together."
+    - kind: changed
       description: "The processor's log at the default level has no more lines about the normal work of its image library, several for each image before, and repeats a warning about damaged files once a minute at most. Set IE_PROCESSOR_LOGLEVEL to debug to see them all."
     - kind: changed
       description: "With more than one shard, images are spread evenly over the Varnish pods and over the object storage cache pods. Most images move to another pod, so both caches start mostly cold after the upgrade."

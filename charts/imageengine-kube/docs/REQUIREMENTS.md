@@ -64,7 +64,7 @@ At the chart defaults (**1 edge, 3 Varnish shards, 2 backend, 2 fetcher, 2 proce
 - **CPU requests:** ~8.5 vCPU total.
 - **Memory requests:** ~13 GiB total.
 - **Persistent OSC volumes:** 4 × 10 GiB = 40 GiB.
-- **Varnish ephemeral-storage requests:** 3 × 10 GiB = 30 GiB.
+- **Varnish ephemeral-storage requests:** 3 × 30 GiB = 90 GiB on the nodes' own disks. Each pod creates 24 GiB of cache files when it starts. A node needs at least 30 GiB of allocatable ephemeral storage for one Varnish pod. On nodes with smaller disks the pod stays `Pending` with `Insufficient ephemeral-storage`; use larger disks, or lower the two file sizes and the request together ([CUSTOMIZATIONS.md](CUSTOMIZATIONS.md#which-tier-holds-which-images)).
 
 Since chart 1.13.0 every topology adds the Controller (100m CPU, 128 MiB requested, 512 MiB limit) and one NATS node (100m CPU, 128 MiB requested, 512 MiB limit) with a 2 GiB volume. A three-node NATS triples the NATS share. Where the backend runs, the app worker adds 100m CPU and 128 MiB requested (1 GiB limit); it uses the backend's image. With OSC 5 each OSC shard also runs its cache cleaner as a second container: 50m CPU and 64 MiB requested (128 MiB limit) per shard, 200m and 256 MiB at the default 4 shards.
 

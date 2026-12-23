@@ -225,6 +225,17 @@ varnish:
     # VARNISH_STORAGE_3: "file,/u/cache/varnish-tier3.bin,100G,128K"
 ```
 
+Varnish creates the files at their full size when it starts. Set the pod's ephemeral-storage request to the sum of the file sizes plus a few GiB, so that Kubernetes places the pod on a node that has the space, and keep the limit above it:
+
+```yaml
+varnish:
+  resources:
+    requests:
+      ephemeral-storage: "310Gi"   # for 200G + 100G
+```
+
+A size can also be a percentage, such as `50%`. That is a share of the disk space that is free on the node when the pod starts, whatever the pod requests. Use it only when each Varnish pod has a node's disk to itself: several such pods on one node fill its disk, and Kubernetes then evicts pods from that node, also pods of other applications.
+
 ### Which tier holds which images
 
 With `VARNISH_STORAGE: tiered`, Varnish stores each response in one tier, chosen by its `Content-Length`:

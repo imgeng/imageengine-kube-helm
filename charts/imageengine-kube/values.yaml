@@ -861,7 +861,9 @@ varnish:
     requests:
       memory: "1Gi"
       cpu: "500m"
-      ephemeral-storage: "10Gi"
+      # Covers the two cache files below (24 GiB) and some room for logs.
+      # Raise it together with them.
+      ephemeral-storage: "30Gi"
     limits:
       memory: "4Gi"
       ephemeral-storage: "500Gi"
@@ -880,11 +882,16 @@ varnish:
     # reserve; it holds objects up to VARNISH_TIER1_MAX_OBJECT_SIZE.
     VARNISH_STORAGE_1: "malloc,70%"
     # Tier 2 is a file on the pod's local disk for mid-size objects, up to
-    # VARNISH_TIER2_MAX_OBJECT_SIZE.
-    VARNISH_STORAGE_2: "file,/u/cache/varnish-tier2.bin,50%,8K"
+    # VARNISH_TIER2_MAX_OBJECT_SIZE. Varnish creates the files of tier 2 and
+    # tier 3 at their full size when it starts, so the ephemeral-storage request
+    # above must cover both. A percentage in place of a size means a share of
+    # the disk space that is free on the node, whatever the pod requests: use it
+    # only when the pod has the node's disk to itself, because two or three such
+    # pods fill the disk and Kubernetes then evicts pods from the node.
+    VARNISH_STORAGE_2: "file,/u/cache/varnish-tier2.bin,20G,8K"
     # Tier 3 is a file for larger objects, kept apart so they do not fragment
     # tier 2.
-    VARNISH_STORAGE_3: "file,/u/cache/varnish-tier3.bin,8%,128K"
+    VARNISH_STORAGE_3: "file,/u/cache/varnish-tier3.bin,4G,128K"
     # Object size limits per tier: bytes, or a number with K, M or G (powers
     # of 1024). Defaults 16K and 1536K. Every object, in any tier, also costs
     # Varnish about 1.2-2 KB of heap in the pod's memory, so a cache of many

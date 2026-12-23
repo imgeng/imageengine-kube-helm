@@ -43,6 +43,7 @@ ImageEngine Kube on Amazon EKS with `provider: aws`.
   - `t4g.large` for PoC clusters.
   - x86-64 is also fully supported if you need it: `m7i.xlarge` (Sapphire Rapids) as the default, `c7i.xlarge` for processor pools, `t3.large` for PoC.
 - At least 3 nodes in 3 AZs so the chart's topology-spread constraint is meaningful.
+- **Root volumes of at least 50 GiB.** Each Varnish pod requests 30 GiB of the node's own disk. A managed node group created without a disk size gets 20 GiB, where the pod stays `Pending`.
 - **Karpenter** is the standard cluster autoscaler in 2026 — install it (or use EKS Auto Mode, which embeds it) and let it provision nodes on demand based on pod requests.
 
 See [SIZING.md](../SIZING.md) for traffic-tier specific guidance — most importantly, OSC wants a fast disk and Varnish wants a lot of RAM.

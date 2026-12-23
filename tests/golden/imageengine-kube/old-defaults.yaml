@@ -1929,7 +1929,7 @@ spec:
               memory: 4Gi
             requests:
               cpu: 500m
-              ephemeral-storage: 10Gi
+              ephemeral-storage: 30Gi
               memory: 1Gi
           # preStop stops Varnish at once (varnish-stop-now, Varnish image
           # 9.1.0-1 and later): on SIGTERM varnishd keeps accepting connections
@@ -2002,9 +2002,9 @@ spec:
             - name: VARNISH_STORAGE_1
               value: "malloc,70%"
             - name: VARNISH_STORAGE_2
-              value: "file,/u/cache/varnish-tier2.bin,50%,8K"
+              value: "file,/u/cache/varnish-tier2.bin,20G,8K"
             - name: VARNISH_STORAGE_3
-              value: "file,/u/cache/varnish-tier3.bin,8%,128K"
+              value: "file,/u/cache/varnish-tier3.bin,4G,128K"
 ---
 # Source: imageengine-kube/templates/frontend-carbontxt-configmap.yaml
 # ConfigMap for custom carbon.txt content. Only created when GWF verification is

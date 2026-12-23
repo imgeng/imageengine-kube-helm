@@ -100,7 +100,7 @@ edge:
 
 **Storage:** With `VARNISH_STORAGE: tiered`, small objects use a malloc tier and larger objects use file-backed tiers. The `VARNISH_STORAGE_1: malloc,70%` setting operates on RAM left after the Varnish reserve, not a promise of 70% of total container memory. Every cached object also consumes heap metadata. Larger memory allocations are particularly valuable for a hot working set.
 
-**Defaults in 1.10.0:** **3 shards**; each requests 1 GiB memory, 500m CPU, and 10 GiB ephemeral storage, with a 4 GiB memory limit and 500 GiB ephemeral-storage limit. `varnish.pdb.enabled: true` and `maxUnavailable: 1`. These are small, evaluation-oriented shards; tune memory/disk for production.
+**Defaults since 1.13.0:** **3 shards**; each requests 1 GiB memory, 500m CPU, and 30 GiB ephemeral storage, with a 4 GiB memory limit and 500 GiB ephemeral-storage limit. The file tiers have fixed sizes, 20 GiB and 4 GiB. For production, raise them and the ephemeral-storage request together. `varnish.pdb.enabled: true` and `maxUnavailable: 1`. These are small, evaluation-oriented shards; tune memory/disk for production.
 
 **Cache warm-up:** The commonly cited 30–50% hit ratio in the first hour and 80–90% within 24–48 hours are **workload-dependent rules of thumb, not a benchmark**. Avoid promising a universal warm-up curve. Varnish miss traffic often refills from persistent OSC instead of origin or processor.
 
