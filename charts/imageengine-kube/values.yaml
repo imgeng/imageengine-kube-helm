@@ -28,7 +28,7 @@ images:
   fetcher: "1.35.2@sha256:f6bf0060122fac2c64c0427cdf54d5419bfa055375ce3f96ee0b3b80824e1a63"
   processor: "3.35.0@sha256:037cee975e6d7b56c6636b6f017f46807431d979696afff43ca23b3c84815613"
   osc: "5.0.2@sha256:aaa7ab69572530662bcaa13d63ef8ddd0dc6af3fbf7ec72bb1972f6951d847df"
-  controller: "1.3.6@sha256:7277cba541d96c63df015d3da21f2110df7d2b5a58487090d548ef4ee18bf9f8"
+  controller: "1.3.7@sha256:6de2319a922bc0e99dedcfdb563936d3d7989793ead0f094ae3cb4337ab3cd77"
   # The official NATS server image, mirrored and signed.
   nats: "2.15.4@sha256:a12897667ebef56d372cf2d3cc18bdea3491c1af362e641e28668f71e83fe23d"
   # Optional NATS metrics exporter (nats.metrics.exporter.enabled), mirrored

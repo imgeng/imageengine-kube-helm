@@ -71,7 +71,7 @@ The Controller answers only requests for a loopback address, such as
 `localhost` or `127.0.0.1`. Any other name gets `403 forbidden_host`, which
 protects you from web pages that try to reach the Controller through your
 browser. If you run `kubectl` on another computer than your browser, allow the
-name of that computer:
+name or address of that computer, as you type it in the browser:
 
 ```yaml
 controller:
@@ -87,6 +87,11 @@ kubectl -n imageengine port-forward --address 0.0.0.0 \
 The interfaces have no login of their own: while this command runs, everyone
 who can reach that computer on port 8080 can use them. An SSH tunnel to
 `localhost:8080` needs neither the setting nor the open port.
+
+For a test cluster, `IE_CONTROLLER_OPERATOR_ALLOWED_HOSTS: "*"` accepts any
+name. This is less safe: while the port is open, a malicious website that you
+visit could reach the Controller by pointing its own name at that computer.
+Other websites are still refused. Do not use it in production.
 
 The Controller image also holds `ie-controller`, a command-line client of
 the REST API. Run in the Controller's pod, it reaches the loopback listener
