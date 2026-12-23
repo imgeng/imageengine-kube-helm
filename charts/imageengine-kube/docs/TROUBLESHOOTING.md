@@ -264,12 +264,11 @@ sets to about a tenth of the disk's baseline (see
   ones:** the volume is probably mounted with `noatime`, which hides reads from
   the cleaner's second chance. Remove it from the StorageClass (or the
   PersistentVolume's `spec.mountOptions`); use `lazytime` instead.
-- **The server restarts with a failed liveness probe:** its health check
-  creates a file on the volume, so a volume that stays full or read-only for
-  about two minutes restarts the `object-storage-cache` container (readiness
-  has taken the shard out of its Service before that). Free space with a
-  larger volume or a larger cleaner budget; check the node's kernel log for a
-  read-only remount.
+- **A shard is not Ready although its pod runs:** the server's health check
+  creates a file on the volume, so a full or read-only volume takes the shard
+  out of its Service (the server has no liveness probe: a restart wouldn't
+  help). Free space with a larger volume or a larger cleaner budget; check the
+  node's kernel log for a read-only remount.
 - **`503 overloaded` from the cache:** a shard served
   `objectStorageCache.maxInflight` object requests (default 256) for longer
   than `admissionWait` (1s). It is usually a slow volume; check

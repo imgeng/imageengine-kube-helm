@@ -595,9 +595,12 @@ def main():
                     problem("%s: %s runs under a shell (%r); SIGTERM must reach the binary" % (name, c["name"], argv))
             if server.get("command"):
                 problem("%s: the server overrides the image's entrypoint (%r)" % (name, server.get("command")))
-            for kind in ("readinessProbe", "livenessProbe"):
-                if http_probe(server.get(kind)) != OSC_PROBE:
-                    problem("%s: the server's %s is %r, want %r" % (name, kind, http_probe(server.get(kind)), OSC_PROBE))
+            if http_probe(server.get("readinessProbe")) != OSC_PROBE:
+                problem("%s: the server's readinessProbe is %r, want %r" % (name, http_probe(server.get("readinessProbe")), OSC_PROBE))
+            # Its health check writes to the volume, and a restart doesn't fix
+            # a full or read-only volume: no liveness probe.
+            if server.get("livenessProbe"):
+                problem("%s: the server has a livenessProbe; it should have none" % name)
 
         # The backend's direct API and admin port.
         backend_labels = [labels for _, _, labels in workloads if labels.get("tier") == "backend"]
