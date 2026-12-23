@@ -109,7 +109,7 @@ Setting `provider:` auto-configures the right storage class for that platform, a
 | Provider | Storage Class | Ingress Class | Doc |
 |----------|--------------|---------------|-----|
 | `aws` | `gp3` | `alb` | [docs/providers/AWS.md](docs/providers/AWS.md) |
-| `azure` | `managed-csi-premium` | cluster default | [docs/providers/AZURE.md](docs/providers/AZURE.md) |
+| `azure` | `managed-csi-premium-v2` | cluster default | [docs/providers/AZURE.md](docs/providers/AZURE.md) |
 | `digitalocean` | `do-block-storage` | cluster default | [docs/providers/DIGITALOCEAN.md](docs/providers/DIGITALOCEAN.md) |
 | `gke` | `standard-rwo` | `gce` | [docs/providers/GKE.md](docs/providers/GKE.md) |
 | `linode` | `linode-block-storage-retain` | cluster default | [docs/providers/LINODE.md](docs/providers/LINODE.md) |

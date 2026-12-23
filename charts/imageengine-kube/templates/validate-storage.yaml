@@ -1,0 +1,27 @@
+{{- /*
+Storage validation. Renders no resources.
+
+A StatefulSet's volume template cannot change, so an upgrade that would put
+the OSC or NATS volumes on another storage class (for example from chart
+1.13.0, whose azure preset moved from managed-csi-premium to
+managed-csi-premium-v2) is refused by Kubernetes with a message that does not
+say why. This fails first and says what to do. The chart can see the cluster
+only at install and upgrade (lookup); under helm template it is not checked.
+*/ -}}
+{{- $full := include "imageengine.fullname" . }}
+{{- $checks := list }}
+{{- if and .Values.backendStack.enabled .Values.objectStorageCache.persistence.enabled }}
+{{- $checks = append $checks (dict "name" (printf "%s-osc" $full) "what" "object storage cache" "key" "objectStorageCache.persistence.storageClass" "class" (include "imageengine.storageClass" .)) }}
+{{- end }}
+{{- if .Values.nats.persistence.enabled }}
+{{- $checks = append $checks (dict "name" (printf "%s-nats" $full) "what" "NATS" "key" "nats.persistence.storageClass" "class" (include "imageengine.storageClassFor" (dict "ctx" . "explicit" .Values.nats.persistence.storageClass))) }}
+{{- end }}
+{{- range $check := $checks }}
+{{- $sts := lookup "apps/v1" "StatefulSet" $.Release.Namespace $check.name }}
+{{- range $vct := dig "spec" "volumeClaimTemplates" (list) $sts }}
+{{- $current := dig "spec" "storageClassName" "" $vct }}
+{{- if ne $current $check.class }}
+{{- fail (printf "\n\nImageEngine: the %s volumes use the storage class %q, and this upgrade would give them %q. A StatefulSet's volume template cannot change. To keep the current disks, set %s: %q. To move to the new class, delete the StatefulSet %s and its volume claims first; the volumes start empty. See docs/providers/AZURE.md, \"Upgrading an install that uses Premium SSD\"." $check.what $current $check.class $check.key $current $check.name) }}
+{{- end }}
+{{- end }}
+{{- end }}
