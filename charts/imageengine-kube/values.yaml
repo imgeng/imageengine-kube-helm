@@ -19,7 +19,9 @@ images:
   # own container in the OSC pod (objectStorageCache.expirer), works only with
   # backend 3.2, fetcher 1.35 and processor 3.34 or later, and they only with
   # OSC 5: change these four together. No earlier version of any of them works
-  # with this chart.
+  # with this chart. The edge from 5.2 and the processor from 3.35 belong
+  # together, too (the scale of cmpr_), and the ImageEngine AI Model needs
+  # OSC 5.0.2 and backend 3.2.4 to keep its results.
   edge: "5.1.1@sha256:8dfe13d4982a052573da583183dee8788adf61128c180d9a7468ffdc55bb63d9"
   varnish: "9.1.1-1@sha256:b1bfacc13a5a50d46fd32d2c07b49f8c5af9310f11dd47e00644f38c57d945a8"
   backend: "3.2.3@sha256:3a5a429ab88a28e5762605b3ff9fcffc26293dd5a62fa82765a4dcdc4ce00268"
