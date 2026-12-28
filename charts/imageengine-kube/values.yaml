@@ -21,13 +21,14 @@ images:
   # OSC 5: change these four together. No earlier version of any of them works
   # with this chart. The edge from 5.2 and the processor from 3.35 belong
   # together, too (the scale of cmpr_), and the ImageEngine AI Model needs
-  # OSC 5.0.2 and backend 3.2.4 to keep its results.
+  # OSC 5.0.2 and backend 3.2.4 to keep its results. OSC 5.0.3 reads less from
+  # its disk with backend 3.2.5 or later.
   edge: "5.2.0@sha256:7182ccad25b443ec10c8336f5ca944ef304bc7eeae1cd44533c03b748765e566"
   varnish: "9.1.1-1@sha256:b1bfacc13a5a50d46fd32d2c07b49f8c5af9310f11dd47e00644f38c57d945a8"
-  backend: "3.2.4@sha256:afc2313ef256c5e9d1af42f7cac82b3e5ebf9f8563c707741d958d5c3db7301a"
-  fetcher: "1.35.2@sha256:f6bf0060122fac2c64c0427cdf54d5419bfa055375ce3f96ee0b3b80824e1a63"
-  processor: "3.35.0@sha256:037cee975e6d7b56c6636b6f017f46807431d979696afff43ca23b3c84815613"
-  osc: "5.0.2@sha256:aaa7ab69572530662bcaa13d63ef8ddd0dc6af3fbf7ec72bb1972f6951d847df"
+  backend: "3.2.5@sha256:cc275cf7406044bd67e4cdb67396b27bb26e1ca14cc0ffe98b083fdc8624d239"
+  fetcher: "1.35.3@sha256:37bbfbcd85d8e3c4635af82efe8096b57f6987860f4699e7eb21169060e802ed"
+  processor: "3.35.1@sha256:96e88d01a735f57bd0c7cecdbf234c054438270d32dd68ce47ecba90494bd571"
+  osc: "5.0.3@sha256:caecd124d9f27c6ecbe7ac7c9df331e1abbb3fee54989d53922df09c6639ac74"
   controller: "1.3.7@sha256:6de2319a922bc0e99dedcfdb563936d3d7989793ead0f094ae3cb4337ab3cd77"
   # The official NATS server image, mirrored and signed.
   nats: "2.15.4@sha256:a12897667ebef56d372cf2d3cc18bdea3491c1af362e641e28668f71e83fe23d"
@@ -1180,6 +1181,9 @@ fetcher:
     # IE_OSC_MAX_CONN
     # default:4000
     IE_OSC_ENQUEUE_QUEUE_SIZE: 4000
+    # default:0 (a quarter of the memory limit): memory in MiB for the originals
+    # that wait to be stored. One over it is delivered, but not stored.
+    # IE_OSC_ENQUEUE_MEMORY_IN_MB
     # Imageengine Processor
     # default:0 = autotune : 20 * numcore
     # IE_PROCESSOR_MAX_CONN
@@ -1279,6 +1283,9 @@ processor:
     # IE_OSC_MAX_CONN
     # default:4000
     # IE_OSC_ENQUEUE_QUEUE_SIZE
+    # default:0 (1/32 of the memory limit): memory in MiB for the images that
+    # wait to be stored. One over it is delivered, but not stored.
+    # IE_OSC_ENQUEUE_MEMORY_IN_MB
     # default:0 (autotune : 6*number of cores)
     # IE_OSC_MAX_CONN:
     # default:1, 1.2 for filling better up to 100% cpu

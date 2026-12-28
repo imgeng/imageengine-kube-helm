@@ -208,6 +208,10 @@ Analysis results of apps and of the ImageEngine AI Model stay for seven days aft
 
 OSC IO latency is on the hot path for every cache hit, so a slow storage class hurts everywhere — slow OSC shows up as backend memory pressure (because requests buffer longer) and processor queue growth (because the cache doesn't absorb load fast enough). Use the fastest SSD-class storage class your provider offers; cheap rotational disks will starve the rest of the pipeline.
 
+**Count one read operation for a hit** that is not in the node's memory, for images of up to about 128 KB. So a volume with 3,000 IOPS serves some 3,000 such hits a second, or fewer when its throughput limit comes first (125 MiB/s is 4,000 images of 32 KB).
+
+**While the caches fill,** the disk has to write every new original and every processed image. If they come faster than the disk takes them, visitors still get their images, but some are not stored and are fetched or processed again later. `fetcher_osc_put_dropped_total` and `processor_osc_put_dropped_total` count them. More shards or a faster volume help.
+
 CPU footprint is small. Memory footprint is moderate (caching metadata, in-flight reads).
 
 **Two containers per shard.** Each OSC pod runs the cache server (`object-storage-cache`) and its cache cleaner (`osc-expirer`), from the same image and on the same volume. Plan memory for both:

@@ -36,7 +36,7 @@ annotations:
     - kind: added
       description: "The Controller's REST API, web UI and MCP endpoint listen on the pod's loopback address only; reach them with kubectl port-forward deploy/<release>-imageengine-kube-controller 8080:8080. Each can be turned off (controller.interfaces), and the MCP endpoint can be made read-only."
     - kind: changed
-      description: "Component images: edge 5.2.0, backend 3.2.4, origin fetcher 1.35.2, processor 3.35.0 and object storage cache 5.0.2. Use the edge and the processor of this release together: with an earlier one of either, the quality of the images is not right. The object storage cache must be 5.0.2 for the results of the ImageEngine AI Model to be stored. Object storage cache 5 works only with backend 3.2, origin fetcher 1.35 and processor 3.34 or later, and they only with it, so don't mix them with earlier versions. No edge before 5.0.0 works with this chart: it is the first that takes its configuration and purges from the Controller over NATS."
+      description: "Component images: edge 5.2.0, backend 3.2.5, origin fetcher 1.35.3, processor 3.35.1 and object storage cache 5.0.3. Use the edge and the processor of this release together: with an earlier one of either, the quality of the images is not right. The object storage cache must be 5.0.2 or later for the results of the ImageEngine AI Model to be stored. Object storage cache 5 works only with backend 3.2, origin fetcher 1.35 and processor 3.34 or later, and they only with it, so don't mix them with earlier versions. No edge before 5.0.0 works with this chart: it is the first that takes its configuration and purges from the Controller over NATS."
     - kind: added
       description: "URL compatibility: an engine can keep serving the image URLs of Cloudflare, Cloudinary, Adobe Scene7, ImageKit, Akamai, Fastly or imgix, so that a site can move to ImageEngine without changing its pages. Turn a provider on in the Controller, on the engine's Compatibility tab. It needs an unmanaged Controller. EDGE_WAF_REWRITE_MAX_MODE caps it together with the URL rewrites."
     - kind: changed
@@ -55,6 +55,12 @@ annotations:
       description: "The results of apps and of the ImageEngine AI Model about an original are kept for seven days after their last use when it leaves the object storage cache, so that the same image isn't analyzed twice (OSC_APP_METADATA_RETENTION in objectStorageCache.env). A purge removes them."
     - kind: fixed
       description: "A purge while an original is being fetched is no longer undone by that fetch."
+    - kind: changed
+      description: "The object storage cache answers from its disk faster: an image of up to about 128 KB takes one read operation. On a volume with a limit for them, such as gp3, that is more than twice as many images a second. See docs/SIZING.md."
+    - kind: fixed
+      description: "While a pod of the object storage cache restarts, requests for its images wait about 2 seconds at most instead of 10, and a service no longer stops when a shard is removed. The backend, the origin fetcher and the processor go on without that shard until it is back."
+    - kind: fixed
+      description: "The origin fetcher no longer runs out of memory when many new images come faster than the disk of the object storage cache can store them. The memory for images that wait is limited (IE_OSC_ENQUEUE_MEMORY_IN_MB, a quarter of the memory limit), and one over it is delivered but not stored. New metrics count them. See docs/MONITORING.md."
     - kind: removed
       description: "Removed values: IE_PROCESSOR_DEFAULT_JP2_COMPRESSION, IE_PROCESSOR_AVIF_Q_MIN, IE_PROCESSOR_AVIF_Q_MAX and IE_PROCESSOR_AVIF_DEFAULT_CMPR. The processor ignores them: the quality of each format follows from cmpr_."
     - kind: fixed

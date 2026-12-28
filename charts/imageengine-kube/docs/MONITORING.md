@@ -360,6 +360,9 @@ Exported from `varnishstat` by an exporter inside the Varnish container.
 | `fetcher_no_store_total` | counter | `kind` | Origin responses marked `Cache-Control: no-store` |
 | `fetcher_origin_inspect_duration_seconds` | histogram | | Time spent reading image format and metadata |
 | `fetcher_osc_put_queue_depth` | gauge | | Writes queued to the OSC |
+| `fetcher_osc_put_queue_bytes` | gauge | | Memory of the writes queued to the OSC and under way |
+| `fetcher_osc_put_queue_max_bytes` | gauge | | Its limit (`IE_OSC_ENQUEUE_MEMORY_IN_MB`) |
+| `fetcher_osc_put_dropped_total` | counter | | Originals delivered but not stored, because the queue was full or the OSC shard could not be reached. A steady rise means that the OSC's disk is too slow |
 | `fetcher_fetch_log_dropped_total` | counter | | Fetch log records dropped under backpressure |
 
 ### Processor
@@ -377,6 +380,9 @@ Exported from `varnishstat` by an exporter inside the Varnish container.
 | `processor_tool_runs_total` | counter | `action`, `tool`, `success` | Image tool invocations |
 | `processor_null_processed_total` | counter | `reason` | Images passed through unchanged |
 | `processor_osc_put_queue_depth` | gauge | | Writes queued to the OSC |
+| `processor_osc_put_queue_bytes` | gauge | | Memory of the writes queued to the OSC and under way |
+| `processor_osc_put_queue_max_bytes` | gauge | | Its limit (`IE_OSC_ENQUEUE_MEMORY_IN_MB`) |
+| `processor_osc_put_dropped_total` | counter | | Processed images delivered but not stored, because the queue was full or the OSC shard could not be reached. A steady rise means that the OSC's disk is too slow |
 | `processor_encode_rules_total` | counter | `rule` | Still images by what decided about their format and effort: `none`, `small`, `simple_blocks`, `dark_edges`, `lossless` |
 | `processor_picture_facts_total` | counter | `result` | Images by what the ImageEngine AI Model had said about their original at the encode: `known`, `looked` (in time), `late`, `busy` (no look begun), `failed`, `paused` (after a failure) |
 | `processor_picture_letters_total` | counter | `need` | Images by what their letters need: `faint`, `calm` or `none` |
