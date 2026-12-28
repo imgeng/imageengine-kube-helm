@@ -528,8 +528,8 @@ Both start from objectStorageCache.env without the removed settings
   - everything else (NATS, statsd, shard depth, admission, journal, ...) and
     any other variable goes to the server only;
 then objectStorageCache.expirer.env is added to the cleaner's, and wins. It may
-not set OSC_MAX_TTL or OSC_FS_STORAGE_PATH (validate-storage.yaml): the two
-containers must agree on them. Renders nothing.
+not set OSC_MAX_TTL, OSC_APP_METADATA_RETENTION or OSC_FS_STORAGE_PATH
+(validate-storage.yaml): the two containers must agree on them. Renders nothing.
 Usage: {{- $oscEnv := dict }}{{- $expirerEnv := dict }}{{- include "imageengine.oscEnvs" (dict "ctx" $ "server" $oscEnv "expirer" $expirerEnv) }}
 */}}
 {{- define "imageengine.oscEnvs" -}}
@@ -550,10 +550,11 @@ Usage: {{- $oscEnv := dict }}{{- $expirerEnv := dict }}{{- include "imageengine.
 
 {{/*
 The settings both the object storage cache's server and its cleaner read,
-space-separated. OSC_MAX_TTL and OSC_FS_STORAGE_PATH must be equal in both.
+space-separated. OSC_MAX_TTL, OSC_APP_METADATA_RETENTION and
+OSC_FS_STORAGE_PATH must be equal in both.
 */}}
 {{- define "imageengine.oscSharedEnv" -}}
-OSC_LOGLEVEL OSC_MAX_TTL OSC_MEMLIMIT_RATIO OSC_FS_STORAGE_PATH OSC_SENTRY_DSN OSC_SENTRY_ENV
+OSC_LOGLEVEL OSC_MAX_TTL OSC_APP_METADATA_RETENTION OSC_MEMLIMIT_RATIO OSC_FS_STORAGE_PATH OSC_SENTRY_DSN OSC_SENTRY_ENV
 {{- end -}}
 
 {{/*

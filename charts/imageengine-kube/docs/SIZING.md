@@ -142,6 +142,45 @@ Useful tunables when CPU is plentiful but throughput is low: `IE_PROCESSOR_PROCE
 
 **Defaults:** 2 replicas; **2400 MiB memory / 800m CPU** requests, **6 GiB memory limit** per pod. CPU HPA is available but off by default (`maxReplicas: 16` unless overridden).
 
+**New originals cost more than known ones.** The first time an original is delivered wider than 600 pixels, the ImageEngine AI Model looks at it (next section). So the processor needs the most CPU when the caches are empty: after an installation, after a purge of everything, or when new shards start. An HPA covers that: let it scale up for these hours, and down again afterwards.
+
+### ImageEngine AI Model
+
+**What it does:** A small neural network in the processor looks at a picture and says how easily its faint texture (skin, cloth, wood, sand) gets lost, and where it has letters that compression would damage. The processor then gives a sensitive picture more quality and a calm one less. The model makes no pictures and changes none: its answer is a few numbers.
+
+| | |
+|---|---|
+| Name | `ImageEngineNetCompV3-Small-TextV1-Nano`. The exact version is in the labels `io.imageengine.model.name`, `.digest` and `.created` of the processor image, and in the processor's log at the start |
+| Kind | Convolutional neural network, based on MobileNetV4 |
+| Input | Up to six parts of 512x512 pixels of the resized picture |
+| Output | A rank for faint texture, and the height, contrast and place of letters |
+| Looks at | Still pictures delivered wider than 600 pixels in a format with a quality. Once for each original and range of widths, three times at most |
+| Runs on | The CPU, inside the processor's container, on amd64 and arm64. It needs no GPU |
+| Size | 11 MB (amd64) or 16 MB (arm64), part of the processor image |
+| License | Apache License 2.0. `NOTICE` beside the model says what it is based on |
+| Your images | Stay in your cluster. The model makes no connection to the outside, learns nothing from your images, and works without internet access |
+
+**When it runs:** The first request for an original waits for the answer, for half a second at most (one second on arm64). When there is no time for it, the picture gets the default quality. The answer is stored with the original in the object storage cache, and all later pictures of the original use it at no cost. It stays there for seven days after its last use, also when the original has left the cache (`OSC_APP_METADATA_RETENTION`, see [CUSTOMIZATIONS.md](CUSTOMIZATIONS.md#how-do-i-tune-the-osc-cache-cleaner)).
+
+**What it costs:** For each new original about a quarter of a second of CPU time on a current amd64 server core, and up to 0.6 seconds on arm64. How many parts of pictures it looks at side by side follows the CPUs and the memory limit of the container. The chart sets no CPU limit, so the CPUs are those of the node:
+
+| CPUs of the container | Parts side by side | Memory limit that this needs | With the default limit of 6 GiB |
+|---|---|---|---|
+| 4 | 4 | 2 GiB | 4 |
+| 8 | 6 | 2.6 GiB | 6 |
+| 16 | 8 | 3.4 GiB | 8 |
+| 32 | 16 | 6.2 GiB | 15 |
+| 64 | 32 | 12 GiB | 15 |
+
+**How to tune it:**
+
+- **Few CPUs, or many pods on a large node:** nothing to do. The model takes the CPUs that image processing leaves free, and a look that can't be done in time isn't begun.
+- **Large pods (32 CPUs and more):** raise the memory limit as in the table, so that more new originals can be looked at side by side.
+- **Many pictures with the default quality:** watch `imageengine_processor_picture_facts_total` ([MONITORING.md](MONITORING.md)). A high share of `late` and `busy` over hours, not only while the caches fill, means that the processor needs more CPU or replicas.
+- **Turn it off** with `processor.env.IE_PROCESSOR_PICTURE_MODEL: "off"`. Every picture then gets the default quality, and the processor needs less CPU for new originals.
+- **Run it in pods of its own:** set `IE_PROCESSOR_PICTURE_MODEL` to the URL of another processor that has it as `local`. That makes sense only when the processor's own nodes are short of CPU.
+- **Another model:** mount a folder with its files and name it in `IE_PROCESSOR_PICTURE_MODEL_DIR`. When its version is newer, each known original is looked at once more.
+
 ### App worker
 
 **What it does:** Runs apps' work on stored origin images ([APPS.md](APPS.md)): it reads the image from the OSC, calls each app that asked for it, and writes the answer back beside the image. It is off the request path, so it never slows a response.
@@ -164,6 +203,8 @@ per-shard PVC (persistence.size) ≈ OSC total working set / replicaCount  (plus
 ```
 
 For example, 1 million origin images at ~2 MB average plus ~20 variants per origin works out to about 2 TiB of originals plus ~4 TiB of variants — call it ~6 TiB total — and the same number holds whether you serve it at 10 req/sec or 1000 req/sec. Across 4 shards that's ~1.5 TiB per shard (size up for headroom). Adjust the `/10` ratio if your real variant-to-origin size ratio is different (e.g. mostly thumbnail variants pull it closer to /20; a few large reformats pull it closer to /5).
+
+Analysis results of apps and of the ImageEngine AI Model stay for seven days after their last use, also when their original has left the cache. They take one inode and usually 4 KiB for each original, about 4 GB for a million originals.
 
 OSC IO latency is on the hot path for every cache hit, so a slow storage class hurts everywhere — slow OSC shows up as backend memory pressure (because requests buffer longer) and processor queue growth (because the cache doesn't absorb load fast enough). Use the fastest SSD-class storage class your provider offers; cheap rotational disks will starve the rest of the pipeline.
 

@@ -1339,10 +1339,11 @@ spec:
             matchLabels:
               app: imageengine-kube
               tier: processor
-      # On SIGTERM the processor exits at once, also with requests in process.
-      # The preStop sleep (below) gives Kubernetes time to take the pod out of
-      # its Service, and the running requests time to finish.
-      terminationGracePeriodSeconds: 30
+      # On SIGTERM the processor goes on for 3 s, until Kubernetes has taken the
+      # pod out of its Service, and then has 25 s to finish its requests
+      # (IE_PROCESSOR_SHUTDOWN_DELAY, IE_PROCESSOR_SHUTDOWN_TIMEOUT).
+      # drainSeconds is a preStop sleep before that.
+      terminationGracePeriodSeconds: 35
       containers:
         - name: processor
           image: "docker.scientiamobile.com/iekube/imageengine-processor.server:3.34.3@sha256:1a66deed164f47da0779abddfcf65af671d529e7fa787a6b89e98fbf8c196106"
@@ -1367,12 +1368,16 @@ spec:
             httpGet:
               path: /api/v1/health
               port: 8000
-            initialDelaySeconds: 5
-            periodSeconds: 10
+            # Every second from the start, so that a new pod gets requests as soon
+            # as it is up. It may fail for 30 s before the pod gets no more requests,
+            # as with a period of 10 s.
+            periodSeconds: 1
+            timeoutSeconds: 1
+            failureThreshold: 30
           lifecycle:
             preStop:
               sleep:
-                seconds: 20
+                seconds: 5
           env:
             - name: IE_PROCESSOR_BIND_HOSTPORT
               value: "0.0.0.0:8000"
@@ -1401,14 +1406,18 @@ spec:
             
             # Env vars below this line are from values.yaml
             
-            - name: IE_PROCESSOR_DEFAULT_JP2_COMPRESSION
-              value: "1>80;2>75;3>70;4>60"
+            - name: IE_PROCESSOR_AVIF_TEXTURE
+              value: "true"
+            - name: IE_PROCESSOR_ENCODE_BY_CONTENT
+              value: "true"
             - name: IE_PROCESSOR_HTTP_READ_TIMEOUT
               value: "15m"
             - name: IE_PROCESSOR_HTTP_WRITE_TIMEOUT
               value: "16m"
             - name: IE_PROCESSOR_MALLOC
               value: "tcmalloc"
+            - name: IE_PROCESSOR_PICTURE_MODEL
+              value: "local"
             - name: IE_PROCESSOR_PROCESSINGTHREADS_PER_CORE
               value: "1.2"
             - name: IE_PROCESSOR_STATSD_ENABLE
@@ -1741,6 +1750,8 @@ spec:
             
             # Env vars below this line are from values.yaml
             
+            - name: OSC_APP_METADATA_RETENTION
+              value: "168h"
             - name: OSC_LOGLEVEL
               value: "info"
             - name: OSC_MAX_TTL
@@ -1814,6 +1825,8 @@ spec:
               value: "4"
             # Env vars below this line are from values.yaml
             
+            - name: OSC_APP_METADATA_RETENTION
+              value: "168h"
             - name: OSC_FS_DISK_FREE_LIMIT_PERC
               value: "15"
             - name: OSC_FS_DISK_FREE_TARGET_PERC

@@ -1224,10 +1224,11 @@ fetcher:
 processor:
   replicaCount: 2
   minReadySeconds: 0
-  # How long a pod that is being replaced keeps serving before it stops
-  # (seconds). It covers the time Kubernetes needs to send new requests to the
-  # other pods, and lets the running ones finish. 0 turns it off.
-  drainSeconds: 20
+  # A sleep before SIGTERM, for a pod that is being replaced (seconds). With the
+  # 3 s for which the processor goes on after SIGTERM it covers the time that
+  # Kubernetes needs to send new requests to the other pods. Then the processor
+  # finishes its running requests, for up to 25 s. 0 turns the sleep off.
+  drainSeconds: 5
   image:
     repository: docker.scientiamobile.com/iekube/imageengine-processor.server
   resources:
@@ -1280,6 +1281,20 @@ processor:
     # IE_OSC_MAX_CONN:
     # default:1, 1.2 for filling better up to 100% cpu
     IE_PROCESSOR_PROCESSINGTHREADS_PER_CORE: 1.2
+    # Image quality: what a picture shows decides how it is encoded
+    # (docs/SIZING.md, "ImageEngine AI Model"). All three belong together.
+    # The ImageEngine AI Model finds faint texture and letters. "local" runs it
+    # in this container, on the CPU. "off" turns it off. The URL of another
+    # processor that runs it with "local" asks that one.
+    IE_PROCESSOR_PICTURE_MODEL: "local"
+    # Another model than the one in the image: a folder with its files.
+    # IE_PROCESSOR_PICTURE_MODEL_DIR: /app/models/picture
+    # Choose the format and the encoder's effort by the pixels of the result:
+    # AVIF first, JPEG XL where AVIF would darken colored edges, lossless WebP
+    # for flat drawings.
+    IE_PROCESSOR_ENCODE_BY_CONTENT: true
+    # Keep the faint texture of skin, cloth or wood in AVIF images.
+    IE_PROCESSOR_AVIF_TEXTURE: true
     # default:0.5 number of images per second per core
     # IE_PROCESSOR_IMG_PER_SEC_PER_CORE
     # default:60s Total time to complete an imgproc request
@@ -1298,23 +1313,12 @@ processor:
     # IE_PROCESSOR_STATSD_SAMPLE_RATE
     # default:1s
     # IE_PROCESSOR_STATSD_MIDDLEWARE_DATA_INTERVAL
-    # numbers we are using in stage
-    IE_PROCESSOR_DEFAULT_JP2_COMPRESSION: "1>80;2>75;3>70;4>60"
     # Controls the CPU effort spent improving compression when encoding to avif
     # using libvips. Defaults to 8. 0 is slowest 9 is fastest.
     # IE_PROCESSOR_SPEED_AVIF_ENCODING: 8
     # AVIF SVT-AV1 tune. Default "iq" (Image Quality) — a broad perceptual-quality
     # win over the older "psnr". Values: psnr | iq | ssim | ms-ssim | vq.
     # IE_PROCESSOR_AVIF_TUNE: iq
-    # AVIF cmpr -> quality dial (see the processor's avifCompressionQuality). cmpr
-    # is interpolated linearly in SSIMULACRA2 and inverted to a libheif Q, so equal
-    # cmpr steps are ~equal perceptual steps. The dial is anchored on the no-cmpr
-    # default output: cmpr_0 -> Q_MAX (near-lossless), cmpr_<DEFAULT_CMPR> -> the
-    # dpiclass default Q (== the default output), cmpr_100 -> Q_MIN (most compressed).
-    # Defaults below are calibrated for tune=iq; override only to re-tune quality/size.
-    # IE_PROCESSOR_AVIF_Q_MIN: 20
-    # IE_PROCESSOR_AVIF_Q_MAX: 90
-    # IE_PROCESSOR_AVIF_DEFAULT_CMPR: 15
     # Memory allocator: "glibc" (default when unset) or "tcmalloc" (LD_PRELOAD).
     # tcmalloc roughly halves resident memory by eliminating glibc's native-heap
     # fragmentation across the image pipeline (libvips/OpenCV/SVT), most visible
@@ -1421,8 +1425,9 @@ objectStorageCache:
   # Settings of the server (osc) and its cache cleaner (osc-expirer). Each
   # container gets only what its binary reads: the cleaner's own settings
   # (OSC_EXPIRER_*, OSC_FS_DISK_FREE_*, OSC_FS_INODE_FREE_*) go to the cleaner
-  # only; OSC_LOGLEVEL, OSC_MAX_TTL, OSC_MEMLIMIT_RATIO and OSC_SENTRY_* to
-  # both, with the same value; everything else to the server only.
+  # only; OSC_LOGLEVEL, OSC_MAX_TTL, OSC_APP_METADATA_RETENTION,
+  # OSC_MEMLIMIT_RATIO and OSC_SENTRY_* to both, with the same value;
+  # everything else to the server only.
   env:
     # Log level : ERROR, WARN, INFO, DEBUG, default info (ADR 0009). Both.
     OSC_LOGLEVEL: info
@@ -1430,6 +1435,11 @@ objectStorageCache:
     # to it and keeps purge rules for it plus 24h; the cleaner's safety walk
     # removes objects older than it plus 24h.
     OSC_MAX_TTL: 2160h
+    # How long the results of apps and of the ImageEngine AI Model about an
+    # original are kept after their last use, also when the original has left the
+    # cache. When the same image comes back, it isn't analyzed again. A purge
+    # removes them. 0: they go with the original. Both. default:168h
+    OSC_APP_METADATA_RETENTION: 168h
     # How far before its start a pod with no recorded purge position replays
     # the purge stream: at least the Processor's IE_PROCESSOR_JOB_TIMEOUT
     # plus 5 minutes, and not under 10m (docs/CONTROLLER.md, "Purges").
@@ -1538,9 +1548,9 @@ objectStorageCache:
         memory: "128Mi"
     # Its own settings. It also takes OSC_LOGLEVEL, OSC_MEMLIMIT_RATIO,
     # OSC_SENTRY_*, the disk and inode thresholds and any OSC_EXPIRER_* from
-    # objectStorageCache.env; a key set here wins. OSC_MAX_TTL and
-    # OSC_FS_STORAGE_PATH can't be set here (the chart refuses them): the
-    # server and the cleaner must agree on them.
+    # objectStorageCache.env; a key set here wins. OSC_MAX_TTL,
+    # OSC_APP_METADATA_RETENTION and OSC_FS_STORAGE_PATH can't be set here (the
+    # chart refuses them): the server and the cleaner must agree on them.
     env: {}
       # How long after the end of an expiry hour its objects are deleted: the
       # window in which a client can still extend an expired object whose

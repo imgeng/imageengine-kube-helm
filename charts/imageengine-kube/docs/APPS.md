@@ -538,7 +538,7 @@ changed in each component's `env` map.
 |---|---|---|---|
 | Backend | `IE_BACKEND_DIRECT_BIND_HOSTPORT` | `0.0.0.0:9190` | Set by the chart |
 | Backend | `IE_BACKEND_UPLOAD_MAX_BYTES` | `209715200` (200 MiB) | The largest upload |
-| Backend | `IE_BACKEND_UPLOAD_MAX_CONCURRENT` | `4` | Uploads running at once; each is held in memory. Over it an upload is answered 503 with `Retry-After` |
+| Backend | `IE_BACKEND_UPLOAD_MAX_CONCURRENT` | `16` | Uploads running at once, as long as there is memory for them; each is held in memory. Over it an upload is answered 503 with `Retry-After` |
 | Backend | `IE_PROCESSOR_JOB_TIMEOUT` | `900s` | How long an upload waits for its job. The chart copies `processor.env`'s value unless `backend.env` sets its own |
 | Backend | `IE_BACKEND_APP_JOB_SUPPRESS` | `5m` | How long a backend pod holds back queueing the same out-of-band job again |
 | Processor | `IE_PROCESSOR_JOB_TIMEOUT` | `900s` | See [Time limits](#time-limits) |

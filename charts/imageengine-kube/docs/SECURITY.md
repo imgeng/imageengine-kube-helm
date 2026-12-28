@@ -55,6 +55,10 @@ run `scripts/verify-images.sh` against the mirror to see what is missing). Tools
 the index, such as `docker pull` and `docker push` per platform, change its digest: then set
 plain tags in `images:` instead, or your own digests.
 
+The layers of the processor image are compressed with zstd, which makes it faster to pull. Every
+container runtime of a supported Kubernetes version reads them. To copy or run the image with Docker,
+use Docker 23 or newer.
+
 ## 1. Verify image signatures (cosign)
 
 Images are signed with [cosign](https://github.com/sigstore/cosign) using a dedicated

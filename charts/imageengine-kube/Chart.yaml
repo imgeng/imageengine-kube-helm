@@ -36,13 +36,27 @@ annotations:
     - kind: added
       description: "The Controller's REST API, web UI and MCP endpoint listen on the pod's loopback address only; reach them with kubectl port-forward deploy/<release>-imageengine-kube-controller 8080:8080. Each can be turned off (controller.interfaces), and the MCP endpoint can be made read-only."
     - kind: changed
-      description: "Component images: edge 5.1.1, backend 3.2.3, origin fetcher 1.35.1, processor 3.34.3 and object storage cache 5.0.1. Object storage cache 5 works only with backend 3.2, origin fetcher 1.35 and processor 3.34 or later, and they only with it, so don't mix them with earlier versions. No edge before 5.0.0 works with this chart: it is the first that takes its configuration and purges from the Controller over NATS."
+      description: "Component images: edge 5.2.0, backend 3.2.4, origin fetcher 1.35.2, processor 3.35.0 and object storage cache 5.0.2. Use the edge and the processor of this release together: with an earlier one of either, the quality of the images is not right. Object storage cache 5 works only with backend 3.2, origin fetcher 1.35 and processor 3.34 or later, and they only with it, so don't mix them with earlier versions. No edge before 5.0.0 works with this chart: it is the first that takes its configuration and purges from the Controller over NATS."
     - kind: added
       description: "URL compatibility: an engine can keep serving the image URLs of Cloudflare, Cloudinary, Adobe Scene7, ImageKit, Akamai, Fastly or imgix, so that a site can move to ImageEngine without changing its pages. Turn a provider on in the Controller, on the engine's Compatibility tab. It needs an unmanaged Controller. EDGE_WAF_REWRITE_MAX_MODE caps it together with the URL rewrites."
     - kind: changed
       description: "The crop (cr_) and rotation (r_) directives run in the order written in the URL. Before, the rotation always came first. After a crop, a rotation must be a multiple of 90 degrees; any other angle is answered with 412. Only URLs that crop and then rotate change."
     - kind: added
-      description: "backend.drainSeconds (default 10), processor.drainSeconds and fetcher.drainSeconds (default 20): a pod that is being replaced keeps serving for this long before it stops, so that an upgrade, a rollout or a scale-down doesn't refuse or cut off requests. terminationGracePeriodSeconds is 30 seconds longer for the backend and 10 for the others. 0 turns it off."
+      description: "backend.drainSeconds (default 10), fetcher.drainSeconds (default 20) and processor.drainSeconds (default 5): a pod that is being replaced keeps serving for this long before it stops, so that an upgrade, a rollout or a scale-down doesn't refuse or cut off requests. The processor then finishes its running requests by itself. terminationGracePeriodSeconds is 30 seconds longer for the backend and the processor, and 10 for the fetcher. 0 turns it off."
+    - kind: added
+      description: "Better images at about the same size: the processor decides by what a picture shows. Skin, cloth and wood keep their faint texture, letters stay readable, and drawings and logos stay clean. AVIF comes before JPEG XL where the browser shows both. The three settings are on in this chart: IE_PROCESSOR_PICTURE_MODEL, IE_PROCESSOR_ENCODE_BY_CONTENT and IE_PROCESSOR_AVIF_TEXTURE."
+    - kind: added
+      description: "The ImageEngine AI Model, a small neural network in the processor that finds faint texture and letters. It runs on the CPU of the processor's pods, needs no GPU and no internet access, and no image leaves the cluster for it. A new original costs more CPU time once, so the processor needs more CPU while the caches fill and less afterwards: let it autoscale. See docs/SIZING.md, ImageEngine AI Model."
+    - kind: changed
+      description: "The same compression (cmpr_) aims at the same visible quality in every output format, and the default is 20 in all of them. Dense screens and Save-Data add to it. All images are processed again after the upgrade, because their cache keys change."
+    - kind: changed
+      description: "The processor is faster: a typical request takes about half of the time. It starts in a tenth of a second, and its readiness probe runs every second, so a new pod gets requests at once. Its image is smaller to pull (layers in zstd). To copy it to your own registry with Docker, use Docker 23 or newer."
+    - kind: changed
+      description: "The results of apps and of the ImageEngine AI Model about an original are kept for seven days after their last use when it leaves the object storage cache, so that the same image isn't analyzed twice (OSC_APP_METADATA_RETENTION in objectStorageCache.env). A purge removes them."
+    - kind: fixed
+      description: "A purge while an original is being fetched is no longer undone by that fetch."
+    - kind: removed
+      description: "Removed values: IE_PROCESSOR_DEFAULT_JP2_COMPRESSION, IE_PROCESSOR_AVIF_Q_MIN, IE_PROCESSOR_AVIF_Q_MAX and IE_PROCESSOR_AVIF_DEFAULT_CMPR. The processor ignores them: the quality of each format follows from cmpr_."
     - kind: fixed
       description: "An original image that is served because the processor did not answer, for example while it restarts, is kept for a short time only (IE_BACKEND_ORIGINRETURNABLE_TTL, 30 seconds). Before, caches and browsers could keep the unprocessed image for as long as the origin allows."
     - kind: fixed

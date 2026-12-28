@@ -1,0 +1,6 @@
+# The server and its cache cleaner must agree on OSC_APP_METADATA_RETENTION:
+# the chart refuses it under objectStorageCache.expirer.env.
+objectStorageCache:
+  expirer:
+    env:
+      OSC_APP_METADATA_RETENTION: 720h

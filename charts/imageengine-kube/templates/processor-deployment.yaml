@@ -59,10 +59,11 @@ spec:
               app: {{ include "imageengine.name" . }}
               tier: processor
       {{- end }}
-      # On SIGTERM the processor exits at once, also with requests in process.
-      # The preStop sleep (below) gives Kubernetes time to take the pod out of
-      # its Service, and the running requests time to finish.
-      terminationGracePeriodSeconds: {{ add (int .Values.processor.drainSeconds) 10 }}
+      # On SIGTERM the processor goes on for 3 s, until Kubernetes has taken the
+      # pod out of its Service, and then has 25 s to finish its requests
+      # (IE_PROCESSOR_SHUTDOWN_DELAY, IE_PROCESSOR_SHUTDOWN_TIMEOUT).
+      # drainSeconds is a preStop sleep before that.
+      terminationGracePeriodSeconds: {{ add (int .Values.processor.drainSeconds) 30 }}
       containers:
         - name: processor
           image: "{{ .Values.processor.image.repository }}:{{ .Values.images.processor }}"
@@ -83,8 +84,12 @@ spec:
             httpGet:
               path: /api/v1/health
               port: 8000
-            initialDelaySeconds: 5
-            periodSeconds: 10
+            # Every second from the start, so that a new pod gets requests as soon
+            # as it is up. It may fail for 30 s before the pod gets no more requests,
+            # as with a period of 10 s.
+            periodSeconds: 1
+            timeoutSeconds: 1
+            failureThreshold: 30
           {{- if gt (int .Values.processor.drainSeconds) 0 }}
           lifecycle:
             preStop:
