@@ -167,7 +167,7 @@ Useful tunables when CPU is plentiful but throughput is low: `IE_PROCESSOR_PROCE
 | CPUs of the container | Parts side by side | Memory limit that this needs | With the default limit of 6 GiB |
 |---|---|---|---|
 | 4 | 4 | 2 GiB | 4 |
-| 8 | 6 | 2.6 GiB | 6 |
+| 8 | 8 | 3.4 GiB | 8 |
 | 16 | 8 | 3.4 GiB | 8 |
 | 32 | 16 | 6.2 GiB | 15 |
 | 64 | 32 | 12 GiB | 15 |
