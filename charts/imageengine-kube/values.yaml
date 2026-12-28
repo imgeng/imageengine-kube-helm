@@ -23,7 +23,7 @@ images:
   # together, too (the scale of cmpr_), and the ImageEngine AI Model needs
   # OSC 5.0.2 and backend 3.2.4 to keep its results. OSC 5.0.3 reads less from
   # its disk with backend 3.2.5 or later.
-  edge: "5.2.0@sha256:7182ccad25b443ec10c8336f5ca944ef304bc7eeae1cd44533c03b748765e566"
+  edge: "5.2.1@sha256:82bc3c0553fdf64283f99ba453fb68b69cd2a50b10f6dc42f7051b13f62b1534"
   varnish: "9.1.1-1@sha256:b1bfacc13a5a50d46fd32d2c07b49f8c5af9310f11dd47e00644f38c57d945a8"
   backend: "3.2.5@sha256:cc275cf7406044bd67e4cdb67396b27bb26e1ca14cc0ffe98b083fdc8624d239"
   fetcher: "1.35.3@sha256:37bbfbcd85d8e3c4635af82efe8096b57f6987860f4699e7eb21169060e802ed"

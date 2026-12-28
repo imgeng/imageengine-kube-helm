@@ -1125,7 +1125,7 @@ spec:
               tier: edge
       containers:
         - name: edge
-          image: "docker.scientiamobile.com/iekube/imageengine-frontend.edge:5.2.0@sha256:7182ccad25b443ec10c8336f5ca944ef304bc7eeae1cd44533c03b748765e566"
+          image: "docker.scientiamobile.com/iekube/imageengine-frontend.edge:5.2.1@sha256:82bc3c0553fdf64283f99ba453fb68b69cd2a50b10f6dc42f7051b13f62b1534"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
