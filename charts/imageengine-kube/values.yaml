@@ -27,7 +27,7 @@ images:
   varnish: "9.1.1-1@sha256:b1bfacc13a5a50d46fd32d2c07b49f8c5af9310f11dd47e00644f38c57d945a8"
   backend: "3.2.5@sha256:cc275cf7406044bd67e4cdb67396b27bb26e1ca14cc0ffe98b083fdc8624d239"
   fetcher: "1.35.3@sha256:37bbfbcd85d8e3c4635af82efe8096b57f6987860f4699e7eb21169060e802ed"
-  processor: "3.35.1@sha256:96e88d01a735f57bd0c7cecdbf234c054438270d32dd68ce47ecba90494bd571"
+  processor: "3.36.0@sha256:7a32d9b9c658ac96ea124dfb63e93f1f6f62af327c4fc95d86755e749cf0c4d3"
   osc: "5.0.3@sha256:caecd124d9f27c6ecbe7ac7c9df331e1abbb3fee54989d53922df09c6639ac74"
   controller: "1.3.7@sha256:6de2319a922bc0e99dedcfdb563936d3d7989793ead0f094ae3cb4337ab3cd77"
   # The official NATS server image, mirrored and signed.

@@ -1346,7 +1346,7 @@ spec:
       terminationGracePeriodSeconds: 35
       containers:
         - name: processor
-          image: "docker.scientiamobile.com/iekube/imageengine-processor.server:3.35.1@sha256:96e88d01a735f57bd0c7cecdbf234c054438270d32dd68ce47ecba90494bd571"
+          image: "docker.scientiamobile.com/iekube/imageengine-processor.server:3.36.0@sha256:7a32d9b9c658ac96ea124dfb63e93f1f6f62af327c4fc95d86755e749cf0c4d3"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false

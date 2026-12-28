@@ -150,19 +150,19 @@ Useful tunables when CPU is plentiful but throughput is low: `IE_PROCESSOR_PROCE
 
 | | |
 |---|---|
-| Name | `ImageEngineNetCompV3-Small-TextV1-Nano`. The exact version is in the labels `io.imageengine.model.name`, `.digest` and `.created` of the processor image, and in the processor's log at the start |
-| Kind | Convolutional neural network, based on MobileNetV4 |
+| Name | `ImageEngineNetCompV4-Nano-TextV2-Nano`. The exact version is in the labels `io.imageengine.model.name`, `.digest` and `.created` of the processor image, and in the processor's log at the start |
+| Kind | Convolutional neural network with 1.9 million parameters |
 | Input | Up to six parts of 512x512 pixels of the resized picture |
 | Output | A rank for faint texture, and the height, contrast and place of letters |
 | Looks at | Still pictures delivered wider than 600 pixels in a format with a quality. Once for each original and range of widths, three times at most |
 | Runs on | The CPU, inside the processor's container, on amd64 and arm64. It needs no GPU |
-| Size | 11 MB (amd64) or 16 MB (arm64), part of the processor image |
+| Size | 8 MB (amd64) or 4 MB (arm64), part of the processor image |
 | License | Apache License 2.0. `NOTICE` beside the model says what it is based on |
 | Your images | Stay in your cluster. The model makes no connection to the outside, learns nothing from your images, and works without internet access |
 
 **When it runs:** The first request for an original waits for the answer, for half a second at most (one second on arm64). When there is no time for it, the picture gets the default quality. The answer is stored with the original in the object storage cache, and all later pictures of the original use it at no cost. It stays there for seven days after its last use, also when the original has left the cache (`OSC_APP_METADATA_RETENTION`, see [CUSTOMIZATIONS.md](CUSTOMIZATIONS.md#how-do-i-tune-the-osc-cache-cleaner)).
 
-**What it costs:** For each new original about a quarter of a second of CPU time on a current amd64 server core, and up to 0.6 seconds on arm64. How many parts of pictures it looks at side by side follows the CPUs and the memory limit of the container. The chart sets no CPU limit, so the CPUs are those of the node:
+**What it costs:** For each new original about a tenth of a second of CPU time on a current amd64 server core, and up to 0.3 seconds on arm64. How many parts of pictures it looks at side by side follows the CPUs and the memory limit of the container. The chart sets no CPU limit, so the CPUs are those of the node:
 
 | CPUs of the container | Parts side by side | Memory limit that this needs | With the default limit of 6 GiB |
 |---|---|---|---|
