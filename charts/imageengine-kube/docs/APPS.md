@@ -350,7 +350,7 @@ minute.
 
 ### What to back up
 
-The accounts are in NATS only. An export has them without their keys, in every mode. Keep
+The accounts are in NATS only, and an export never has their keys. Keep
 `<fullname>-credential-keys` with a backup of the NATS volume
 ([CONTROLLER.md](CONTROLLER.md#backing-up-the-credential-key)), or use keys from a Secret,
 which you keep yourself.
