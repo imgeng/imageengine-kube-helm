@@ -244,23 +244,23 @@ Keep that file as safe as the credentials themselves.
 - **The credential key.** In this order, and without restarting anything:
   1. **Add the new key** (`k2`) to `<fullname>-credential-keys`, and keep the
      old one. The highest number is the current key.
-  2. **Wait until every pod has it**, usually two to three minutes. The kubelet
-     updates the mounted Secret in the Controller, backend and app worker
-     pods within about a minute, and the backend and the app worker read the
-     folder again every minute.
-  3. **Let the Controller encrypt again.** It does so by itself: it re-reads
-     its keys every `controller.reloadInterval` (default 5 minutes; in
-     web-managed mode after each full reload) and re-encrypts every stored
-     credential under the new key. Its log then says `entries re-encrypted
-     under the current key`, with how many it did and how many failed.
-  4. **Remove the old key** when one more interval has passed without such a
-     line. A removed key counts as removed within a minute or two, and what is
-     still encrypted with it can't be read from then on.
+  2. **Wait 30 minutes.** The old key has to stay, because the calls of apps
+     that are still running depend on it. If you raised
+     `IE_PROCESSOR_JOB_TIMEOUT` above its 900 seconds, wait as much longer.
+  3. **Look at the Controller's log.** The last line with `entries re-encrypted
+     under the current key` must name the new key and report 0 as `failed`.
+     Without any stored credential there is no such line.
+  4. **Remove the old key.** It counts as removed within a minute or two, and
+     what is still encrypted with it can't be read from then on.
 
-  The Controller may be faster than a pod in step 3. That pod keeps the origin
-  credentials it has, and an app can fail to get its key there, until the new
-  key has arrived. So don't restart the Controller to hurry the rotation: it
-  would encrypt again at once.
+  What happens meanwhile: the kubelet updates the mounted Secret within about a
+  minute. The Controller, the backend and the app worker read the folder again
+  every minute, and at once when they meet a key that they don't know. The
+  Controller re-encrypts every stored credential on its next
+  `controller.reloadInterval` (default 5 minutes; in web-managed mode after each
+  full reload). It may be faster than the kubelet of another pod. That pod keeps
+  the origin credentials it has, and an app can fail to get its key there, until
+  the new key has arrived. So don't restart the Controller to hurry the rotation.
 - **A NATS password.** Change the key's value in `<fullname>-nats-auth`, then
   restart NATS, the Controller and the component that uses that role. With
   `nats.replicas: 3` the `controller` password also authenticates the NATS

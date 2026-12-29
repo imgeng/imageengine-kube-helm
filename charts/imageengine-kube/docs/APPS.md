@@ -297,6 +297,10 @@ before you have approved it for the engine. A **test** is the one exception: it 
 the approval, and it sends the key to the address that the page shows. So look at the address
 before you start one.
 
+**A stored image still has to pass the engine's checks.** When an app decides whether an image
+may be shown, or has to protect it, that counts for stored images too, also while the app's
+account is missing or blocked. A stored image that doesn't pass isn't shown.
+
 **Some apps need no key.** An app on AWS can use the role of its pod. The Controller then
 shows **Managed by the workload**: give the app's ServiceAccount the role, and choose that
 method once.
@@ -305,7 +309,7 @@ method once.
 
 A call to the app carries a **ticket** instead of the key: a sealed note that names one app,
 one engine and the account. It is valid for as long as the work it belongs to may take, at
-least a minute: with the [default time limits](#time-limits) at most about 15 minutes, or 30
+least a minute: with the [default time limits](#time-limits) at most about 16 minutes, or 30
 for an out-of-band step. The app trades it for the key at the backend's direct API,
 `POST /api/v1/app-credentials` on port 9190. The Processor never sees a key.
 
