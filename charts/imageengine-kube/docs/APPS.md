@@ -669,7 +669,7 @@ changed in each component's `env` map.
 | Object storage cache | `OSC_STEPSNAPSHOT_MAX_BYTES` | `1048576` (1 MiB) | The largest input snapshot (metadata and directives) of an [out-of-band step](#out-of-band-steps) |
 | Controller | `IE_CONTROLLER_APP_JOBS_MAX_BYTES` | `67108864` (64 MiB, chart) | The app job stream in NATS |
 | App worker | `IE_APPWORKER_NATS_URL`, `IE_APPWORKER_NATS_USER`, `IE_APPWORKER_NATS_PASSWORD` | This release's NATS, user `appworker` | Set by the chart (the password is the `appworker` key of the NATS auth Secret) |
-| App worker | `IE_BACKEND_CREDENTIAL_KEYS_DIR` | `/etc/imageengine/credential-keys` | Set by the chart: the credential-key Secret, which opens the keys of apps. The app worker does not start without it |
+| App worker | `IE_BACKEND_CREDENTIAL_KEYS_DIR` | `/etc/imageengine/credential-keys` | Set by the chart: the credential-key Secret, which opens the keys of apps. The pod waits until the Secret exists |
 | App worker | `IE_APPWORKER_METRICS_ADDR` | `0.0.0.0:9464` | Set by the chart. `/metrics`, `/api/v1/health` (readiness: 503 until the app lists have loaded from NATS) and `/api/v1/live` (liveness) |
 | App worker | `IE_APPWORKER_LOGLEVEL` | `info` | |
 | App worker | `IE_APPWORKER_CONCURRENCY` | `8` | Analysis jobs one pod runs at once |
