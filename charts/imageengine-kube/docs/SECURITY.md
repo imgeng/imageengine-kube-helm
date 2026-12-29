@@ -246,8 +246,8 @@ keys of [apps with an account](APPS.md#apps-with-an-account).
 - **An app gets a key for a ticket.** The ticket names one app, one engine and the account. It
   is valid for as long as the work it belongs to may take: at least a minute, with the default
   time limits at most about 16 minutes, or 30 for an out-of-band step. An account that you
-  delete or block gives no key any more, whatever ticket an app still has, and an app keeps a
-  key for a minute at most.
+  delete or block gives no key any more, whatever ticket an app still has. An app asks for
+  the key of every call and is meant to keep none.
 - **An app that moves has to be approved again.** An approval is for the account and for the
   app's address. When a registration gets another host or port, no call for an image, a status
   or an action takes the key there before each engine has a new approval. The one exception is

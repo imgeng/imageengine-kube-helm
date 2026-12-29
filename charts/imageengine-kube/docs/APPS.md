@@ -282,7 +282,7 @@ What the web UI calls an account is a *connection* in the API.
 
 | You want to | Do this | Stored images |
 |---|---|---|
-| Replace a key, for the same account | Replace the key of the account. It counts within a minute | Stay |
+| Replace a key, for the same account | Replace the key of the account. It counts from the next call of the app on | Stay |
 | Use another account | Choose it as the default, and approve it for the engines that use the default | Stay until they expire or are purged. New images use the new account |
 | Move the app to another address | Update its registration, then approve its accounts again for each engine | Stay. Until you approve, new images follow the app's `on_failure` |
 | Stop an app's access at once | Delete the account, or block it for an engine | Stay. New images follow the app's `on_failure`: 503 with `fail`, delivered without the app's work with `skip` |
@@ -312,6 +312,10 @@ one engine and the account. It is valid for as long as the work it belongs to ma
 least a minute: with the [default time limits](#time-limits) at most about 16 minutes, or 30
 for an out-of-band step. The app trades it for the key at the backend's direct API,
 `POST /api/v1/app-credentials` on port 9190. The Processor never sees a key.
+
+**An app does this for every call and keeps no key.** So another account or a replaced key
+counts at once. If you write an app, don't keep keys in it: after a change it would go on
+with the old account, and the images would be stored as made with the new one.
 
 The app therefore has to reach the backend and its own service. Add this to the
 NetworkPolicy above, in place of `egress: []`:
