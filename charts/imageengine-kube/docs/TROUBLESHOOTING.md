@@ -132,10 +132,29 @@ kubectl -n imageengine logs job/<release>-imageengine-kube-controller-bootstrap
 - `ImagePullBackOff` on the Job pod is the image-pull problem above.
 - With `controller.existingSecrets`, the Job does not create that Secret: it
   must exist, with the keys listed in CONTROLLER.md. A NATS pod that reports
-  `couldn't find key appworker` needs the `appworker` key, new in chart
-  1.13.0 for the app worker ([APPS.md](APPS.md#upgrading-and-the-nats-auth-secret)).
-- Under `helm template | kubectl apply` or Argo CD, the Job runs with
-  everything else; give it a minute.
+  `couldn't find key processor` (or `appworker`, `fetcher`, `varnish`) needs that key:
+  they are new in chart 1.13.0. With the generated Secret, the Job adds them, if
+  its Controller is 1.5.0 or later. The chart refuses an earlier `images.controller`,
+  but it can't check a tag that isn't a version, such as a test build.
+- Under `helm template | kubectl apply`, the Job runs with everything else; give it
+  a minute. Under Argo CD it runs before everything else, but not in a selective sync
+  ([CONTROLLER.md](CONTROLLER.md#applying-without-helm-hooks)).
+
+---
+
+## A component is missing in the Controller's web UI
+
+**Symptom:** The processor, the origin fetcher or Varnish serves images, but the
+Controller's web UI doesn't show it, or shows it without numbers.
+
+Images don't depend on this. Look for `nats` in the log of the pod:
+
+- `Authorization Violation`, or a message that the NATS settings can't be used: the pod
+  started before its password was in the Secret, or the password was changed. Restart
+  the component.
+- No connection: an egress policy of yours doesn't let the pod reach NATS on port 4222.
+- Nothing at all, and no numbers: the image is older than this chart
+  (`images.processor`, `images.fetcher`, `images.varnish`).
 
 ---
 

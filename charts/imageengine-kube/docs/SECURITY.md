@@ -270,3 +270,28 @@ What this does not protect from:
   Controller only to people who may have the keys: control it with Kubernetes RBAC on
   `pods/portforward` and `pods/exec`. An agent that uses the MCP endpoint can change an
   address, too, but it can't start a test or approve. Look at the address before you do either.
+
+## 6. What each component may do in NATS
+
+Each component has a NATS user and a password of its own. Its pod gets that password
+and no other, and NATS allows it only what it needs
+([CONTROLLER.md](CONTROLLER.md#nats) has the list).
+
+**The processor, the origin fetcher and Varnish only send their status**, which the
+Controller's web UI shows. They get no configuration and no purges from NATS, so their
+roles allow nothing beyond that:
+
+| Each of these roles may | It may not |
+|---|---|
+| Send the status of its own component (`ie.status.<role>.*`) | Read anything: no configuration, no credentials, no purges, no messages of others |
+| | Purge, change the configuration or start work for apps |
+| | Send the status of another component |
+| | Use JetStream, so it stores nothing on the NATS volume |
+
+**That is enough, because a status is only shown.** No image request and no purge depends
+on what these three send, and they start and work without NATS. The Controller takes the
+component from the address of a message, which NATS checks, and not from its content.
+
+Passwords and messages cross the cluster's network unencrypted, like the other traffic
+between the components. Where your policy requires encryption inside the cluster, use
+your service mesh.

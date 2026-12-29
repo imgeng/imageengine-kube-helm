@@ -184,6 +184,24 @@ data:
           ]}
           subscribe: {allow: ["_INBOX_appworker.>"]}
         }}
+        {user: processor, password: $NATS_PASSWORD_PROCESSOR, permissions: {
+          publish: {allow: [
+            "ie.status.processor.*"
+          ]}
+          subscribe: {deny: [">"]}
+        }}
+        {user: fetcher, password: $NATS_PASSWORD_FETCHER, permissions: {
+          publish: {allow: [
+            "ie.status.fetcher.*"
+          ]}
+          subscribe: {deny: [">"]}
+        }}
+        {user: varnish, password: $NATS_PASSWORD_VARNISH, permissions: {
+          publish: {allow: [
+            "ie.status.varnish.*"
+          ]}
+          subscribe: {deny: [">"]}
+        }}
       ]
     }
 ---
@@ -879,7 +897,7 @@ spec:
               app.kubernetes.io/instance: "t"
       containers:
         - name: controller
-          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.4.1@sha256:54c43fb79988cd3e6cb5b29843c604decca3f55d66c9bb78e9b9411250d0100f"
+          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.5.0"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -1217,6 +1235,9 @@ spec:
       labels:
         app: imageengine-kube
         tier: fetcher
+        # Not in the (immutable) Deployment selector; the optional NATS
+        # NetworkPolicy selects on it.
+        app.kubernetes.io/instance: "t"
     spec:
       securityContext:
         runAsUser: 65532
@@ -1309,6 +1330,19 @@ spec:
                   name: ie-kube-fetcher
                   key: WASABI_SECRET
                   optional: true
+            # The status it sends to the Controller through this release's NATS,
+            # as the fetcher role (its own key of the NATS auth Secret only).
+            
+            - name: IE_ORIGINFETCHER_NATS_URL
+              value: "nats://t-imageengine-kube-nats:4222"
+            - name: IE_ORIGINFETCHER_NATS_USER
+              value: "fetcher"
+            - name: IE_ORIGINFETCHER_NATS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: t-imageengine-kube-nats-auth
+                  key: fetcher
+                  optional: true
             # Env vars for statistics
             
             - name: ENVIRONMENT
@@ -1367,7 +1401,8 @@ spec:
         tier: processor
         # Not in the (immutable) Deployment selector. With app and tier it
         # selects only this release's processors, so an app's NetworkPolicy
-        # can let exactly them call the app (docs/APPS.md).
+        # can let exactly them call the app (docs/APPS.md), and NATS's can let
+        # them send their status.
         app.kubernetes.io/instance: "t"
     spec:
       securityContext:
@@ -1433,6 +1468,19 @@ spec:
             
             - name: IE_PROCESSOR_SENTRY_DSN
               value: ""
+            # The status it sends to the Controller through this release's NATS,
+            # as the processor role (its own key of the NATS auth Secret only).
+            
+            - name: IE_PROCESSOR_NATS_URL
+              value: "nats://t-imageengine-kube-nats:4222"
+            - name: IE_PROCESSOR_NATS_USER
+              value: "processor"
+            - name: IE_PROCESSOR_NATS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: t-imageengine-kube-nats-auth
+                  key: processor
+                  optional: true
             # Env vars for statistics
             
             - name: ENVIRONMENT
@@ -1500,7 +1548,7 @@ spec:
         app.kubernetes.io/instance: "t"
       annotations:
         # Restart NATS when its configuration changes.
-        checksum/config: 9e409e5ccb30d16416d32ec9399c5f90244f5b3ef8d158ae272dd078211ac64b
+        checksum/config: b66755eb06b78b1cf950e2f6b85b4b83da99d1ada2cc0d09d209ca35f31ec9ed
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -1573,6 +1621,21 @@ spec:
                 secretKeyRef:
                   name: t-imageengine-kube-nats-auth
                   key: appworker
+            - name: NATS_PASSWORD_PROCESSOR
+              valueFrom:
+                secretKeyRef:
+                  name: t-imageengine-kube-nats-auth
+                  key: processor
+            - name: NATS_PASSWORD_FETCHER
+              valueFrom:
+                secretKeyRef:
+                  name: t-imageengine-kube-nats-auth
+                  key: fetcher
+            - name: NATS_PASSWORD_VARNISH
+              valueFrom:
+                secretKeyRef:
+                  name: t-imageengine-kube-nats-auth
+                  key: varnish
           # /healthz answers once the server and JetStream are up. A starting
           # node of a cluster may first catch up with the others, so the
           # startup probe allows it up to 15 minutes.
@@ -1922,6 +1985,9 @@ spec:
       labels:
         app: imageengine-kube
         tier: varnish
+        # Not in the (immutable) StatefulSet selector; the optional NATS
+        # NetworkPolicy selects on it.
+        app.kubernetes.io/instance: "t"
     spec:
       securityContext:
         fsGroup: 1000
@@ -2039,6 +2105,20 @@ spec:
                   containerName: varnish
                   resource: requests.cpu
                   divisor: 1m
+            # The status that ie-varnish-exporter sends to the Controller through
+            # this release's NATS, as the varnish role (its own key of the NATS
+            # auth Secret only).
+            
+            - name: VARNISH_NATS_URL
+              value: "nats://t-imageengine-kube-nats:4222"
+            - name: VARNISH_NATS_USER
+              value: "varnish"
+            - name: VARNISH_NATS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: t-imageengine-kube-nats-auth
+                  key: varnish
+                  optional: true
             
             - name: ENVIRONMENT
               value: "testing"
@@ -2194,7 +2274,7 @@ spec:
         - name: ie-kube-image-pull
       containers:
         - name: bootstrap
-          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.4.1@sha256:54c43fb79988cd3e6cb5b29843c604decca3f55d66c9bb78e9b9411250d0100f"
+          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.5.0"
           imagePullPolicy: Always
           args:
             - bootstrap

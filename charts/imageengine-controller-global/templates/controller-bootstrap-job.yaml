@@ -15,10 +15,10 @@ leaves them, so a reinstall over a kept NATS volume can still decrypt it.
 A Secret named in controller.existingSecrets is the operator's; the Job skips
 it, and runs not at all when both are supplied.
 
-Under helm template | kubectl apply, or Argo CD (which runs these hooks as
-PreSync), the Job is applied with everything else. The pods that use the
-Secrets wait in ContainerCreating or CreateContainerConfigError until the Job
-has created them, then start.
+Argo CD runs these hooks in its PreSync phase, before it applies the rest.
+Under helm template | kubectl apply, the Job is applied with everything else:
+the pods that use the Secrets wait in ContainerCreating or
+CreateContainerConfigError until the Job has created them, then start.
 */ -}}
 {{- $full := include "imageengine.fullname" . }}
 {{- $ctrl := .Values.controller }}

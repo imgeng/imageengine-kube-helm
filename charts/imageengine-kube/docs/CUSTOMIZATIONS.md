@@ -673,7 +673,7 @@ fetcher:
   extraVolumeMounts: []
 ```
 
-`podLabels` are added to the chart's own `app` and `tier` labels; setting `app` or `tier` there fails the install, because the Deployment selector depends on them. `extraVolumes` and `extraVolumeMounts` are standard Kubernetes `volumes` and `volumeMounts` entries.
+`podLabels` are added to the chart's own `app`, `tier` and `app.kubernetes.io/instance` labels; setting one of these there fails the install, because the Deployment selector and the NATS NetworkPolicy depend on them. `extraVolumes` and `extraVolumeMounts` are standard Kubernetes `volumes` and `volumeMounts` entries.
 
 What the fetcher does with the identity depends on the origin type:
 

@@ -30,8 +30,8 @@ spec:
   ingress:
     - from:
         {{- $clients := list "controller" }}
-        {{- if .Values.frontend.enabled }}{{ $clients = append $clients "edge" }}{{ end }}
-        {{- if .Values.backendStack.enabled }}{{ $clients = concat $clients (list "backend" "object-storage" "app-worker") }}{{ end }}
+        {{- if .Values.frontend.enabled }}{{ $clients = concat $clients (list "edge" "varnish") }}{{ end }}
+        {{- if .Values.backendStack.enabled }}{{ $clients = concat $clients (list "backend" "object-storage" "app-worker" "processor" "fetcher") }}{{ end }}
         {{- range $clients }}
         - podSelector:
             matchLabels:

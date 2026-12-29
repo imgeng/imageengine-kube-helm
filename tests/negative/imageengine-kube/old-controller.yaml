@@ -1,0 +1,3 @@
+# A Controller that doesn't generate the NATS password of every component.
+images:
+  controller: "1.4.1"

@@ -146,6 +146,9 @@ The chart sets these; each can be overridden in the component's `env` map.
 | Backend | `IE_BACKEND_NATS_URL`, `IE_BACKEND_NATS_USER=backend`, `IE_BACKEND_NATS_PASSWORD` (the `backend` key only), `IE_BACKEND_CONTROLLER_URL`, `IE_BACKEND_CREDENTIAL_KEYS_DIR` |
 | Object storage cache | `OSC_NATS_URL`, `OSC_NATS_USER=osc`, `OSC_NATS_PASSWORD` (the `osc` key only) |
 | App worker ([APPS.md](APPS.md)) | `IE_APPWORKER_NATS_URL`, `IE_APPWORKER_NATS_USER=appworker`, `IE_APPWORKER_NATS_PASSWORD` (the `appworker` key only), `IE_APPWORKER_METRICS_ADDR`; the app worker reads the app lists from NATS only, never from the Controller |
+| Processor | `IE_PROCESSOR_NATS_URL`, `IE_PROCESSOR_NATS_USER=processor`, `IE_PROCESSOR_NATS_PASSWORD` (the `processor` key only), for [its status](#the-status-of-the-components) |
+| Origin fetcher | `IE_ORIGINFETCHER_NATS_URL`, `IE_ORIGINFETCHER_NATS_USER=fetcher`, `IE_ORIGINFETCHER_NATS_PASSWORD` (the `fetcher` key only), for its status |
+| Varnish | `VARNISH_NATS_URL`, `VARNISH_NATS_USER=varnish`, `VARNISH_NATS_PASSWORD` (the `varnish` key only), for its status |
 
 Every address is this release's own: `nats://<fullname>-nats:4222` and
 `http://<fullname>-controller:8081`.
@@ -193,15 +196,18 @@ mode, `ie-kube-api-key`. The chart generates two more:
 
 | Secret | Keys | Mounted into |
 |---|---|---|
-| `<fullname>-nats-auth` | `controller`, `edge`, `backend`, `osc`, `appworker`: one NATS password per role | NATS (as environment variables), the Controller (whole Secret). The edge, the backend, the object storage cache and the app worker each get only their own key, as an environment variable. |
+| `<fullname>-nats-auth` | `controller`, `edge`, `backend`, `osc`, `appworker`, `processor`, `fetcher`, `varnish`: one NATS password per role | NATS (as environment variables), the Controller (whole Secret). Every other component gets only its own key, as an environment variable. |
 | `<fullname>-credential-keys` | `k1` (then `k2`, ...): base64-encoded 32-byte keys. They encrypt the credentials of origins and the keys of [apps](APPS.md#apps-with-an-account) | The Controller, the backend and the app worker only. |
 
 A pre-install and pre-upgrade hook Job, `<fullname>-controller-bootstrap`,
 creates them. It runs the Controller image's `ie-controller bootstrap`
 command with a ServiceAccount and Role that are deleted when it succeeds.
 
-- It creates a Secret that does not exist, and adds keys that are missing. It
-  never changes a key that exists, so upgrades keep the passwords and keys.
+- It creates a Secret that does not exist, and adds keys that are missing, for
+  example for a component that a new chart version connects to NATS. It never
+  changes a key that exists, so upgrades keep the passwords and keys. It runs
+  before NATS restarts, because NATS does not start without a password that its
+  configuration names.
 - The Secrets are **not part of the Helm release**. `helm uninstall` leaves
   them. A reinstall then uses the same passwords and can still read a kept
   NATS volume's origin credentials. Delete them yourself after an uninstall if
@@ -213,10 +219,9 @@ command with a ServiceAccount and Role that are deleted when it succeeds.
   alphanumeric: NATS reads a value that starts with a digit or `-` as a
   number or a date, and does not start.
 
-**To manage them yourself**, create both with the keys above and name them
-(a frontend-only release needs no `appworker` key). `helm install` and
-`helm upgrade` refuse a NATS auth Secret of yours that lacks a key this release's
-NATS needs: add `appworker` to it before upgrading to this version.
+**To manage them yourself**, create both with the keys above and name them. A
+frontend-only release needs no `appworker`, `processor` and `fetcher` key, and a
+backend-only release no `varnish` key.
 
 ```yaml
 controller:
@@ -226,6 +231,17 @@ controller:
 ```
 
 The Job then skips any Secret named here, and is not rendered when both are.
+
+`helm install` and `helm upgrade` refuse a NATS auth Secret of yours that lacks a
+key this release's NATS needs, and name the key. (`helm template` can't read the
+Secret, so it doesn't check.) Before you upgrade to this version, add the keys
+that it lacks, for example:
+
+```bash
+pw() { echo "p$(openssl rand -hex 16)"; }   # starts with a letter
+kubectl -n imageengine patch secret my-nats-auth --type merge -p "{\"stringData\": {
+  \"processor\": \"$(pw)\", \"fetcher\": \"$(pw)\", \"varnish\": \"$(pw)\"}}"
+```
 
 ### Backing up the credential key
 
@@ -295,13 +311,31 @@ Keep that file as safe as the credentials themselves.
   out-of-band jobs in `ie_app_leases` and shares the analysis budget,
   `ie_app_budget`, with the backend. Those two are the only buckets a
   component may write, and neither holds configuration: only the Controller
-  writes configuration. Each role can read only its own replies, so the
+  writes configuration. The processor, the origin fetcher and Varnish may only
+  send [their status](#the-status-of-the-components) and read nothing. Each of the
+  other roles can read only its own replies, so the
   edge, the object storage cache and the app worker can never read origin
   credentials.
 - NATS is reached only inside the cluster, through the `<fullname>-nats`
   ClusterIP Service. Traffic between the components and NATS is not
   encrypted. Where your policy requires encryption inside the cluster, use
   your service mesh.
+
+### The status of the components
+
+Every component sends its status to the Controller through NATS: every 30
+seconds, after each connection, and when it stops. A report says whether the pod is
+ready, which version it is and since when it runs, its CPU and memory, and a few
+numbers such as requests, errors and response times. The Controller's web UI shows
+them, for [the last hour](MONITORING.md#the-controllers-own-view).
+
+- **Nothing depends on it.** A processor, an origin fetcher or a Varnish without
+  NATS starts and works as always. Only its status is missing.
+- **It isn't stored.** A report is a message of a few kilobytes at most, and takes no
+  room on the NATS volume.
+- **These three may only send.** See [SECURITY.md](SECURITY.md#6-what-each-component-may-do-in-nats).
+- **To turn it off** for one of them, set its address to an empty value, for
+  example `IE_PROCESSOR_NATS_URL: ""` under `processor.env`.
 
 ### Purges
 
@@ -360,9 +394,13 @@ All are off by default.
 
 | Value | Effect |
 |---|---|
-| `nats.networkPolicy.enabled` | NATS accepts clients only from this release's Controller, edge, backend, object storage cache and app worker; the cluster port only from its own nodes; metrics only from `nats.networkPolicy.metricsFrom`. |
+| `nats.networkPolicy.enabled` | NATS accepts clients only from this release's own components and its Controller; the cluster port only from its own nodes; metrics only from `nats.networkPolicy.metricsFrom`. |
 | `controller.networkPolicy.enabled` | The Controller's internal port only from this release's edge and backend; metrics only from `controller.networkPolicy.metricsFrom`. |
 | `controller.networkPolicy.egress.enabled` | The Controller may reach DNS, this release's NATS and, with tracing on, the OTLP port. In web-managed mode it may also reach `egress.to` on `egress.ports` (default: anywhere on 443, for the emitter and the ImageEngine API; narrow it to their addresses if your policy needs that). Where a backend runs, it may reach the backend's direct API (port 9190, for Try directives) and your apps, for their manifests and logos and for tests: `egress.apps.to` on `egress.apps.ports` (default: any pod in the cluster, on any port; see [APPS.md](APPS.md#network-policies)). Add other destinations under `egress.extra`. |
+
+**With egress policies of your own,** let every component reach NATS on port 4222:
+the pods with the label `tier: nats`. The processor, the origin fetcher and Varnish
+need it for their status only.
 
 Kubelet probes and `kubectl port-forward` keep working under these policies.
 The [OpenTelemetry egress policy](CUSTOMIZATIONS.md#restricting-otlp-egress-with-a-networkpolicy)
@@ -370,14 +408,36 @@ does not select NATS, which sends no traces.
 
 ## Applying without Helm hooks
 
-Under `helm template | kubectl apply`, and under Argo CD (which runs the hooks
-as PreSync), the bootstrap Job and its RBAC are applied with everything else.
-The pods that use the generated Secrets wait in `ContainerCreating` or
+**A NATS auth Secret of your own isn't checked here.** Argo CD and `helm template`
+render the chart without looking into the cluster, so the chart can't see that a key
+is missing. NATS then waits in `CreateContainerConfigError`, and
+`kubectl describe pod` names the key. The Secret needs:
+
+| Release | Keys |
+|---|---|
+| Every one | `controller`, `edge`, `backend`, `osc` |
+| With the backend stack, also | `appworker`, `processor`, `fetcher` |
+| With the frontend, also | `varnish` |
+
+[The generated Secrets](#the-generated-secrets) says how to add them.
+
+**Argo CD** runs the bootstrap Job and its RBAC in the
+[PreSync phase](https://argo-cd.readthedocs.io/en/stable/user-guide/helm/#helm-hooks),
+before it applies the rest, on every sync. So the generated Secrets are complete when
+the pods start, as with Helm. When the Job fails, the sync stops and nothing else is
+changed. A [selective sync](https://argo-cd.readthedocs.io/en/stable/user-guide/selective_sync/)
+runs no hooks: for an install or an upgrade, sync the whole application.
+
+**`helm template | kubectl apply`** applies the Job and its RBAC with everything
+else. The pods that use the generated Secrets wait in `ContainerCreating` or
 `CreateContainerConfigError` until the Job has created them, then start. Notes:
 
-- The Job's ServiceAccount, Role and RoleBinding are hook resources. Without
-  Helm, nothing deletes them after the Job; delete them yourself, or let the
-  next apply replace them.
+- The processor, the origin fetcher and Varnish don't wait. A pod of theirs that
+  starts before the Job has added its password sends no status until it is
+  restarted. It works normally otherwise.
+- The Job's ServiceAccount, Role and RoleBinding are hook resources, and nothing
+  deletes them after the Job. Delete them yourself, or let the next apply replace
+  them.
 - A finished Job is removed 10 minutes after it completes
   (`ttlSecondsAfterFinished`), so the next apply can create it again. A Job is
   immutable: applying a changed Job while the old one still exists fails until
@@ -414,15 +474,20 @@ What else changes on upgrade:
   StatefulSet are added, with a 2 GiB volume per NATS node. Check that your
   storage class can provision it, also on a frontend-only install, which had
   no volume before.
+- **Every component connects to NATS,** also the processor, the origin fetcher and
+  Varnish, which send [their status](#the-status-of-the-components). If you have
+  NetworkPolicies of your own, allow it.
 - **Outbound traffic.** Only the Controller connects to the emitter and the
   ImageEngine API. Egress rules that allowed the edge, the backend or the
   object storage cache to reach them can be narrowed to the Controller.
-- **Component images.** This chart version needs edge 5, backend 3.2, origin
-  fetcher 1.35, processor 3.34 and object storage cache 5; it pins them. Edge
-  5 is the first that reads its configuration and purges from NATS, and the
-  other four work only with each other. An older component image run with this
-  chart gets no configuration and no purges. These versions exit at start
-  without their NATS address and password, which the chart always sets.
+- **Component images.** This chart version needs edge 5.4.0, Varnish 9.1.1-3,
+  backend 3.4.0, origin fetcher 1.36.0, processor 3.38.0, object storage cache
+  5.2.0 and Controller 1.5.0 or later. It pins them, and they belong together.
+  With an earlier Controller, NATS doesn't start, so the chart refuses it. With an
+  earlier version of another component, its status is missing in the Controller,
+  and depending on the version it gets no configuration and no purges. The edge,
+  the backend and the object storage cache exit at start without their NATS
+  address and password, which the chart always sets.
 - **More CPU for the processor at first.** The caches start mostly empty, and
   Detail AI, new in this version, has no results for any original yet. Let the
   processor autoscale for the first hours, or add replicas; see
@@ -438,13 +503,6 @@ What else changes on upgrade:
   administrative routes (log level, origin return) move from its image port
   (8000) to its metrics port (9464). Nothing calls an app until you register
   one; see [APPS.md](APPS.md).
-- **Going back to an earlier Controller.** Controller 1.3.2 adds a third
-  consumer, `transforms`, to the app job stream and narrows the `jobs`
-  consumer to the jobs it runs. A Controller 1.3.1 or earlier does not become
-  ready beside that consumer: before you roll the Controller image back,
-  remove it (`nats consumer rm IE_APP_JOBS transforms`, as the `controller`
-  NATS user). A Controller 1.4.0 or earlier doesn't know the accounts of apps:
-  after a rollback to one they are lost, and you have to add them again.
 
 ### What you see during the upgrade
 

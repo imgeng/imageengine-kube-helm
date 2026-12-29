@@ -1,0 +1,3 @@
+# The first Controller that generates the NATS password of every component.
+images:
+  controller: "1.5.0"

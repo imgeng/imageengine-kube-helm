@@ -8,18 +8,22 @@ manual step beyond the two prerequisite Secrets (docs/CONTROLLER.md,
 
 The Job runs the Controller image's bootstrap command (ie-controller
 bootstrap; exit codes 0 done, 1 failure, 2 bad configuration, 3 refused by
-the Kubernetes API) before every install and upgrade. It creates a Secret that is absent and adds keys that are
-missing; it never changes a key that exists, so a second upgrade leaves both
-Secrets as they are. The Secrets are not part of the release: helm uninstall
-leaves them, so a reinstall over a kept NATS volume can still decrypt it.
+the Kubernetes API) before every install and upgrade. It creates a Secret that
+is absent and adds keys that are missing, such as the password of a role that a
+chart version adds; it never changes a key that exists, so a second upgrade
+leaves both Secrets as they are. The roles are the ones that the Controller image
+knows, and NATS does not start without the password of a role that its
+configuration names: imageengine.natsRolesController is the first Controller that
+knows them all, and validate-controller.yaml refuses an earlier one. The Secrets are not part of the release: helm uninstall leaves them,
+so a reinstall over a kept NATS volume can still decrypt it.
 
 A Secret named in controller.existingSecrets is the operator's; the Job skips
 it, and runs not at all when both are supplied.
 
-Under helm template | kubectl apply, or Argo CD (which runs these hooks as
-PreSync), the Job is applied with everything else. The pods that use the
-Secrets wait in ContainerCreating or CreateContainerConfigError until the Job
-has created them, then start.
+Argo CD runs these hooks in its PreSync phase, before it applies the rest.
+Under helm template | kubectl apply, the Job is applied with everything else:
+the pods that use the Secrets wait in ContainerCreating or
+CreateContainerConfigError until the Job has created them, then start.
 */ -}}
 {{- $full := include "imageengine.fullname" . }}
 {{- $ctrl := .Values.controller }}

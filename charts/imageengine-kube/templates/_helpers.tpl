@@ -738,11 +738,14 @@ A component's NATS settings: <PREFIX>_NATS_URL, _USER and _PASSWORD. The
 password is the role's own key of the NATS auth Secret and nothing else from
 it. Each var steps aside when the component's env defines it.
 Usage: {{ include "imageengine.natsEnv" (dict "ctx" $ "prefix" "EDGE" "role" "edge" "env" $edgeEnv) | nindent 12 }}
+The Processor, the origin fetcher and Varnish only send their status, so with
+"optional" a missing password never keeps them from starting: without one there
+is no status and nothing else changes.
 */}}
 {{- define "imageengine.natsEnv" -}}
 {{- include "imageengine.derivedEnv" (dict "name" (printf "%s_NATS_URL" .prefix) "value" (include "imageengine.natsUrl" .ctx) "env" .env) }}
 {{- include "imageengine.derivedEnv" (dict "name" (printf "%s_NATS_USER" .prefix) "value" .role "env" .env) }}
-{{- include "imageengine.secretEnv" (dict "name" (printf "%s_NATS_PASSWORD" .prefix) "secret" (include "imageengine.natsAuthSecret" .ctx) "key" .role "env" .env) }}
+{{- include "imageengine.secretEnv" (dict "name" (printf "%s_NATS_PASSWORD" .prefix) "secret" (include "imageengine.natsAuthSecret" .ctx) "key" .role "optional" .optional "env" .env) }}
 {{- end -}}
 
 {{/*
@@ -756,8 +759,9 @@ NATS ConfigMap renders this, and nothing else does.
   kvWrite:   key-value buckets the role gets keys from and writes (create,
              update, delete a key), with no watch
   publish:   plain subjects the role may publish
-Each role subscribes only to its own inbox prefix, _INBOX_<role>.>, so it
-cannot read another role's replies. The controller role is not listed: it
+  sendOnly:  the role may subscribe to nothing
+Every other role subscribes only to its own inbox prefix, _INBOX_<role>.>, so
+it cannot read another role's replies. The controller role is not listed: it
 has full access, because it creates and writes every bucket and stream.
 Keep this in step with imageengine-lib's ielib/configfeed/PERMISSIONS.md.
 */}}
@@ -797,15 +801,33 @@ appworker:
   consumers: {IE_APP_JOBS: [events, jobs, transforms]}
   kvWrite: [ie_app_leases, ie_app_budget]
   publish: ["ie.app.job.>", "ie.status.appworker.*"]
+# These three send their status and need nothing else from NATS: no
+# configuration, no keys, no purges, no JetStream, no inbox (docs/SECURITY.md).
+processor: {sendOnly: true, publish: ["ie.status.processor.*"]}
+fetcher: {sendOnly: true, publish: ["ie.status.fetcher.*"]}
+varnish: {sendOnly: true, publish: ["ie.status.varnish.*"]}
 {{- end -}}
 
 {{/*
 The NATS roles this release's NATS knows, each a key of the NATS auth Secret
-that the NATS pod reads. The app worker's role only where a backend runs.
+that the NATS pod reads. NATS does not start without one of these passwords,
+so a role is here only where its component runs: the app worker's, the
+Processor's and the origin fetcher's with the backend stack, Varnish's with the
+frontend. The bootstrap Job adds missing keys to the generated Secret before
+NATS starts; validate-controller.yaml checks a Secret of the operator's own.
 Usage: {{ range include "imageengine.natsRoleNames" . | splitList " " }}
 */}}
 {{- define "imageengine.natsRoleNames" -}}
-controller edge backend osc{{ if .Values.backendStack.enabled }} appworker{{ end }}
+controller edge backend osc{{ if .Values.backendStack.enabled }} appworker processor fetcher{{ end }}{{ if .Values.frontend.enabled }} varnish{{ end }}
+{{- end -}}
+
+{{/*
+The first Controller whose bootstrap command makes a password for every role in
+natsRoleNames. Raise it with a role that is new there. An earlier one leaves a
+key out of the generated Secret, and NATS does not start.
+*/}}
+{{- define "imageengine.natsRolesController" -}}
+1.5.0
 {{- end -}}
 
 {{/*
@@ -857,7 +879,11 @@ authorization {
         {{ $p | quote }}
 {{- end }}
       ]}
+      {{- if $r.sendOnly }}
+      subscribe: {deny: [">"]}
+      {{- else }}
       subscribe: {allow: [{{ printf "_INBOX_%s.>" $role | quote }}]}
+      {{- end }}
     }}
 {{- end }}
   ]

@@ -1,0 +1,3 @@
+# Neither is a digest without a version.
+images:
+  controller: "latest@sha256:0000000000000000000000000000000000000000000000000000000000000000"

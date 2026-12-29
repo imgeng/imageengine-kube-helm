@@ -3,8 +3,9 @@ name: Chart tests
 # Lints and renders every chart with each value set in tests/values/, checks
 # the renders with kubeconform and scripts/check-render.py, compares them
 # with the golden renders in tests/golden/, and checks that each value set in
-# tests/negative/ is refused. Run locally with `make test`; after an intended
-# change, `make golden` rewrites the golden renders.
+# tests/negative/ is refused and each one in tests/accepted/ is not. Run locally
+# with `make test`; after an intended change, `make golden` rewrites the golden
+# renders.
 
 on:
   pull_request:

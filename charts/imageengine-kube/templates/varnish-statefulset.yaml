@@ -28,6 +28,9 @@ spec:
       labels:
         app: {{ include "imageengine.name" . }}
         tier: varnish
+        # Not in the (immutable) StatefulSet selector; the optional NATS
+        # NetworkPolicy selects on it.
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
       {{- with .Values.varnish.podAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
@@ -174,6 +177,10 @@ spec:
                   resource: requests.cpu
                   divisor: 1m
             {{- end }}
+            # The status that ie-varnish-exporter sends to the Controller through
+            # this release's NATS, as the varnish role (its own key of the NATS
+            # auth Secret only).
+            {{- include "imageengine.natsEnv" (dict "ctx" $ "prefix" "VARNISH" "role" "varnish" "optional" true "env" $varnishEnv) | nindent 12 }}
             {{- include "imageengine.identityEnv" $ | nindent 12 }}
             {{- include "imageengine.derivedEnv" (dict "name" "APP_ENV" "value" (include "imageengine.appEnv" $) "env" $.Values.varnish.env) | nindent 12 }}
             {{- include "imageengine.renderEnv" .Values.varnish.env | nindent 12 }}

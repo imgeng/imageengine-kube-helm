@@ -1,0 +1,7 @@
+# A frontend-only release has a Controller and a NATS of its own.
+images:
+  controller: "1.4.1"
+backendStack:
+  enabled: false
+varnish:
+  ieBackends: "ie-backend.example.com"

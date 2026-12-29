@@ -33,7 +33,20 @@ KV_WRITERS = {
 
 # The component pods of the imageengine-kube chart, by tier label, and the
 # NATS role each connects as.
-COMPONENT_ROLES = {"edge": "edge", "backend": "backend", "object-storage": "osc", "app-worker": "appworker"}
+COMPONENT_ROLES = {
+    "edge": "edge", "backend": "backend", "object-storage": "osc", "app-worker": "appworker",
+    "processor": "processor", "fetcher": "fetcher", "varnish": "varnish",
+}
+
+# The components that only send their status, by tier, with the prefix of their
+# NATS settings. NATS lets them publish ie.status.<role>.* and nothing else, and
+# they start without NATS and without a password.
+STATUS_ONLY = {"processor": "IE_PROCESSOR", "fetcher": "IE_ORIGINFETCHER", "varnish": "VARNISH"}
+
+# The first Controller whose bootstrap command makes a NATS password for each of
+# these roles (imageengine.natsRolesController in the chart). A tag that is not a
+# plain version is not checked.
+BOOTSTRAP_ROLES = (({"processor", "fetcher", "varnish"}, (1, 5, 0)),)
 
 # Each component's required settings: the binary exits at start without them.
 REQUIRED_ENV = {
@@ -376,6 +389,14 @@ def main():
                         problem("%s: %s is %r, not this release's Controller" % (name, e["name"], e.get("value")))
                     if e["name"].endswith("_NATS_USER") and e.get("value") != role:
                         problem("%s: %s is %r, not %r" % (name, e["name"], e.get("value"), role))
+        if tier in STATUS_ONLY:
+            nats_env = {e["name"]: e for c in containers(spec) for e in env_of(c) if "NATS" in e["name"]}
+            want = {STATUS_ONLY[tier] + "_NATS_" + s for s in ("URL", "USER", "PASSWORD")}
+            if set(nats_env) != want:
+                problem("%s: NATS settings %s, want %s" % (name, sorted(nats_env), sorted(want)))
+            ref = ((nats_env.get(STATUS_ONLY[tier] + "_NATS_PASSWORD") or {}).get("valueFrom") or {}).get("secretKeyRef") or {}
+            if ref.get("optional") is not True:
+                problem("%s: a missing password for its status would keep it from starting" % name)
 
         # NATS: passwords as Secret references only.
         if tier == "nats":
@@ -665,6 +686,22 @@ def main():
             if have != wanted:
                 problem("%s: NATS passwords in the environment %s, the configuration names %s" % (d["metadata"]["name"], sorted(have), sorted(wanted)))
 
+        # The bootstrap Job makes the NATS passwords, so its Controller has to know
+        # every role that the NATS configuration names.
+        for d, spec, labels in workloads:
+            if labels.get("app.kubernetes.io/component") != "controller-bootstrap":
+                continue
+            for c in containers(spec):
+                if "--nats-auth-secret" not in (c.get("args") or []):
+                    continue
+                m = re.search(r":v?(\d+)\.(\d+)\.(\d+)(?:@sha256:[0-9a-f]+)?$", c.get("image", ""))
+                version = tuple(int(n) for n in m.groups()) if m else None
+                for roles, first in BOOTSTRAP_ROLES:
+                    named = sorted(r for r in roles if "NATS_PASSWORD_" + r.upper() in wanted)
+                    if named and version and version < first:
+                        problem("%s: Controller %d.%d.%d makes no NATS password for %s; NATS would not start" % (
+                            (d["metadata"]["name"],) + version + (", ".join(named),)))
+
         # Only the Controller writes configuration: no component role may
         # publish to $KV.> except the app worker to its leases bucket (ADR
         # 0036) and the app worker and the backend to the analysis budget
@@ -674,6 +711,16 @@ def main():
             if d.get("kind") != "ConfigMap" or not d["metadata"]["name"].endswith("-nats-config"):
                 continue
             conf = d["data"]["nats.conf"]
+            # The components that only send their status: exactly that, and no
+            # subscription at all.
+            for tier, role in COMPONENT_ROLES.items():
+                m = re.search(r"\{user: %s, password: \$NATS_PASSWORD_%s, permissions: \{(.*?)\n    \}\}" % (role, role.upper()), conf, re.S)
+                if not m:
+                    if any(labels.get("tier") == tier for _, _, labels in workloads):
+                        problem("NATS does not know the role %s" % role)
+                    continue
+                if tier in STATUS_ONLY and re.sub(r"\s+", "", m.group(1)) != 'publish:{allow:["ie.status.%s.*"]}subscribe:{deny:[">"]}' % role:
+                    problem("NATS role %s may do more or less than send its status: %s" % (role, m.group(1).strip()))
             for m in re.finditer(r"\{user: (\w+), password: [^,\n]+, permissions: \{\s*publish: \{allow: \[(.*?)\]\}\s*subscribe: \{allow: \[(.*?)\]\}", conf, re.S):
                 role, pub, sub = m.group(1), re.findall(r'"([^"]+)"', m.group(2)), re.findall(r'"([^"]+)"', m.group(3))
                 for s in pub:
@@ -681,6 +728,20 @@ def main():
                         problem("NATS role %s may publish %s" % (role, s))
                 if sub != ["_INBOX_%s.>" % role]:
                     problem("NATS role %s subscribes to %s, not only its own inbox" % (role, sub))
+
+        # NATS's optional NetworkPolicy lets every component of the release in.
+        for d in docs:
+            if d.get("kind") != "NetworkPolicy" or d["metadata"]["name"] != "%s-nats" % fullname:
+                continue
+            peers = [
+                (p.get("podSelector") or {}).get("matchLabels") or {}
+                for rule in d["spec"].get("ingress") or []
+                if any(port.get("port") == 4222 for port in rule.get("ports") or [])
+                for p in rule.get("from") or []
+            ]
+            for w, _, labels in workloads:
+                if labels.get("tier") in set(COMPONENT_ROLES) | {"controller"} and not any(p and selects(p, labels) for p in peers):
+                    problem("%s: does not admit %s" % (d["metadata"]["name"], w["metadata"]["name"]))
 
     # Each topology uses its own tier's addresses only.
     if args.chart == "imageengine-kube":

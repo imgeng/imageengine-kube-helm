@@ -219,6 +219,23 @@ storage). Useful ones:
 | JetStream storage used | `jetstream_server_total_store_used_bytes` (or the `gnatsd_varz_jetstream_stats_storage` family, depending on the exporter version) |
 | Cluster routes (with 3 nodes) | `gnatsd_varz_routes` |
 
+#### The Controller's own view
+
+The Controller's web UI shows whether every component runs, and a few numbers for each:
+requests, errors, response times, CPU and memory. It needs no Prometheus, so
+it is a good first look at a new installation.
+
+**It doesn't replace Prometheus:**
+
+- It shows the last hour, one point every 30 seconds, from the Controller's memory.
+  When the Controller restarts, the history starts again.
+- It has no alerts. Nobody is told when something breaks.
+- A component that can't reach NATS is missing there, although it may work well.
+
+The numbers come from the same counters as the metrics on this page, so both count the
+same things. The components send them through NATS
+([CONTROLLER.md](CONTROLLER.md#the-status-of-the-components)).
+
 ### Apps
 
 The app worker (`tier="app-worker"`) runs apps' work on stored images, and the

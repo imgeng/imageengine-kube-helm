@@ -20,9 +20,12 @@ spec:
       labels:
         app: {{ include "imageengine.name" . }}
         tier: fetcher
+        # Not in the (immutable) Deployment selector; the optional NATS
+        # NetworkPolicy selects on it.
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
         {{- with .Values.fetcher.podLabels }}
-        {{- if or (hasKey . "app") (hasKey . "tier") }}
-        {{- fail "fetcher.podLabels must not set app or tier: the chart sets them and the Deployment selector depends on them" }}
+        {{- if or (hasKey . "app") (hasKey . "tier") (hasKey . "app.kubernetes.io/instance") }}
+        {{- fail "fetcher.podLabels must not set app, tier or app.kubernetes.io/instance: the chart sets them, and the Deployment selector and the NATS NetworkPolicy depend on them" }}
         {{- end }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -112,6 +115,9 @@ spec:
             {{- include "imageengine.secretEnv" (dict "name" "IE_ORIGINFETCHER_AWS_SECRET_ACCESS_KEY" "secret" "ie-kube-fetcher" "key" "AWS_SECRET" "optional" true "env" $fetcherEnv) | nindent 12 }}
             {{- include "imageengine.secretEnv" (dict "name" "IE_ORIGINFETCHER_WASABI_ACCESS_KEY_ID" "secret" "ie-kube-fetcher" "key" "WASABI_KEY" "optional" true "env" $fetcherEnv) | nindent 12 }}
             {{- include "imageengine.secretEnv" (dict "name" "IE_ORIGINFETCHER_WASABI_SECRET_ACCESS_KEY" "secret" "ie-kube-fetcher" "key" "WASABI_SECRET" "optional" true "env" $fetcherEnv) | nindent 12 }}
+            # The status it sends to the Controller through this release's NATS,
+            # as the fetcher role (its own key of the NATS auth Secret only).
+            {{- include "imageengine.natsEnv" (dict "ctx" $ "prefix" "IE_ORIGINFETCHER" "role" "fetcher" "optional" true "env" $fetcherEnv) | nindent 12 }}
             # Env vars for statistics
             {{- include "imageengine.identityEnv" $ | nindent 12 }}
             {{- include "imageengine.derivedEnv" (dict "name" "IE_ORIGINFETCHER_SENTRY_ENV" "value" (include "imageengine.appEnv" $) "env" $fetcherEnv) | nindent 12 }}

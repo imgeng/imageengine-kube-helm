@@ -492,7 +492,7 @@
         "replicaCount": { "type": "integer", "minimum": 0 },
         "env": { "$ref": "#/definitions/envMap" },
         "podLabels": {
-          "description": "Extra labels on the fetcher pods, added to the chart's app and tier labels (which can't be set here).",
+          "description": "Extra labels on the fetcher pods, added to the chart's app, tier and app.kubernetes.io/instance labels (which can't be set here).",
           "type": "object",
           "additionalProperties": { "type": "string" }
         },

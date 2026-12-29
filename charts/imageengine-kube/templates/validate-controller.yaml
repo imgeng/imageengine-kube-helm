@@ -31,7 +31,7 @@ OSC 5 cleaner has an I/O budget instead.
        pods cannot start. The chart can see the Secret only at install and
        upgrade (lookup); under helm template it is not checked. The generated
        Secret needs nothing here: its bootstrap Job adds missing keys, such as
-       appworker, before the upgrade. */ -}}
+       appworker or processor, before the upgrade. */ -}}
 {{- with dig "existingSecrets" "natsAuth" "" .Values.controller }}
 {{- $secret := lookup "v1" "Secret" $.Release.Namespace . }}
 {{- if $secret }}
@@ -40,7 +40,22 @@ OSC 5 cleaner has an I/O budget instead.
 {{- if not (hasKey (default (dict) $secret.data) .) }}{{ $missing = append $missing . }}{{ end }}
 {{- end }}
 {{- if $missing }}
-{{- fail (printf "\n\nImageEngine: the NATS auth Secret %s (controller.existingSecrets.natsAuth) has no key %s. Add a random password for each (letters and digits, starting with a letter; see docs/CONTROLLER.md, \"The generated Secrets\"), then install or upgrade again. The appworker key is new in chart 1.13.0, for the app worker." . (join ", " $missing)) }}
+{{- fail (printf "\n\nImageEngine: the NATS auth Secret %s (controller.existingSecrets.natsAuth) has no key %s. Add a random password for each (letters and digits, starting with a letter; see docs/CONTROLLER.md, \"The generated Secrets\"), then install or upgrade again. New in chart 1.13.0 are appworker, processor and fetcher, where the backend stack runs, and varnish, where the frontend runs." . (join ", " $missing)) }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- /* The generated NATS auth Secret has a password for each role that the
+       Controller of images.controller knows. An earlier one than the roles need
+       would leave NATS without a password that its configuration names. A tag
+       that is not a plain version (a test build, a digest without a version) is
+       assumed to know them. A Secret of your own is checked above instead. */ -}}
+{{- if not (dig "existingSecrets" "natsAuth" "" .Values.controller) }}
+{{- $tag := toString .Values.images.controller | splitList "@" | first }}
+{{- $needs := include "imageengine.natsRolesController" . }}
+{{- if regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+$" $tag }}
+{{- if semverCompare (printf "<%s" $needs) $tag }}
+{{- fail (printf "\n\nImageEngine: images.controller is %s, and this chart needs Controller %s or later. An earlier one doesn't generate the NATS password of every component, and NATS doesn't start without them. Remove images.controller from your values to run the version that belongs to this chart, or set a later one. See docs/CONTROLLER.md, \"The generated Secrets\"." $tag $needs) }}
 {{- end }}
 {{- end }}
 {{- end }}

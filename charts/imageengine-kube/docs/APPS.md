@@ -735,10 +735,11 @@ The app worker connects to NATS as its own role, `appworker`, with the key
 budget in `ie_app_budget`, and nothing else: no origin configuration or credentials.
 
 - **The generated Secret** (the default): the bootstrap Job adds the `appworker` key
-  before the install or upgrade, and changes no other key. Nothing to do.
+  before the install or upgrade, and changes no key that is there. Nothing to do.
 - **Your own Secret** (`controller.existingSecrets.natsAuth`): add an `appworker` key
   with a random password (letters and digits, starting with a letter) before you
   upgrade. Without the key NATS does not start, so `helm install` and `helm upgrade`
   check the Secret and refuse to go on without it (`helm template` cannot read it, and
   does not check). A frontend-only release needs no
-  `appworker` key.
+  `appworker` key. Other components have new keys, too:
+  [CONTROLLER.md](CONTROLLER.md#the-generated-secrets) lists all of them.

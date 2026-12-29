@@ -1,0 +1,3 @@
+# A tag that isn't a plain version is not checked.
+images:
+  controller: "1.4.2-test-1"

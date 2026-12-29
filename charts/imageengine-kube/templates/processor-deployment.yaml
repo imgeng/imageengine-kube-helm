@@ -23,7 +23,8 @@ spec:
         tier: processor
         # Not in the (immutable) Deployment selector. With app and tier it
         # selects only this release's processors, so an app's NetworkPolicy
-        # can let exactly them call the app (docs/APPS.md).
+        # can let exactly them call the app (docs/APPS.md), and NATS's can let
+        # them send their status.
         app.kubernetes.io/instance: {{ .Release.Name | quote }}
       {{- with .Values.processor.podAnnotations }}
       annotations:
@@ -103,6 +104,9 @@ spec:
             {{- include "imageengine.oscShardEnv" . | nindent 12 }}
             # Secrets
             {{- include "imageengine.derivedEnv" (dict "name" "IE_PROCESSOR_SENTRY_DSN" "value" .Values.sentry.PROCESSOR_DSN "env" $.Values.processor.env) | nindent 12 }}
+            # The status it sends to the Controller through this release's NATS,
+            # as the processor role (its own key of the NATS auth Secret only).
+            {{- include "imageengine.natsEnv" (dict "ctx" $ "prefix" "IE_PROCESSOR" "role" "processor" "optional" true "env" .Values.processor.env) | nindent 12 }}
             # Env vars for statistics
             {{- include "imageengine.identityEnv" $ | nindent 12 }}
             {{- include "imageengine.derivedEnv" (dict "name" "IE_PROCESSOR_SENTRY_ENV" "value" (include "imageengine.appEnv" $) "env" $.Values.processor.env) | nindent 12 }}

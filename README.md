@@ -103,6 +103,7 @@ Every image a chart release deploys must be pinned by digest and cosign-signed:
 4. `make test` lints and renders both charts with each value set in `tests/values/`, validates
    the renders with kubeconform, checks the chart's security invariants
    (`scripts/check-render.py`) and compares them with the golden renders in `tests/golden/`.
+   The value sets in `tests/negative/` must be refused, and those in `tests/accepted/` must not.
    After an intended change, `make golden` rewrites the golden renders; review their diff.
    The "Chart tests" workflow runs the same on every pull request.
 

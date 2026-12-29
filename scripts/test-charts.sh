@@ -10,7 +10,9 @@
 #      against the community CRD catalog, and skipped when not there);
 #   4. scripts/check-render.py: the chart's security and wiring invariants;
 #   5. a comparison with the golden render tests/golden/<chart>/<set>.yaml.
-# Each value set in tests/negative/<chart>/ must make helm template fail.
+# Each value set in tests/negative/<chart>/ must make helm template fail. Each one
+# in tests/accepted/<chart>/ must render and pass check-render.py; it has no golden
+# render, because only the fact that the chart accepts it matters.
 #
 #   scripts/test-charts.sh            run the tests
 #   scripts/test-charts.sh --update   rewrite the golden renders (make golden);
@@ -72,6 +74,20 @@ for chart_dir in charts/*/; do
       head -100 "$tmp/diff.log" >&2
     fi
     if [ "$set_failed" = 0 ]; then echo "ok    $label"; fi
+  done
+
+  for values in "tests/accepted/$chart"/*.yaml; do
+    [ -e "$values" ] || continue
+    set_name=$(basename "$values" .yaml)
+    label="$chart/accepted/$set_name"
+    out="$tmp/$chart-accepted-$set_name.yaml"
+    if ! helm template t "$chart_dir" --namespace ie --kube-version "$kube_version" -f "$values" >"$out" 2>"$tmp/render.log"; then
+      fail "$label: refused, but should have rendered"; cat "$tmp/render.log" >&2
+    elif ! python3 scripts/check-render.py --chart "$chart" --set "$set_name" "$out"; then
+      fail "$label: invariants"
+    else
+      echo "ok    $label"
+    fi
   done
 
   for values in "tests/negative/$chart"/*.yaml; do
