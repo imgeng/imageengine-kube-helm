@@ -184,10 +184,10 @@ An image that is cropped, rotated or gets a border uses the results of its origi
 
 - **Few CPUs, or many pods on a large node:** nothing to do. Detail AI takes the CPUs that image processing leaves free, and an analysis that can't be done in time isn't begun.
 - **Large pods (32 CPUs and more):** raise the memory limit as in the table, so that more new originals can be analyzed side by side.
-- **Many images with the default quality:** watch `imageengine_processor_picture_facts_total` ([MONITORING.md](MONITORING.md)). A high share of `late` and `busy` over hours, not only while the caches fill, means that the processor needs more CPU or replicas.
-- **Turn it off** with `processor.env.IE_PROCESSOR_PICTURE_MODEL: "off"`. Every image then gets the default quality for its width, and the processor needs less CPU for new originals.
-- **Run it in pods of its own:** set `IE_PROCESSOR_PICTURE_MODEL` to the URL of another processor in your cluster that has it as `local`. That makes sense only when the processor's own nodes are short of CPU.
-- **Another model:** mount a folder with its files and name it in `IE_PROCESSOR_PICTURE_MODEL_DIR`. When its version is newer, each known original is analyzed once more. An upgrade to a processor with a newer model does the same.
+- **Many images with the default quality:** watch `imageengine_processor_detail_ai_images_total` ([MONITORING.md](MONITORING.md)). A high share of `late` and `busy` over hours, not only while the caches fill, means that the processor needs more CPU or replicas.
+- **Turn it off** with `processor.env.IE_PROCESSOR_DETAIL_AI: "off"`. Every image then gets the default quality for its width, and the processor needs less CPU for new originals.
+- **Run it in pods of its own:** set `IE_PROCESSOR_DETAIL_AI` to the URL of another processor in your cluster that has it as `local`. That makes sense only when the processor's own nodes are short of CPU.
+- **Another model:** mount a folder with its files and name it in `IE_PROCESSOR_DETAIL_AI_MODEL_DIR`. When its version is newer, each known original is analyzed once more. An upgrade to a processor with a newer model does the same.
 
 ### App worker
 

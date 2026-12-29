@@ -1296,10 +1296,10 @@ processor:
     # "ImageEngine Detail AI"). "local" runs it in this container, on the CPU.
     # "off" turns it off. The URL of another processor that runs it with "local"
     # asks that one.
-    IE_PROCESSOR_PICTURE_MODEL: "local"
+    IE_PROCESSOR_DETAIL_AI: "local"
     # Another model for Detail AI than the one in the image: a folder with its
     # files.
-    # IE_PROCESSOR_PICTURE_MODEL_DIR: /app/models/picture
+    # IE_PROCESSOR_DETAIL_AI_MODEL_DIR: /app/models/picture
     # Choose the format and the encoder's effort by the pixels of the result:
     # AVIF first, JPEG XL where AVIF would darken colored edges, lossless WebP
     # for flat drawings.

@@ -180,7 +180,7 @@ And their own saturation signals:
 | Processor queue | `max(imageengine_processor_queue_utilization_ratio)` | Sustained values near 1 |
 | Processor rejections | `rate(imageengine_processor_queue_full_total[5m])` | Any nonzero rate |
 | Processing p95 | `histogram_quantile(0.95, sum by (le) (rate(imageengine_processor_processing_duration_seconds_bucket[5m])))` | Rising with steady traffic |
-| Images by the results of [ImageEngine Detail AI](SIZING.md#imageengine-detail-ai) | `sum by (result) (rate(imageengine_processor_picture_facts_total[5m]))` | `known` should be most of them once the caches are full. `late` and `busy` had no results in time |
+| Images by the results of [ImageEngine Detail AI](SIZING.md#imageengine-detail-ai) | `sum by (result) (rate(imageengine_processor_detail_ai_images_total[5m]))` | `known` should be most of them once the caches are full. `late` and `busy` had no results in time |
 | OSC disk free | `min by (pod) (imageengine_osc_disk_free_ratio)` | Below 0.1 |
 
 A rising processor queue with steady traffic means the processor needs more CPU or replicas; see [CUSTOMIZATIONS.md](CUSTOMIZATIONS.md#how-do-i-scale-a-component).
@@ -256,7 +256,7 @@ Starting points; tune the thresholds and durations to your traffic.
 | High 5xx ratio | `sum(rate(imageengine_edge_responses_total{code=~"5.."}[5m])) / sum(rate(imageengine_edge_responses_total[5m])) > 0.02` | 10m |
 | Edge near its admission limit | `max(imageengine_edge_inflight_requests / imageengine_edge_concurrency_limit) > 0.8` | 10m |
 | Processor queue full | `rate(imageengine_processor_queue_full_total[5m]) > 0` | 5m |
-| Detail AI fails ([what to do](TROUBLESHOOTING.md#many-images-get-the-default-quality)) | `sum(rate(imageengine_processor_picture_facts_total{result=~"failed\|paused"}[10m])) > 0` | 15m |
+| Detail AI fails ([what to do](TROUBLESHOOTING.md#many-images-get-the-default-quality)) | `sum(rate(imageengine_processor_detail_ai_images_total{result=~"failed\|paused"}[10m])) > 0` | 15m |
 | OSC disk filling | `min(imageengine_osc_disk_free_ratio) < 0.1` | 15m |
 | OSC refusing requests | `sum(rate(imageengine_osc_admission_rejected_total[5m])) > 0` | 10m |
 | Target missing | `up{namespace="imageengine"} == 0` | 5m |
@@ -384,13 +384,13 @@ Exported from `varnishstat` by an exporter inside the Varnish container.
 | `processor_osc_put_queue_max_bytes` | gauge | | Its limit (`IE_OSC_ENQUEUE_MEMORY_IN_MB`) |
 | `processor_osc_put_dropped_total` | counter | | Processed images delivered but not stored, because the queue was full or the OSC shard could not be reached. A steady rise means that the OSC's disk is too slow |
 | `processor_encode_rules_total` | counter | `rule` | Still images by what decided about their format and effort: `none`, `small`, `simple_blocks`, `dark_edges`, `lossless` |
-| `processor_picture_facts_total` | counter | `result` | Images that Detail AI is for, by its results at the encode: `known` (from before), `looked` (analyzed in time), `late`, `busy` (not analyzed, because there was no time for it), `failed`, `paused` (for 10 seconds after a failure) |
-| `processor_picture_letters_total` | counter | `need` | Images with results, by what their text needs: `faint` (text with little contrast), `calm` (text on a calm background) or `none` |
-| `processor_picture_look_wait_seconds` | histogram | | Time that an analysis added to an image |
-| `processor_picture_look_duration_seconds` | histogram | | Time of an analysis, also of one that no image waited for |
-| `processor_picture_facts_stored_total` | counter | `result` | Results of Detail AI written to the OSC: `ok`, `failed` |
-| `processor_picture_model_seconds_total` | counter | | How long Detail AI ran, about its CPU time |
-| `processor_picture_model_runs`, `processor_picture_model_runs_max` | gauge | | Parts of images that Detail AI analyzes at the moment, and at most side by side |
+| `processor_detail_ai_images_total` | counter | `result` | Images that Detail AI is for, by its results at the encode: `known` (from before), `looked` (analyzed in time), `late`, `busy` (not analyzed, because there was no time for it), `failed`, `paused` (for 10 seconds after a failure) |
+| `processor_detail_ai_text_images_total` | counter | `need` | Images with results, by what their text needs: `faint` (text with little contrast), `calm` (text on a calm background) or `none` |
+| `processor_detail_ai_wait_seconds` | histogram | | Time that an analysis added to an image |
+| `processor_detail_ai_duration_seconds` | histogram | | Time of an analysis, also of one that no image waited for |
+| `processor_detail_ai_results_stored_total` | counter | `result` | Results of Detail AI written to the OSC: `ok`, `failed` |
+| `processor_detail_ai_run_seconds_total` | counter | | How long Detail AI ran, about its CPU time |
+| `processor_detail_ai_runs`, `processor_detail_ai_runs_max` | gauge | | Parts of images that Detail AI analyzes at the moment, and at most side by side |
 
 ### Apps
 

@@ -75,7 +75,7 @@ Note: **none of the chart's components set a CPU limit** by default — only CPU
 
 ## How do I tune ImageEngine Detail AI, or turn it off?
 
-Detail AI is on by default and needs no setup. `processor.env.IE_PROCESSOR_PICTURE_MODEL: "off"` turns it off; every image then gets the default quality for its width. [SIZING.md](SIZING.md#imageengine-detail-ai) explains what it does, what it costs and how to give it more CPU and memory.
+Detail AI is on by default and needs no setup. `processor.env.IE_PROCESSOR_DETAIL_AI: "off"` turns it off; every image then gets the default quality for its width. [SIZING.md](SIZING.md#imageengine-detail-ai) explains what it does, what it costs and how to give it more CPU and memory.
 
 ## How do I make the OSC bigger or use a specific storage class?
 

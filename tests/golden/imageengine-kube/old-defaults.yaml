@@ -1408,6 +1408,8 @@ spec:
             
             - name: IE_PROCESSOR_AVIF_TEXTURE
               value: "true"
+            - name: IE_PROCESSOR_DETAIL_AI
+              value: "local"
             - name: IE_PROCESSOR_ENCODE_BY_CONTENT
               value: "true"
             - name: IE_PROCESSOR_HTTP_READ_TIMEOUT
@@ -1416,8 +1418,6 @@ spec:
               value: "16m"
             - name: IE_PROCESSOR_MALLOC
               value: "tcmalloc"
-            - name: IE_PROCESSOR_PICTURE_MODEL
-              value: "local"
             - name: IE_PROCESSOR_PROCESSINGTHREADS_PER_CORE
               value: "1.2"
             - name: IE_PROCESSOR_STATSD_ENABLE

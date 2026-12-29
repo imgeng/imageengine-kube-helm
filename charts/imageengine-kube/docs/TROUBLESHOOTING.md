@@ -444,13 +444,13 @@ See [SIZING.md](SIZING.md) for why processor saturation is the most common bottl
 
 ## Many images get the default quality
 
-**Symptom:** `imageengine_processor_picture_facts_total` has a high share of `late`, `busy`, `failed` or `paused`. These images are delivered and cached as usual, but without the results of [ImageEngine Detail AI](SIZING.md#imageengine-detail-ai).
+**Symptom:** `imageengine_processor_detail_ai_images_total` has a high share of `late`, `busy`, `failed` or `paused`. These images are delivered and cached as usual, but without the results of [ImageEngine Detail AI](SIZING.md#imageengine-detail-ai).
 
 **Fix**, by `result`:
 
 - **`late` and `busy`** while the caches fill (after an install, an upgrade or a purge of everything) are normal, and go down as the originals become known. When they stay high for hours, the processor needs more CPU: raise `processor.autoscaling.maxReplicas` or add replicas.
-- **`failed` and `paused`:** Detail AI could not run. The processor's log says why. With `IE_PROCESSOR_PICTURE_MODEL` set to a URL, check that the processor there is up.
-- **The metric is missing:** Detail AI is `off`, or its files could not be read, for example after a change of `IE_PROCESSOR_PICTURE_MODEL_DIR`. When it starts, the processor logs the name and version of the model:
+- **`failed` and `paused`:** Detail AI could not run. The processor's log says why. With `IE_PROCESSOR_DETAIL_AI` set to a URL, check that the processor there is up.
+- **The metric is missing:** Detail AI is `off`, or its files could not be read, for example after a change of `IE_PROCESSOR_DETAIL_AI_MODEL_DIR`. When it starts, the processor logs the name and version of the model:
   ```bash
   kubectl logs -n imageengine deploy/imageengine-kube-processor | grep ImageEngineNet
   ```
