@@ -26,7 +26,7 @@ annotations:
     url: https://kube.imageengine.io/pubkey.asc
   artifacthub.io/changes: |
     - kind: added
-      description: "The ImageEngine Controller (Controller 1.4.0) and its NATS now run in every installation (full, frontend-only and backend-only). The Controller is the deployment's one source of configuration: it takes engine settings, WAF, origin configuration and purges from the ImageEngine Control Panel (web-managed, the default) or from you (controller.mode: unmanaged, for air-gapped installs) and hands them to the edge, the backend and the object storage cache over NATS. See docs/CONTROLLER.md."
+      description: "The ImageEngine Controller (Controller 1.4.1) and its NATS now run in every installation (full, frontend-only and backend-only). The Controller is the deployment's one source of configuration: it takes engine settings, WAF, origin configuration and purges from the ImageEngine Control Panel (web-managed, the default) or from you (controller.mode: unmanaged, for air-gapped installs) and hands them to the edge, the backend and the object storage cache over NATS. See docs/CONTROLLER.md."
     - kind: added
       description: "New requirement: NATS needs a 2Gi persistent volume (nats.persistence) in every topology, frontend-only included, which had none before."
     - kind: changed
@@ -36,7 +36,7 @@ annotations:
     - kind: added
       description: "The Controller's REST API, web UI and MCP endpoint listen on the pod's loopback address only; reach them with kubectl port-forward deploy/<release>-imageengine-kube-controller 8080:8080. Each can be turned off (controller.interfaces), and the MCP endpoint can be made read-only."
     - kind: changed
-      description: "Component images: edge 5.3.0, Varnish 9.1.1-2, backend 3.3.0, origin fetcher 1.35.3, processor 3.37.0, object storage cache 5.1.0 and Controller 1.4.0. Use them together: with an earlier version of one of them, a purge can miss images, the quality of the images is not right, or ImageEngine Detail AI stays off. Object storage cache 5 works only with backend 3.2, origin fetcher 1.35 and processor 3.34 or later, and they only with it, so don't mix them with earlier versions. No edge before 5.0.0 works with this chart: it is the first that takes its configuration and purges from the Controller over NATS."
+      description: "Component images: edge 5.3.0, Varnish 9.1.1-2, backend 3.3.2, origin fetcher 1.35.3, processor 3.37.1, object storage cache 5.1.0 and Controller 1.4.1. Use them together: with an earlier version of one of them, a purge can miss images, the quality of the images is not right, or ImageEngine Detail AI stays off. Object storage cache 5 works only with backend 3.2, origin fetcher 1.35 and processor 3.34 or later, and they only with it, so don't mix them with earlier versions. No edge before 5.0.0 works with this chart: it is the first that takes its configuration and purges from the Controller over NATS."
     - kind: added
       description: "URL compatibility: an engine can keep serving the image URLs of Cloudflare, Cloudinary, Adobe Scene7, ImageKit, Akamai, Fastly or imgix, so that a site can move to ImageEngine without changing its pages. Turn a provider on in the Controller, on the engine's Compatibility tab. It needs an unmanaged Controller. EDGE_WAF_REWRITE_MAX_MODE caps it together with the URL rewrites."
     - kind: changed
