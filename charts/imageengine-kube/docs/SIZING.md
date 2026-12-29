@@ -1,6 +1,6 @@
 # Sizing
 
-Three rough deployment tiers and starting-point footprints. **These are starting points to benchmark from, not throughput contracts or platform ceilings.** Chart defaults are a compact evaluation footprint; high-traffic deployments intentionally override them. This guide is synchronized with the chart 1.10.0 `values.yaml`; verify the defaults for the version you install. Real throughput depends heavily on:
+Three rough deployment tiers and starting-point footprints. **These are starting points to benchmark from, not throughput contracts or platform ceilings.** Chart defaults are a compact evaluation footprint; high-traffic deployments intentionally override them. This guide is synchronized with the chart 1.13.0 `values.yaml`; verify the defaults for the version you install. Real throughput depends heavily on:
 
 - Image sizes and formats coming from your origins.
 - The mix of transformations being requested.
@@ -118,7 +118,7 @@ See [CUSTOMIZATIONS.md](CUSTOMIZATIONS.md#how-do-i-scale-a-component) and `varni
 
 **What it does:** Request orchestrator. For each request the edge can't satisfy from Varnish, the backend decides what's needed: serve a processed variant from OSC, transform an existing origin image via the processor, fetch a fresh origin image via the fetcher, etc. It then dispatches to those components and **buffers the in-flight image bytes in memory** as they move between layers.
 
-**How it scales:** **RAM-heavy** because it holds full image bodies in memory while orchestrating. Under-provisioning backend memory shows up as OOM-kills exactly when traffic spikes — the worst possible time. The defaults already set a generous 6 GiB limit; keep that headroom and only trim if you've measured.
+**How it scales:** **RAM-heavy** because it holds full image bodies in memory while orchestrating. Under-provisioning backend memory shows up as OOM-kills exactly when traffic spikes — the worst possible time. The default limit of 2 GiB suits an evaluation; raise it for production traffic and large originals, and trim it only if you've measured.
 
 The backend supports HPA on CPU, but in practice memory pressure shows up before CPU pressure on this component.
 
@@ -150,7 +150,7 @@ ImageEngine Detail AI mimics human vision: it finds the details that people woul
 
 People notice lost detail very differently from machines. A photo of a forest can lose a lot of detail in its leaves, and hardly anyone notices. Put a sign in the same forest, and everybody sees when its text gets blurry. Skin, cloth and wood are like the sign: they soon look like plastic. A machine that only counts differences rates all of these alike.
 
-**What it does:** A small neural network in the processor analyzes the resized image: how easily compression would remove its fine texture (skin, cloth, wood, sand), and where it has text that compression would damage. The processor then gives a sensitive image more quality and a calm one less. Both text and lower quality for calm images count in AVIF only.
+**What it does:** A small neural network in the processor analyzes the resized image: how easily compression would remove its fine texture (skin, cloth, wood, sand), and where it has text that compression would damage. The processor then gives a sensitive image more quality and a calm one less. Its results for text, and the lower quality for calm images, apply to AVIF only.
 
 Detail AI creates no images and changes none: its answer is a few numbers, and the processor decides with them. It is part of the processor, not an [app](APPS.md), and needs no setup.
 

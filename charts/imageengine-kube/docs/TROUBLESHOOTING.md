@@ -421,15 +421,13 @@ processor:
     targetCPUUtilizationPercentage: 80
 ```
 
-…or give each pod more CPU headroom:
+…or reserve more CPU for each pod. Leave out a CPU limit: it would lower the number of images that a pod processes at once ([SIZING.md](SIZING.md)):
 
 ```yaml
 processor:
   resources:
     requests:
       cpu: "2"
-    limits:
-      cpu: "4"
 ```
 
 If you have spare CPU per pod but throughput is still low, raise the per-core thread count:
