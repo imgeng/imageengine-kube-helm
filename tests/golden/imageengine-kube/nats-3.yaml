@@ -618,12 +618,12 @@ spec:
                   key: appworker
             # Apps with an account (docs/APPS.md): the keys that encrypt their
             # credentials, where an app trades the ticket of a call for its
-            # key, and the keys you mount yourself.
+            # key, and the keys you mount yourself. Under the backend's names.
             
-            - name: IE_APPWORKER_CREDENTIAL_KEYS_DIR
+            - name: IE_BACKEND_CREDENTIAL_KEYS_DIR
               value: "/etc/imageengine/credential-keys"
             
-            - name: IE_APPWORKER_APP_CREDENTIALS_URL
+            - name: IE_BACKEND_APP_CREDENTIALS_URL
               value: "http://t-imageengine-kube-backend-direct.ie.svc:9190/api/v1/app-credentials"
             
             - name: IE_APPWORKER_METRICS_ADDR

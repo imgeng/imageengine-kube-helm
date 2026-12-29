@@ -1086,8 +1086,8 @@ appWorker:
   # (docs/APPS.md, "Settings"). The chart sets IE_APPWORKER_NATS_URL,
   # IE_APPWORKER_NATS_USER (appworker), IE_APPWORKER_NATS_PASSWORD (the
   # appworker key of the NATS auth Secret only), IE_APPWORKER_METRICS_ADDR
-  # (0.0.0.0:9464), IE_APPWORKER_CREDENTIAL_KEYS_DIR,
-  # IE_APPWORKER_APP_CREDENTIALS_URL (docs/APPS.md, "Apps with an account"),
+  # (0.0.0.0:9464), IE_BACKEND_CREDENTIAL_KEYS_DIR and
+  # IE_BACKEND_APP_CREDENTIALS_URL (docs/APPS.md, "Apps with an account"),
   # OSCCLIENT_SRV_NAME, OSCCLIENT_HASH, IE_PROCESSOR_URL and
   # the identity (ENVIRONMENT, HOST_ID, ...); IE_APPWORKER_SENTRY_DSN comes
   # from sentry.BACKEND_DSN and IE_APPWORKER_SENTRY_ENV from

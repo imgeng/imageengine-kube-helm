@@ -43,9 +43,9 @@ REQUIRED_ENV = {
     "app-worker": ["IE_APPWORKER_NATS_URL", "IE_APPWORKER_NATS_PASSWORD", "IE_PROCESSOR_URL", "OSCCLIENT_SRV_NAME"],
 }
 # The pods that work with the accounts of apps (docs/APPS.md), by the prefix of
-# their settings: each opens and seals with the credential keys, tells an app
+# these settings (the app worker reads them under the backend's names): each opens and seals with the credential keys, tells an app
 # where to get its key, and mounts the keys the operator supplies.
-APP_CREDENTIAL_PREFIXES = {"controller": "IE_CONTROLLER", "backend": "IE_BACKEND", "app-worker": "IE_APPWORKER"}
+APP_CREDENTIAL_PREFIXES = {"controller": "IE_CONTROLLER", "backend": "IE_BACKEND", "app-worker": "IE_BACKEND"}
 # The values key of each component tier, as imageengine.removedEnv names it.
 VALUES_KEY = {"edge": "edge", "backend": "backend", "object-storage": "objectStorageCache", "app-worker": "appWorker"}
 # The component tiers each topology runs (by test value set; any other set
@@ -74,7 +74,6 @@ APPWORKER_SETTINGS = {
     "IE_APPWORKER_TRANSFORM_CONCURRENCY", "IE_APPWORKER_TRANSFORM_TIMEOUT_MAX",
     "IE_APPWORKER_TRANSFORM_RESPONSE_MAX_BYTES", "IE_APPWORKER_MAX_PIXELS",
     "IE_APPWORKER_FAILURE_TTL", "IE_APPWORKER_MAX_CALLS_PER_APP",
-    "IE_APPWORKER_CREDENTIAL_KEYS_DIR", "IE_APPWORKER_APP_CREDENTIALS_DIR", "IE_APPWORKER_APP_CREDENTIALS_URL",
 }
 # The object storage cache client's settings, which the app worker takes from
 # the backend.

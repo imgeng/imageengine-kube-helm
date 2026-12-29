@@ -626,6 +626,8 @@ The app worker is scraped like every other pod (`tier="app-worker"`; see
 | `imageengine_processor_hook_duration_seconds` | `app_id`, `stage` | |
 | `imageengine_backend_app_events_total` | `engine`, `result` | Stored images announced to the app worker: `published`, `refused`, `error` |
 | `imageengine_backend_app_transform_jobs_total` | `engine`, `app_id`, `result` | Out-of-band jobs queued: `published`, `refused`, `error`, `suppressed` |
+| `imageengine_backend_app_unusable_hooks_total` | `app_id`, `outcome`, `reason` | Apps that a request needed and that could not be called. `reason="credentials"`: the [account](#apps-with-an-account) is missing, blocked or not approved. `outcome`: `failed` or `skipped` |
+| `imageengine_backend_app_credential_exchanges_total` | `result` | Tickets that apps traded for keys: `ok`, `invalid` (expired or not ours), `refused` (the account was deleted or blocked since), `unavailable` (the key could not be read) |
 | `imageengine_backend_app_stand_ins_total` | `reason` | Images served without a step that is not made yet |
 
 **Alert on dropped jobs**: an app that gave up on an image after every retry. The
@@ -648,8 +650,8 @@ changed in each component's `env` map.
 | Component | Setting | Default | |
 |---|---|---|---|
 | Backend | `IE_BACKEND_DIRECT_BIND_HOSTPORT` | `0.0.0.0:9190` | Set by the chart |
-| Backend, app worker, Controller | `IE_BACKEND_APP_CREDENTIALS_URL`, `IE_APPWORKER_APP_CREDENTIALS_URL`, `IE_CONTROLLER_APP_CREDENTIALS_URL` | `http://<release>-backend-direct.<namespace>.svc:9190/api/v1/app-credentials` | Where an app gets its key. Set by the chart |
-| Backend, app worker, Controller | `IE_BACKEND_APP_CREDENTIALS_DIR`, `IE_APPWORKER_APP_CREDENTIALS_DIR`, `IE_CONTROLLER_APP_CREDENTIALS_DIR` | `/etc/imageengine/app-credentials` | [Keys from a Secret](#keys-from-a-secret). Set by the chart with `controller.appCredentialsSecret` |
+| Backend, app worker, Controller | `IE_BACKEND_APP_CREDENTIALS_URL` (also for the app worker), `IE_CONTROLLER_APP_CREDENTIALS_URL` | `http://<release>-backend-direct.<namespace>.svc:9190/api/v1/app-credentials` | Where an app gets its key. Set by the chart |
+| Backend, app worker, Controller | `IE_BACKEND_APP_CREDENTIALS_DIR` (also for the app worker), `IE_CONTROLLER_APP_CREDENTIALS_DIR` | `/etc/imageengine/app-credentials` | [Keys from a Secret](#keys-from-a-secret). Set by the chart with `controller.appCredentialsSecret` |
 | Backend | `IE_BACKEND_UPLOAD_MAX_BYTES` | `209715200` (200 MiB) | The largest upload |
 | Backend | `IE_BACKEND_UPLOAD_MAX_CONCURRENT` | `16` | Uploads running at once, as long as there is memory for them; each is held in memory. Over it an upload is answered 503 with `Retry-After` |
 | Backend | `IE_PROCESSOR_JOB_TIMEOUT` | `900s` | How long an upload waits for its job. The chart copies `processor.env`'s value unless `backend.env` sets its own |
@@ -667,7 +669,7 @@ changed in each component's `env` map.
 | Object storage cache | `OSC_STEPSNAPSHOT_MAX_BYTES` | `1048576` (1 MiB) | The largest input snapshot (metadata and directives) of an [out-of-band step](#out-of-band-steps) |
 | Controller | `IE_CONTROLLER_APP_JOBS_MAX_BYTES` | `67108864` (64 MiB, chart) | The app job stream in NATS |
 | App worker | `IE_APPWORKER_NATS_URL`, `IE_APPWORKER_NATS_USER`, `IE_APPWORKER_NATS_PASSWORD` | This release's NATS, user `appworker` | Set by the chart (the password is the `appworker` key of the NATS auth Secret) |
-| App worker | `IE_APPWORKER_CREDENTIAL_KEYS_DIR` | `/etc/imageengine/credential-keys` | Set by the chart: the credential-key Secret, which opens the keys of apps |
+| App worker | `IE_BACKEND_CREDENTIAL_KEYS_DIR` | `/etc/imageengine/credential-keys` | Set by the chart: the credential-key Secret, which opens the keys of apps. The app worker does not start without it |
 | App worker | `IE_APPWORKER_METRICS_ADDR` | `0.0.0.0:9464` | Set by the chart. `/metrics`, `/api/v1/health` (readiness: 503 until the app lists have loaded from NATS) and `/api/v1/live` (liveness) |
 | App worker | `IE_APPWORKER_LOGLEVEL` | `info` | |
 | App worker | `IE_APPWORKER_CONCURRENCY` | `8` | Analysis jobs one pod runs at once |

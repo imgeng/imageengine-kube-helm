@@ -142,9 +142,9 @@ spec:
             {{- include "imageengine.natsEnv" (dict "ctx" $ "prefix" "IE_APPWORKER" "role" "appworker" "env" $env) | nindent 12 }}
             # Apps with an account (docs/APPS.md): the keys that encrypt their
             # credentials, where an app trades the ticket of a call for its
-            # key, and the keys you mount yourself.
-            {{- include "imageengine.derivedEnv" (dict "name" "IE_APPWORKER_CREDENTIAL_KEYS_DIR" "value" "/etc/imageengine/credential-keys" "env" $env) | nindent 12 }}
-            {{- include "imageengine.appCredentialsEnv" (dict "ctx" $ "prefix" "IE_APPWORKER" "env" $env) | nindent 12 }}
+            # key, and the keys you mount yourself. Under the backend's names.
+            {{- include "imageengine.derivedEnv" (dict "name" "IE_BACKEND_CREDENTIAL_KEYS_DIR" "value" "/etc/imageengine/credential-keys" "env" $env) | nindent 12 }}
+            {{- include "imageengine.appCredentialsEnv" (dict "ctx" $ "prefix" "IE_BACKEND" "env" $env) | nindent 12 }}
             {{- include "imageengine.derivedEnv" (dict "name" "IE_APPWORKER_METRICS_ADDR" "value" "0.0.0.0:9464" "env" $env) | nindent 12 }}
             # The object storage cache (the origin image, and where an app's
             # answer is written) and the Processor (conversions for apps),
