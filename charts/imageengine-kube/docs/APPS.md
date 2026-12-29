@@ -335,7 +335,7 @@ to lowercase letters, digits and `-`, starting with a letter:
 
 ```bash
 kubectl -n imageengine create secret generic imageengine-app-keys \
-  --from-file=catalog-fashn=./catalog-fashn.key
+  --from-file=catalog-images=./catalog-images.key
 ```
 
 ```yaml
@@ -347,6 +347,10 @@ The chart mounts the Secret into the Controller, the backend and the app worker.
 Controller, add an account and choose the entry instead of entering a key. A changed
 entry counts as soon as the kubelet has updated the mounted file, usually within a
 minute.
+
+A Secret or an entry that is missing keeps no pod from starting. An account that uses it is
+shown as unavailable, and its app isn't called until the entry is there. So check the name
+when an account that worked is suddenly unavailable.
 
 ### What to back up
 

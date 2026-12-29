@@ -351,6 +351,9 @@ def main():
             app_keys = names.get(mounts.get(own_env.get(prefix + "_APP_CREDENTIALS_DIR")))
             if app_keys != ("my-app-keys" if args.set == "unmanaged" else None):
                 problem("%s: mounts the keys of apps from %r" % (name, app_keys))
+            for v in spec.get("volumes") or []:
+                if v["name"] == "app-credentials" and v["secret"].get("optional") is not True:
+                    problem("%s: a missing Secret with the keys of apps would keep it from starting" % name)
 
         # Each component gets only its own NATS password.
         if tier in COMPONENT_ROLES:

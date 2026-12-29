@@ -720,6 +720,7 @@ spec:
         - name: app-credentials
           secret:
             secretName: my-app-keys
+            optional: true
 ---
 # Source: imageengine-kube/templates/backend-deployment.yaml
 # ImageEngine Kube Backend Deployment
@@ -919,6 +920,7 @@ spec:
         - name: app-credentials
           secret:
             secretName: my-app-keys
+            optional: true
 ---
 # Source: imageengine-kube/templates/controller-deployment.yaml
 # The ImageEngine Controller (docs/CONTROLLER.md): the one place this
@@ -1144,6 +1146,7 @@ spec:
         - name: app-credentials
           secret:
             secretName: my-app-keys
+            optional: true
 ---
 # Source: imageengine-kube/templates/edge-deployment.yaml
 # ImageEngine Kube Edge Proxy Deployment

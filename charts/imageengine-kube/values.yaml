@@ -502,9 +502,10 @@ controller:
   # - origin-credentials-example
   # Optional: an existing Secret with keys for the accounts of apps, instead of
   # entering them in the Controller. Each of its keys is one API key; its name,
-  # such as catalog-fashn, is what you choose in the Controller. It is mounted
+  # such as catalog-images, is what you choose in the Controller. It is mounted
   # into the Controller, the backend and the app worker, at
-  # /etc/imageengine/app-credentials. See docs/APPS.md, "Apps with an account".
+  # /etc/imageengine/app-credentials; a Secret that is missing gives no keys and
+  # keeps no pod from starting. See docs/APPS.md, "Apps with an account".
   appCredentialsSecret: ""
   # The chart generates two Secrets on install and upgrade (see
   # docs/CONTROLLER.md, "The generated Secrets"). To manage them yourself

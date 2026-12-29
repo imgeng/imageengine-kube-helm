@@ -673,7 +673,9 @@ http://{{ include "imageengine.fullname" . }}-backend-direct.{{ .Release.Namespa
 {{/*
 The keys of apps that you mount yourself (controller.appCredentialsSecret), for
 the three pods that read them: the Controller, the backend and the app worker.
-The setting, the mount and the volume; nothing without the Secret.
+The setting, the mount and the volume; nothing without the Secret. The volume
+is optional: a Secret that is missing means no mounted keys, not pods that
+can't start.
 Usage: {{ include "imageengine.appCredentialsEnv" (dict "ctx" $ "prefix" "IE_BACKEND" "env" $env) | nindent 12 }}
 */}}
 {{- define "imageengine.appCredentialsEnv" -}}
@@ -696,6 +698,7 @@ Usage: {{ include "imageengine.appCredentialsEnv" (dict "ctx" $ "prefix" "IE_BAC
 - name: app-credentials
   secret:
     secretName: {{ . }}
+    optional: true
 {{- end }}
 {{- end -}}
 
