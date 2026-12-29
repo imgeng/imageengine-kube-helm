@@ -292,8 +292,10 @@ new account, purge the engine: in the web UI, or with `ie-controller purge <engi
 goes for what an app has found out about a stored original, such as the labels of a classifier.
 
 **An approval is for an account and for the app's address.** When a registration gets another
-host or port, however that happens, no key goes to the new address before you have approved it
-for the engine.
+host or port, however that happens, the key isn't used there for images, a status or an action
+before you have approved it for the engine. A **test** is the one exception: it may run before
+the approval, and it sends the key to the address that the page shows. So look at the address
+before you start one.
 
 **Some apps need no key.** An app on AWS can use the role of its pod. The Controller then
 shows **Managed by the workload**: give the app's ServiceAccount the role, and choose that

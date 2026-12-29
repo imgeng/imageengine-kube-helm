@@ -248,8 +248,10 @@ keys of [apps with an account](APPS.md#apps-with-an-account).
   time limits at most about 15 minutes, or 30 for an out-of-band step. An account that you
   delete or block gives no key any more, whatever ticket an app still has, and an app keeps a
   key for a minute at most.
-- **An app that moves gets no key at first.** An approval is for the account and for the app's
-  address. When a registration gets another host or port, each engine needs a new approval.
+- **An app that moves has to be approved again.** An approval is for the account and for the
+  app's address. When a registration gets another host or port, no call for an image, a status
+  or an action takes the key there before each engine has a new approval. The one exception is
+  a test, which a person starts in the Controller: it may run before the approval.
 
 What this does not protect from:
 
@@ -263,6 +265,8 @@ What this does not protect from:
   traffic between ImageEngine and an app can use a ticket until it expires. Use
   NetworkPolicies ([APPS.md](APPS.md#network-policies)) and, where your policy requires
   encryption inside the cluster, your service mesh.
-- **Whoever can forward a port to the Controller's pod decides** which app gets a key and at
-  which address, because the same person can also approve a new address. Control that with
-  Kubernetes RBAC on `pods/portforward`.
+- **Whoever may use the Controller can send a key to an address of their choice:** they can
+  change the address of an app, and then start a test or approve the new address. So give access to the
+  Controller only to people who may have the keys: control it with Kubernetes RBAC on
+  `pods/portforward` and `pods/exec`. An agent that uses the MCP endpoint can change an
+  address, too, but it can't start a test or approve. Look at the address before you do either.
