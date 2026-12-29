@@ -150,7 +150,7 @@ ImageEngine Detail AI mimics human vision: it finds the details that people woul
 
 People notice lost detail very differently from machines. A photo of a forest can lose a lot of detail in its leaves, and hardly anyone notices. Put a sign in the same forest, and everybody sees when its text gets blurry. Skin, cloth and wood are like the sign: they soon look like plastic. A machine that only counts differences rates all of these alike.
 
-**What it does:** A small neural network in the processor analyzes the resized image: how easily compression would remove its fine texture (skin, cloth, wood, sand), and where it has text that compression would damage. The processor then gives a sensitive image more quality and a calm one less. Its results for text, and the lower quality for calm images, apply to AVIF only.
+**What it does:** `ImageEngineNetCompV4-Nano-TextV2-Nano`, a neural network with only 1.9 million parameters, analyzes the resized image in the processor: how easily compression would remove its fine texture (skin, cloth, wood, sand), and where it has text that compression would damage. The processor then gives a sensitive image more quality and a calm one less. Its results for text, and the lower quality for calm images, apply to AVIF only.
 
 Detail AI creates no images and changes none: its answer is a few numbers, and the processor decides with them. It is part of the processor, not an [app](APPS.md), and needs no setup.
 
