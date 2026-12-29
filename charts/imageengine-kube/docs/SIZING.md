@@ -142,27 +142,35 @@ Useful tunables when CPU is plentiful but throughput is low: `IE_PROCESSOR_PROCE
 
 **Defaults:** 2 replicas; **2400 MiB memory / 800m CPU** requests, **6 GiB memory limit** per pod. CPU HPA is available but off by default (`maxReplicas: 16` unless overridden).
 
-**New originals cost more than known ones.** The first time an original is delivered wider than 600 pixels, the ImageEngine AI Model looks at it (next section). So the processor needs the most CPU when the caches are empty: after an installation, after a purge of everything, or when new shards start. An HPA covers that: let it scale up for these hours, and down again afterwards.
+**New originals cost more than known ones.** The first time an original is delivered wider than 600 pixels, ImageEngine Detail AI analyzes it (next section). So the processor needs the most CPU when the caches are empty: after an installation, after a purge of everything, or when new shards start. The processor's HPA (off by default) covers that: let it scale up for these hours, and down again afterwards.
 
-### ImageEngine AI Model
+### ImageEngine Detail AI
 
-**What it does:** A small neural network in the processor looks at a picture and says how easily its faint texture (skin, cloth, wood, sand) gets lost, and where it has letters that compression would damage. The processor then gives a sensitive picture more quality and a calm one less. The model makes no pictures and changes none: its answer is a few numbers.
+ImageEngine Detail AI mimics human vision: it finds the details that people would notice losing, such as text and fine texture, and gives each image the quality it needs to keep them.
+
+People notice lost detail very differently from machines. A photo of a forest can lose a lot of detail in its leaves, and hardly anyone notices. Put a sign in the same forest, and everybody sees when its text gets blurry. Skin, cloth and wood are like the sign: they soon look like plastic. A machine that only counts differences rates all of these alike.
+
+**What it does:** A small neural network in the processor analyzes the resized image: how easily compression would remove its fine texture (skin, cloth, wood, sand), and where it has text that compression would damage. The processor then gives a sensitive image more quality and a calm one less. Both text and lower quality for calm images count in AVIF only.
+
+Detail AI creates no images and changes none: its answer is a few numbers, and the processor decides with them. It is part of the processor, not an [app](APPS.md), and needs no setup.
 
 | | |
 |---|---|
-| Name | `ImageEngineNetCompV4-Nano-TextV2-Nano`. The exact version is in the labels `io.imageengine.model.name`, `.digest` and `.created` of the processor image, and in the processor's log at the start |
+| Model | `ImageEngineNetCompV4-Nano-TextV2-Nano`. The exact version is in the labels `io.imageengine.model.name`, `.digest` and `.created` of the processor image, and in the processor's log at the start |
 | Kind | Convolutional neural network with 1.9 million parameters |
-| Input | Up to six parts of 512x512 pixels of the resized picture |
-| Output | A rank for faint texture, and the height, contrast and place of letters |
-| Looks at | Still pictures delivered wider than 600 pixels in a format with a quality. Once for each original and range of widths, three times at most |
+| Input | Up to six parts of 512x512 pixels of the resized image |
+| Output | A rank for fine texture, and the height, contrast and place of text |
+| Analyzes | Still images delivered wider than 600 pixels in a format with a quality setting, such as AVIF, WebP, JPEG and JPEG XL. Once for each original and range of widths, three times at most |
 | Runs on | The CPU, inside the processor's container, on amd64 and arm64. It needs no GPU |
 | Size | 8 MB (amd64) or 4 MB (arm64), part of the processor image |
-| License | Apache License 2.0. `NOTICE` beside the model says what it is based on |
-| Your images | Stay in your cluster. The model makes no connection to the outside, learns nothing from your images, and works without internet access |
+| License | Apache License 2.0. Its text and a `NOTICE` are beside the model in the image ([SECURITY.md](SECURITY.md#the-model-of-imageengine-detail-ai)) |
+| Your images | Stay in your cluster. Detail AI makes no connection to the outside, works without internet access, and doesn't learn from the images that it analyzes there |
 
-**When it runs:** The first request for an original waits for the answer, for half a second at most (one second on arm64). When there is no time for it, the picture gets the default quality. The answer is stored with the original in the object storage cache, and all later pictures of the original use it at no cost. It stays there for seven days after its last use, also when the original has left the cache (`OSC_APP_METADATA_RETENTION`, see [CUSTOMIZATIONS.md](CUSTOMIZATIONS.md#how-do-i-tune-the-osc-cache-cleaner)).
+**When it runs:** The first image of an original waits for the results, for half a second at most (one second on arm64). When there is no time for them, the image gets the default quality, and the next new image of this original tries again. The results are stored with the original in the object storage cache, and later images of about the same width use them at no cost. A much larger or smaller one is analyzed again. The results stay for seven days after their last use, also when the original has left the cache, and a purge removes them (`OSC_APP_METADATA_RETENTION`, see [CUSTOMIZATIONS.md](CUSTOMIZATIONS.md#how-do-i-tune-the-osc-cache-cleaner)).
 
-**What it costs:** For each new original about a tenth of a second of CPU time on a current amd64 server core, and up to 0.3 seconds on arm64. How many parts of pictures it looks at side by side follows the CPUs and the memory limit of the container. The chart sets no CPU limit, so the CPUs are those of the node:
+An image that is cropped, rotated or gets a border uses the results of its original. When there are none, it is analyzed itself, and that result isn't kept. When an app has changed the original, its images get the default quality.
+
+**What it costs:** For each analysis about a tenth of a second of CPU time on a current amd64 server core, and up to 0.3 seconds on arm64. How many parts of images it analyzes side by side follows the CPUs and the memory limit of the container. For these the processor sets memory aside: 64 MiB, and 45 MiB for each part, at most an eighth of the limit. The chart sets no CPU limit, so the CPUs are those of the node:
 
 | CPUs of the container | Parts side by side | Memory limit that this needs | With the default limit of 6 GiB |
 |---|---|---|---|
@@ -174,12 +182,12 @@ Useful tunables when CPU is plentiful but throughput is low: `IE_PROCESSOR_PROCE
 
 **How to tune it:**
 
-- **Few CPUs, or many pods on a large node:** nothing to do. The model takes the CPUs that image processing leaves free, and a look that can't be done in time isn't begun.
-- **Large pods (32 CPUs and more):** raise the memory limit as in the table, so that more new originals can be looked at side by side.
-- **Many pictures with the default quality:** watch `imageengine_processor_picture_facts_total` ([MONITORING.md](MONITORING.md)). A high share of `late` and `busy` over hours, not only while the caches fill, means that the processor needs more CPU or replicas.
-- **Turn it off** with `processor.env.IE_PROCESSOR_PICTURE_MODEL: "off"`. Every picture then gets the default quality, and the processor needs less CPU for new originals.
-- **Run it in pods of its own:** set `IE_PROCESSOR_PICTURE_MODEL` to the URL of another processor that has it as `local`. That makes sense only when the processor's own nodes are short of CPU.
-- **Another model:** mount a folder with its files and name it in `IE_PROCESSOR_PICTURE_MODEL_DIR`. When its version is newer, each known original is looked at once more.
+- **Few CPUs, or many pods on a large node:** nothing to do. Detail AI takes the CPUs that image processing leaves free, and an analysis that can't be done in time isn't begun.
+- **Large pods (32 CPUs and more):** raise the memory limit as in the table, so that more new originals can be analyzed side by side.
+- **Many images with the default quality:** watch `imageengine_processor_picture_facts_total` ([MONITORING.md](MONITORING.md)). A high share of `late` and `busy` over hours, not only while the caches fill, means that the processor needs more CPU or replicas.
+- **Turn it off** with `processor.env.IE_PROCESSOR_PICTURE_MODEL: "off"`. Every image then gets the default quality for its width, and the processor needs less CPU for new originals.
+- **Run it in pods of its own:** set `IE_PROCESSOR_PICTURE_MODEL` to the URL of another processor in your cluster that has it as `local`. That makes sense only when the processor's own nodes are short of CPU.
+- **Another model:** mount a folder with its files and name it in `IE_PROCESSOR_PICTURE_MODEL_DIR`. When its version is newer, each known original is analyzed once more. An upgrade to a processor with a newer model does the same.
 
 ### App worker
 
@@ -204,7 +212,7 @@ per-shard PVC (persistence.size) ≈ OSC total working set / replicaCount  (plus
 
 For example, 1 million origin images at ~2 MB average plus ~20 variants per origin works out to about 2 TiB of originals plus ~4 TiB of variants — call it ~6 TiB total — and the same number holds whether you serve it at 10 req/sec or 1000 req/sec. Across 4 shards that's ~1.5 TiB per shard (size up for headroom). Adjust the `/10` ratio if your real variant-to-origin size ratio is different (e.g. mostly thumbnail variants pull it closer to /20; a few large reformats pull it closer to /5).
 
-Analysis results of apps and of the ImageEngine AI Model stay for seven days after their last use, also when their original has left the cache. They take one inode and usually 4 KiB for each original, about 4 GB for a million originals.
+Analysis results of apps and of Detail AI stay for seven days after their last use, also when their original has left the cache. They take one inode and usually 4 KiB for each original, about 4 GB for a million originals.
 
 OSC IO latency is on the hot path for every cache hit, so a slow storage class hurts everywhere — slow OSC shows up as backend memory pressure (because requests buffer longer) and processor queue growth (because the cache doesn't absorb load fast enough). Use the fastest SSD-class storage class your provider offers; cheap rotational disks will starve the rest of the pipeline.
 
@@ -315,7 +323,7 @@ Benchmark normal, cold-start, rolling-upgrade, shard-loss and origin-slowdown be
 
 ## Cross-cutting notes
 
-- **Use arm64 nodes where your provider offers them.** arm64 is fully supported and gives the best price/performance at every tier, with the biggest payoff on the CPU-bound processor. The vCPU and memory figures above apply to either architecture. See [REQUIREMENTS.md](REQUIREMENTS.md#cpu-architecture) and your provider doc for node types.
+- **Use arm64 nodes where your provider offers them.** arm64 is fully supported and gives the best price/performance at every tier, with the biggest payoff on the CPU-bound processor. The vCPU and memory figures above apply to either architecture, except that [Detail AI](#imageengine-detail-ai) needs more CPU time for a new original on arm64. See [REQUIREMENTS.md](REQUIREMENTS.md#cpu-architecture) and your provider doc for node types.
 - **Look at Varnish hit ratio before scaling anything downstream.** A small hit-ratio improvement is usually worth more than doubling a downstream component.
 - `**replicaCount` is ignored** for components where `autoscaling.enabled: true` — the HPA owns it. Set `autoscaling.minReplicas` instead.
 - **Bench at realistic traffic** before locking in sizing. PoC traffic levels do not predict production cache behavior at all.

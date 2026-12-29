@@ -132,6 +132,25 @@ grype sbom:processor-libs.cdx.json
 Libraries that are vendored inside another project (for example libjxl's copy of highway)
 show the upstream commit as their version.
 
+### The model of ImageEngine Detail AI
+
+The processor image also has the model that
+[ImageEngine Detail AI](SIZING.md#imageengine-detail-ai) uses, in `/app/models/picture`,
+with its license (Apache License 2.0), a `NOTICE` and the checksums of its files. The image
+signature covers it, the SPDX SBOM lists it, and the processor downloads nothing at runtime.
+Annotations of the image name the model and its digest, which is that of `SHA256SUMS`:
+
+```bash
+REF=docker.scientiamobile.com/iekube/imageengine-processor.server:<tag>
+
+# Name, digest and date (io.imageengine.model.*)
+docker buildx imagetools inspect "$REF" --format '{{ json .Manifest.Annotations }}'
+
+# The NOTICE, and the check of the files. Files for the other CPU architecture aren't there
+docker run --rm --entrypoint sh "$REF" -c 'cd /app/models/picture && cat NOTICE &&
+  sha256sum -c --ignore-missing SHA256SUMS && sha256sum SHA256SUMS'
+```
+
 ## 3. Vulnerability scanning
 
 Every image is built through a [Trivy](https://trivy.dev/) gate that **fails the build on any

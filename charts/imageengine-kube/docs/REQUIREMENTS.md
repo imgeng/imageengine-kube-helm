@@ -12,6 +12,7 @@ The hard minimums for running ImageEngine Kube. If your environment doesn't meet
 - **`linux/arm64` and `linux/amd64` (x86-64) are both fully supported for production.** Every component has been validated on arm64.
 - **arm64 is the recommended choice wherever your provider offers it.** It gives the best price/performance for ImageEngine Kube, especially for the CPU-bound processor. Examples are Graviton on AWS, Cobalt on Azure, and Axion on GCP. Your provider doc lists specific node types.
 - **No configuration is needed.** The chart's images are multi-arch manifests, so each node pulls the right variant automatically. You can run all-arm64, all-x86-64, or mixed node pools. To keep a component on one architecture in a mixed cluster, use a `kubernetes.io/arch` `nodeSelector` (see [CUSTOMIZATIONS.md](CUSTOMIZATIONS.md#how-do-i-pin-pods-to-specific-nodes)).
+- **No GPU is needed.** ImageEngine Detail AI, which has a small neural network, runs on the CPU of the processor's pods on both architectures ([SIZING.md](SIZING.md#imageengine-detail-ai)).
 
 ## Storage
 
@@ -42,7 +43,7 @@ In the default web-managed mode, the **Controller pod only** also needs:
 - `https://control-api.imageengine.io` (engine settings and origin configuration).
 - `wss://emitter.eleven45.net:443` (configuration changes and purges from the Control Panel).
 
-No other component connects to them. An unmanaged Controller (`controller.mode: unmanaged`, see [CONTROLLER.md](CONTROLLER.md)) needs neither, and with mirrored images the install needs no egress beyond your origins.
+No other component connects to them. An unmanaged Controller (`controller.mode: unmanaged`, see [CONTROLLER.md](CONTROLLER.md)) needs neither, and with mirrored images the install needs no egress beyond your origins. That includes Detail AI: its model is in the processor image.
 
 If your cluster sits behind an egress proxy or strict firewall, allow-list those hosts before installing.
 

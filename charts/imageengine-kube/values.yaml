@@ -20,7 +20,7 @@ images:
   # backend 3.2, fetcher 1.35 and processor 3.34 or later, and they only with
   # OSC 5: change these four together. No earlier version of any of them works
   # with this chart. The edge from 5.2 and the processor from 3.35 belong
-  # together, too (the scale of cmpr_), and the ImageEngine AI Model needs
+  # together, too (the scale of cmpr_), and ImageEngine Detail AI needs
   # OSC 5.0.2 and backend 3.2.4 to keep its results. OSC 5.0.3 reads less from
   # its disk with backend 3.2.5 or later.
   edge: "5.2.1@sha256:82bc3c0553fdf64283f99ba453fb68b69cd2a50b10f6dc42f7051b13f62b1534"
@@ -1290,19 +1290,21 @@ processor:
     # IE_OSC_MAX_CONN:
     # default:1, 1.2 for filling better up to 100% cpu
     IE_PROCESSOR_PROCESSINGTHREADS_PER_CORE: 1.2
-    # Image quality: what a picture shows decides how it is encoded
-    # (docs/SIZING.md, "ImageEngine AI Model"). All three belong together.
-    # The ImageEngine AI Model finds faint texture and letters. "local" runs it
-    # in this container, on the CPU. "off" turns it off. The URL of another
-    # processor that runs it with "local" asks that one.
+    # Image quality: the content of an image decides how it is encoded. The
+    # three settings belong together.
+    # ImageEngine Detail AI finds fine texture and text (docs/SIZING.md,
+    # "ImageEngine Detail AI"). "local" runs it in this container, on the CPU.
+    # "off" turns it off. The URL of another processor that runs it with "local"
+    # asks that one.
     IE_PROCESSOR_PICTURE_MODEL: "local"
-    # Another model than the one in the image: a folder with its files.
+    # Another model for Detail AI than the one in the image: a folder with its
+    # files.
     # IE_PROCESSOR_PICTURE_MODEL_DIR: /app/models/picture
     # Choose the format and the encoder's effort by the pixels of the result:
     # AVIF first, JPEG XL where AVIF would darken colored edges, lossless WebP
     # for flat drawings.
     IE_PROCESSOR_ENCODE_BY_CONTENT: true
-    # Keep the faint texture of skin, cloth or wood in AVIF images.
+    # Keep the fine texture of skin, cloth or wood in AVIF images.
     IE_PROCESSOR_AVIF_TEXTURE: true
     # default:0.5 number of images per second per core
     # IE_PROCESSOR_IMG_PER_SEC_PER_CORE
@@ -1444,10 +1446,10 @@ objectStorageCache:
     # to it and keeps purge rules for it plus 24h; the cleaner's safety walk
     # removes objects older than it plus 24h.
     OSC_MAX_TTL: 2160h
-    # How long the results of apps and of the ImageEngine AI Model about an
-    # original are kept after their last use, also when the original has left the
-    # cache. When the same image comes back, it isn't analyzed again. A purge
-    # removes them. 0: they go with the original. Both. default:168h
+    # How long the results of apps and of Detail AI about an original are kept
+    # after their last use, also when the original has left the cache. When the
+    # same image comes back, it isn't analyzed again. A purge removes them. 0:
+    # they go with the original. Both. default:168h
     OSC_APP_METADATA_RETENTION: 168h
     # How far before its start a pod with no recorded purge position replays
     # the purge stream: at least the Processor's IE_PROCESSOR_JOB_TIMEOUT

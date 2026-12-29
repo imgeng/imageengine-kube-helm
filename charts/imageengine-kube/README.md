@@ -6,6 +6,8 @@ ImageEngine Kube deploys the [ImageEngine](https://imageengine.io) image-optimiz
 
 **New in 1.13: the ImageEngine Controller.** Every deployment now runs one Controller and its own NATS. The Controller is the only component that talks to the ImageEngine Control Panel and the only one that holds your API key; the edge, backend and cache take their configuration and purges from it, inside the cluster. It can also run **unmanaged**, configured through its own REST API, web UI or MCP endpoint, for air-gapped installs. Through the Controller you can also add **apps**: containers of your own that ImageEngine calls while it processes images, such as a watermark or a classifier (see [docs/APPS.md](docs/APPS.md)). Upgrading from an earlier version removes some component settings: see [docs/CONTROLLER.md](docs/CONTROLLER.md#moving-from-an-earlier-chart-version).
 
+**New in 1.13: ImageEngine Detail AI.** ImageEngine Detail AI mimics human vision: it finds the details that people would notice losing, such as text and fine texture, and gives each image the quality it needs to keep them. It is part of the processor and on by default, and it runs on the CPUs of your own cluster: it needs no GPU and no internet access. See [docs/SIZING.md](docs/SIZING.md#imageengine-detail-ai) for what it costs and how to tune it.
+
 ImageEngine Kube runs on both **arm64** and **x86-64** nodes. arm64 is recommended wherever your provider offers it, since it gives the best price/performance (see [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md#cpu-architecture)).
 
 The chart is published to the Helm repository at `https://kube.imageengine.io`. Source and issue tracking live at [`imgeng/imageengine-kube-helm`](https://github.com/imgeng/imageengine-kube-helm) on GitHub.
@@ -130,7 +132,7 @@ To pin a specific chart version: `helm upgrade ... --version 1.2.3 -f imageengin
 
 - [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) — full first-deployment walkthrough.
 - [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) — Kubernetes version, CPU architecture (arm64 / x86-64), storage, network, and compute minimums.
-- [docs/SIZING.md](docs/SIZING.md) — recommended footprints for low / medium / high traffic.
+- [docs/SIZING.md](docs/SIZING.md) — recommended footprints for low / medium / high traffic, and what Detail AI needs.
 - [docs/CUSTOMIZATIONS.md](docs/CUSTOMIZATIONS.md) — Edge Warm Start, replicas, autoscaling, ingress, Gateway API, TLS, HTTP/3, OSC sizing, Varnish tuning, OpenTelemetry tracing, and the rest.
 - [docs/CONTROLLER.md](docs/CONTROLLER.md) — the Controller and NATS: modes, reaching the REST API / web UI / MCP endpoint, unmanaged (air-gapped) installs, the generated Secrets, and upgrading from earlier versions.
 - [docs/APPS.md](docs/APPS.md) — apps: your own containers that ImageEngine calls while it processes images (a watermark, a background remover, a classifier). Deploying, registering and enabling one, URL directives, uploads, time limits and network policies.

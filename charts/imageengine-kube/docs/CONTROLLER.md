@@ -181,7 +181,9 @@ controller:
   `/etc/imageengine/origin-credential-secrets/<name>`, so a seed file or an
   export need not contain the credentials themselves.
 - Images: mirror the chart's images to your registry, as listed in
-  [SECURITY.md](SECURITY.md), and point each `*.image.repository` at it.
+  [SECURITY.md](SECURITY.md), and point each `*.image.repository` at it. The
+  model of ImageEngine Detail AI is in the processor image, so there is nothing
+  else to download.
 
 ## The generated Secrets
 
@@ -392,6 +394,10 @@ What else changes on upgrade:
   other four work only with each other. An older component image run with this
   chart gets no configuration and no purges. These versions exit at start
   without their NATS address and password, which the chart always sets.
+- **More CPU for the processor at first.** The caches start mostly empty, and
+  Detail AI, new in this version, has no results for any original yet. Let the
+  processor autoscale for the first hours, or add replicas; see
+  [SIZING.md](SIZING.md#imageengine-detail-ai).
 - **Liveness probes.** The edge and the backend gain liveness probes on
   endpoints that never depend on NATS (`/livez` on the edge's port 9464,
   `/api/v1/live` on the backend's port 8000). Their readiness probes stay on
