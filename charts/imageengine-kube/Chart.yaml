@@ -26,7 +26,7 @@ annotations:
     url: https://kube.imageengine.io/pubkey.asc
   artifacthub.io/changes: |
     - kind: added
-      description: "The ImageEngine Controller (Controller 1.3.7) and its NATS now run in every installation (full, frontend-only and backend-only). The Controller is the deployment's one source of configuration: it takes engine settings, WAF, origin configuration and purges from the ImageEngine Control Panel (web-managed, the default) or from you (controller.mode: unmanaged, for air-gapped installs) and hands them to the edge, the backend and the object storage cache over NATS. See docs/CONTROLLER.md."
+      description: "The ImageEngine Controller (Controller 1.4.0) and its NATS now run in every installation (full, frontend-only and backend-only). The Controller is the deployment's one source of configuration: it takes engine settings, WAF, origin configuration and purges from the ImageEngine Control Panel (web-managed, the default) or from you (controller.mode: unmanaged, for air-gapped installs) and hands them to the edge, the backend and the object storage cache over NATS. See docs/CONTROLLER.md."
     - kind: added
       description: "New requirement: NATS needs a 2Gi persistent volume (nats.persistence) in every topology, frontend-only included, which had none before."
     - kind: changed
@@ -36,7 +36,7 @@ annotations:
     - kind: added
       description: "The Controller's REST API, web UI and MCP endpoint listen on the pod's loopback address only; reach them with kubectl port-forward deploy/<release>-imageengine-kube-controller 8080:8080. Each can be turned off (controller.interfaces), and the MCP endpoint can be made read-only."
     - kind: changed
-      description: "Component images: edge 5.2.1, backend 3.2.5, origin fetcher 1.35.3, processor 3.36.0 and object storage cache 5.0.3. Use the edge and the processor of this release together: with an earlier one of either, the quality of the images is not right. The object storage cache must be 5.0.2 or later, and the backend 3.2.4 or later, for the results of ImageEngine Detail AI to be kept. Object storage cache 5 works only with backend 3.2, origin fetcher 1.35 and processor 3.34 or later, and they only with it, so don't mix them with earlier versions. No edge before 5.0.0 works with this chart: it is the first that takes its configuration and purges from the Controller over NATS."
+      description: "Component images: edge 5.3.0, Varnish 9.1.1-2, backend 3.3.0, origin fetcher 1.35.3, processor 3.37.0, object storage cache 5.1.0 and Controller 1.4.0. Use them together: with an earlier version of one of them, a purge can miss images, the quality of the images is not right, or ImageEngine Detail AI stays off. Object storage cache 5 works only with backend 3.2, origin fetcher 1.35 and processor 3.34 or later, and they only with it, so don't mix them with earlier versions. No edge before 5.0.0 works with this chart: it is the first that takes its configuration and purges from the Controller over NATS."
     - kind: added
       description: "URL compatibility: an engine can keep serving the image URLs of Cloudflare, Cloudinary, Adobe Scene7, ImageKit, Akamai, Fastly or imgix, so that a site can move to ImageEngine without changing its pages. Turn a provider on in the Controller, on the engine's Compatibility tab. It needs an unmanaged Controller. EDGE_WAF_REWRITE_MAX_MODE caps it together with the URL rewrites."
     - kind: changed
@@ -88,7 +88,7 @@ annotations:
     - kind: changed
       description: "With more than one shard, images are spread evenly over the Varnish pods and over the object storage cache pods. Most images move to another pod, so both caches start mostly cold after the upgrade."
     - kind: changed
-      description: "Updated the Varnish image to 9.1.1-1 (Varnish 9.1.1, an upstream bug-fix release, with current Debian packages). The upgrade restarts the Varnish pods, which empties their in-memory cache, so more requests reach the backend until it fills again."
+      description: "Updated the Varnish image to 9.1.1-2 (Varnish 9.1.1, an upstream bug-fix release, with current Debian packages). The upgrade restarts the Varnish pods, which empties their in-memory cache, so more requests reach the backend until it fills again."
     - kind: changed
       description: "The edge and the backend roll out surge-only (maxUnavailable: 0): a new pod is not ready until its configuration has arrived from NATS, and an old pod is removed only once its replacement is ready, so a later roll never costs serving capacity. Each roll needs room for one extra edge pod and one extra backend pod in a namespace ResourceQuota. They also gain liveness probes on endpoints that never depend on NATS (edge /livez on 9464, backend /api/v1/live on 8000); readiness stays on /health and /api/v1/health. See docs/CONTROLLER.md, \"What you see during the upgrade\"."
     - kind: removed

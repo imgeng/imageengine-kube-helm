@@ -20,9 +20,9 @@ images:
   # backend 3.2, fetcher 1.35 and processor 3.34 or later, and they only with
   # OSC 5: change these four together. No earlier version of any of them works
   # with this chart. The edge from 5.2 and the processor from 3.35 belong
-  # together, too (the scale of cmpr_), and ImageEngine Detail AI needs
-  # OSC 5.0.2 and backend 3.2.4 to keep its results. OSC 5.0.3 reads less from
-  # its disk with backend 3.2.5 or later.
+  # together, too (the scale of cmpr_). Purges need edge 5.3, varnish 9.1.1-2,
+  # OSC 5.1, controller 1.4 and backend 3.3 or later, all of them. The settings
+  # of ImageEngine Detail AI need processor 3.37 or later.
   edge: "5.2.1@sha256:82bc3c0553fdf64283f99ba453fb68b69cd2a50b10f6dc42f7051b13f62b1534"
   varnish: "9.1.1-1@sha256:b1bfacc13a5a50d46fd32d2c07b49f8c5af9310f11dd47e00644f38c57d945a8"
   backend: "3.2.5@sha256:cc275cf7406044bd67e4cdb67396b27bb26e1ca14cc0ffe98b083fdc8624d239"
