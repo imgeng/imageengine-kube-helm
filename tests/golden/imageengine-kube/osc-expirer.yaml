@@ -500,7 +500,7 @@ spec:
               app.kubernetes.io/instance: "t"
       containers:
         - name: app-worker
-          image: "docker.scientiamobile.com/iekube/imageengine-backend.server:3.2.5@sha256:cc275cf7406044bd67e4cdb67396b27bb26e1ca14cc0ffe98b083fdc8624d239"
+          image: "docker.scientiamobile.com/iekube/imageengine-backend.server:3.3.0@sha256:371fe0f107bd3551a2d729a2a75e179dd8ec16a54c09eeaab0e6f9a511a5cc24"
           imagePullPolicy: Always
           command:
             - /u/apps/site/bin/ie-app-worker
@@ -644,7 +644,7 @@ spec:
       terminationGracePeriodSeconds: 40
       containers:
         - name: backend
-          image: "docker.scientiamobile.com/iekube/imageengine-backend.server:3.2.5@sha256:cc275cf7406044bd67e4cdb67396b27bb26e1ca14cc0ffe98b083fdc8624d239"
+          image: "docker.scientiamobile.com/iekube/imageengine-backend.server:3.3.0@sha256:371fe0f107bd3551a2d729a2a75e179dd8ec16a54c09eeaab0e6f9a511a5cc24"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -844,7 +844,7 @@ spec:
               app.kubernetes.io/instance: "t"
       containers:
         - name: controller
-          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.3.7@sha256:6de2319a922bc0e99dedcfdb563936d3d7989793ead0f094ae3cb4337ab3cd77"
+          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.4.0@sha256:0a6bff4a7d75b6a6a8dc7e90160b16d40c8b6a20505c23b8cd65018f12d186c8"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -1042,7 +1042,7 @@ spec:
               tier: edge
       containers:
         - name: edge
-          image: "docker.scientiamobile.com/iekube/imageengine-frontend.edge:5.2.1@sha256:82bc3c0553fdf64283f99ba453fb68b69cd2a50b10f6dc42f7051b13f62b1534"
+          image: "docker.scientiamobile.com/iekube/imageengine-frontend.edge:5.3.0@sha256:5395ca5a82cb9e1a5f771e7770cb45cfe693b1124b1f5a7c1eb5569fa0be73d6"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -1351,7 +1351,7 @@ spec:
       terminationGracePeriodSeconds: 35
       containers:
         - name: processor
-          image: "docker.scientiamobile.com/iekube/imageengine-processor.server:3.36.0@sha256:7a32d9b9c658ac96ea124dfb63e93f1f6f62af327c4fc95d86755e749cf0c4d3"
+          image: "docker.scientiamobile.com/iekube/imageengine-processor.server:3.37.0@sha256:0c599543f540c3330b9005ff311503880d6baa719f6b28e1dde1bd473ba1cd5e"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -1674,7 +1674,7 @@ spec:
               tier: object-storage
       containers:
         - name: object-storage-cache
-          image: "docker.scientiamobile.com/iekube/object-storage-cache.server:5.0.3@sha256:caecd124d9f27c6ecbe7ac7c9df331e1abbb3fee54989d53922df09c6639ac74"
+          image: "docker.scientiamobile.com/iekube/object-storage-cache.server:5.1.0@sha256:ee101e858b7cf7f8ff4cd066698166a7607c89f314c46102f6047411e506b51a"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -1774,7 +1774,7 @@ spec:
         # (it never takes the shard out of its Service), and a liveness failure
         # restarts this container only.
         - name: osc-expirer
-          image: "docker.scientiamobile.com/iekube/object-storage-cache.server:5.0.3@sha256:caecd124d9f27c6ecbe7ac7c9df331e1abbb3fee54989d53922df09c6639ac74"
+          image: "docker.scientiamobile.com/iekube/object-storage-cache.server:5.1.0@sha256:ee101e858b7cf7f8ff4cd066698166a7607c89f314c46102f6047411e506b51a"
           imagePullPolicy: Always
           command:
             - /u/apps/site/bin/osc-expirer
@@ -1934,7 +1934,7 @@ spec:
               tier: varnish
       containers:
         - name: varnish
-          image: "docker.scientiamobile.com/iekube/imageengine-frontend.varnish:9.1.1-1@sha256:b1bfacc13a5a50d46fd32d2c07b49f8c5af9310f11dd47e00644f38c57d945a8"
+          image: "docker.scientiamobile.com/iekube/imageengine-frontend.varnish:9.1.1-2@sha256:0bb83f7e2682a5a4e1abfdcf8269cbb014d9474cff38d6c8ce8280ad037f0560"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -2025,7 +2025,7 @@ spec:
             - name: RELOADER_ENABLE
               value: "true"
             - name: VARNISH_PARAMS
-              value: "-p thread_pools=2 -p thread_pool_min=500 -p thread_pool_max=5000 -p listen_depth=65536 -p workspace_client=128k -p workspace_backend=160k -p ban_lurker_batch=15 -p ban_lurker_sleep=0.01 -p nuke_limit=100000 -p default_grace=60"
+              value: "-p thread_pools=2 -p thread_pool_min=500 -p thread_pool_max=5000 -p listen_depth=65536 -p workspace_client=128k -p workspace_backend=160k -p ban_lurker_batch=30 -p ban_lurker_sleep=0.01 -p nuke_limit=100000 -p default_grace=60"
             - name: VARNISH_STORAGE
               value: "tiered"
             - name: VARNISH_STORAGE_1
@@ -2164,7 +2164,7 @@ spec:
         - name: ie-kube-image-pull
       containers:
         - name: bootstrap
-          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.3.7@sha256:6de2319a922bc0e99dedcfdb563936d3d7989793ead0f094ae3cb4337ab3cd77"
+          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.4.0@sha256:0a6bff4a7d75b6a6a8dc7e90160b16d40c8b6a20505c23b8cd65018f12d186c8"
           imagePullPolicy: Always
           args:
             - bootstrap
