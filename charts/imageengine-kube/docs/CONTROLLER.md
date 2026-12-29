@@ -241,24 +241,26 @@ Keep that file as safe as the credentials themselves.
 
 ### Rotating
 
-- **The credential key.** Add a new key (`k2`; the highest number is the
-  current key) to `<fullname>-credential-keys`. Change nothing else, and
-  restart nothing:
-  1. The kubelet updates the mounted Secret in the running Controller,
-     backend and app worker pods within about a minute.
-  2. The Controller re-reads its keys every `controller.reloadInterval`
-     (default 5 minutes; in web-managed mode after each full reload), and
-     at a restart, and then re-encrypts every stored credential under the
-     new key.
-  3. The backend reads a key it does not know yet from its mounted directory
-     when a record names it, so it needs no restart.
+- **The credential key.** In this order, and without restarting anything:
+  1. **Add the new key** (`k2`) to `<fullname>-credential-keys`, and keep the
+     old one. The highest number is the current key.
+  2. **Wait until every pod has it**, usually two to three minutes. The kubelet
+     updates the mounted Secret in the Controller, backend and app worker
+     pods within about a minute, and the backend and the app worker read the
+     folder again every minute.
+  3. **Let the Controller encrypt again.** It does so by itself: it re-reads
+     its keys every `controller.reloadInterval` (default 5 minutes; in
+     web-managed mode after each full reload) and re-encrypts every stored
+     credential under the new key. Its log then says `entries re-encrypted
+     under the current key`, with how many it did and how many failed.
+  4. **Remove the old key** when one more interval has passed without such a
+     line. A removed key counts as removed within a minute or two, and what is
+     still encrypted with it can't be read from then on.
 
-  The new key must be mounted in the backend pods before the Controller
-  re-encrypts: a backend that does not have it yet cannot use the
-  re-encrypted credentials until it does. So don't restart the Controller to
-  hurry the rotation in the first minute after you changed the Secret.
-  Remove the old key only after the re-encryption has finished (see the
-  Controller's documentation); until then the backend still needs it.
+  The Controller may be faster than a pod in step 3. That pod keeps the origin
+  credentials it has, and an app can fail to get its key there, until the new
+  key has arrived. So don't restart the Controller to hurry the rotation: it
+  would encrypt again at once.
 - **A NATS password.** Change the key's value in `<fullname>-nats-auth`, then
   restart NATS, the Controller and the component that uses that role. With
   `nats.replicas: 3` the `controller` password also authenticates the NATS
@@ -441,7 +443,8 @@ What else changes on upgrade:
   consumer to the jobs it runs. A Controller 1.3.1 or earlier does not become
   ready beside that consumer: before you roll the Controller image back,
   remove it (`nats consumer rm IE_APP_JOBS transforms`, as the `controller`
-  NATS user).
+  NATS user). A Controller 1.4.0 or earlier doesn't know the accounts of apps:
+  after a rollback to one they are lost, and you have to add them again.
 
 ### What you see during the upgrade
 
@@ -485,6 +488,17 @@ has. If you upgrade the components separately (your own image overrides, or
 a frontend-only release whose Controller you upgrade on its own), upgrade the
 Controller first. With `edge.naturalWidthCache.enabled: false` the edge does
 not wait for that bucket.
+
+The same goes for the backend and the app worker. They are not ready until the
+Controller has created the bucket for the accounts of apps
+(`ie_app_credentials`), also when no app uses one. In a `helm upgrade` their
+rollout waits for that moment, and the old pods keep working. With images that
+you upgrade separately, a new backend beside an old Controller never becomes
+ready.
+
+With a [global Controller](../../imageengine-controller-global/README.md),
+upgrade it before its clusters. Otherwise the clusters lose the accounts of the
+apps that it manages, and you have to add them again.
 
 The first roll to this chart's edge starts with a **cold natural-width
 cache**: its key format changed, so a new edge neither keeps nor copies the

@@ -283,8 +283,17 @@ What the web UI calls an account is a *connection* in the API.
 | You want to | Do this | Stored images |
 |---|---|---|
 | Replace a key, for the same account | Replace the key of the account. It counts within a minute | Stay |
-| Use another account | Choose it as the default, and approve it for the engines that use the default | Are made again when they are next needed |
+| Use another account | Choose it as the default, and approve it for the engines that use the default | Stay until they expire or are purged. New images use the new account |
+| Move the app to another address | Update its registration, then approve its accounts again for each engine | Stay. Until you approve, new images follow the app's `on_failure` |
 | Stop an app's access at once | Delete the account, or block it for an engine | Stay. New images follow the app's `on_failure`: 503 with `fail`, delivered without the app's work with `skip` |
+
+**Another account doesn't change images that are already stored.** To make them again with the
+new account, purge the engine: in the web UI, or with `ie-controller purge <engine>`. The same
+goes for what an app has found out about a stored original, such as the labels of a classifier.
+
+**An approval is for an account and for the app's address.** When a registration gets another
+host or port, however that happens, no key goes to the new address before you have approved it
+for the engine.
 
 **Some apps need no key.** An app on AWS can use the role of its pod. The Controller then
 shows **Managed by the workload**: give the app's ServiceAccount the role, and choose that
@@ -292,10 +301,11 @@ method once.
 
 ### How the key gets to the app
 
-A call to the app carries a **ticket** instead of the key: a sealed note that is valid
-for about a minute and names one app, one engine and one account. The app trades it for
-the key at the backend's direct API, `POST /api/v1/app-credentials` on port 9190. The
-Processor never sees a key.
+A call to the app carries a **ticket** instead of the key: a sealed note that names one app,
+one engine and the account. It is valid for as long as the work it belongs to may take, at
+least a minute: with the [default time limits](#time-limits) at most about 15 minutes, or 30
+for an out-of-band step. The app trades it for the key at the backend's direct API,
+`POST /api/v1/app-credentials` on port 9190. The Processor never sees a key.
 
 The app therefore has to reach the backend and its own service. Add this to the
 NetworkPolicy above, in place of `egress: []`:
@@ -326,6 +336,11 @@ NetworkPolicy above, in place of `egress: []`:
         - port: 443
           protocol: TCP
 ```
+
+> **Port 9190 also takes [uploads](#uploads), for any engine and without authentication.** An
+> app that may fetch its key there may therefore also send images there, and so run the apps of
+> other engines on their accounts. It doesn't get their keys. A NetworkPolicy can't tell the
+> two apart. Allow the port only to apps that need a key and that you trust with this.
 
 ### Keys from a Secret
 
@@ -594,6 +609,8 @@ spec:
       ports:
         - port: 9190
     # The keys of apps with an account, and the Controller's Try directives.
+    # These apps can then also upload, for any engine. Name only the apps that
+    # need a key, with a podSelector, rather than their whole namespace.
     - from:
         - namespaceSelector:
             matchLabels:

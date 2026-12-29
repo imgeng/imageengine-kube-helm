@@ -243,17 +243,26 @@ keys of [apps with an account](APPS.md#apps-with-an-account).
   storage cache from reading even the encrypted values.
 - **Never shown again.** No page, API answer, export, log, trace or metric has a key. An
   empty field to replace it is all that the web UI offers.
-- **An app gets a key for a ticket.** The ticket names one app, one engine and one account,
-  and is valid for about a minute. A key that you delete can't be fetched any more, and an
-  app keeps one for a minute at most.
+- **An app gets a key for a ticket.** The ticket names one app, one engine and the account. It
+  is valid for as long as the work it belongs to may take: at least a minute, with the default
+  time limits at most about 15 minutes, or 30 for an out-of-band step. An account that you
+  delete or block gives no key any more, whatever ticket an app still has, and an app keeps a
+  key for a minute at most.
+- **An app that moves gets no key at first.** An approval is for the account and for the app's
+  address. When a registration gets another host or port, each engine needs a new approval.
 
 What this does not protect from:
 
 - **An app that you give a key can keep it or pass it on.** Give a key only to an app that
   you trust, and use a key with as few permissions as its service allows.
+- **An app that may fetch a key may also upload.** The keys are on the same port as the
+  [uploads](APPS.md#uploads) (9190), which have no authentication. So such an app can send
+  images for any engine, and run the apps of other engines on their accounts. It doesn't get
+  their keys. Allow the port only to apps that need a key and that you trust with this.
 - **Traffic inside the cluster is not encrypted by the chart.** A pod that can read the
   traffic between ImageEngine and an app can use a ticket until it expires. Use
   NetworkPolicies ([APPS.md](APPS.md#network-policies)) and, where your policy requires
   encryption inside the cluster, your service mesh.
-- **Whoever can forward a port to the Controller's pod decides** which app gets a key, and at
-  which address that app runs. Control that with Kubernetes RBAC on `pods/portforward`.
+- **Whoever can forward a port to the Controller's pod decides** which app gets a key and at
+  which address, because the same person can also approve a new address. Control that with
+  Kubernetes RBAC on `pods/portforward`.
