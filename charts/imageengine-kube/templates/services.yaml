@@ -131,10 +131,10 @@ spec:
 
 ---
 {{/*
-The backend's direct API (docs/APPS.md, "Uploads"): POST /api/v1/upload for
-services inside the cluster. Always ClusterIP, in every backend topology, and
-deliberately not configurable: the direct API has no authentication in this
-release, so the chart attaches it to no Ingress, route, gateway or load
+The backend's direct API (docs/APPS.md): POST /api/v1/app-credentials, where
+an app gets its key for a ticket, and POST /api/v1/upload for services inside
+the cluster. Always ClusterIP, in every backend topology, and deliberately not
+configurable: uploads have no authentication in this release, so the chart attaches it to no Ingress, route, gateway or load
 balancer. Restrict who may call it with a NetworkPolicy.
 */}}
 apiVersion: v1

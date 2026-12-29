@@ -500,6 +500,12 @@ controller:
   # the Controller only, at /etc/imageengine/origin-credential-secrets/<name>.
   originCredentialSecrets: []
   # - origin-credentials-example
+  # Optional: an existing Secret with keys for the accounts of apps, instead of
+  # entering them in the Controller. Each of its keys is one API key; its name,
+  # such as catalog-fashn, is what you choose in the Controller. It is mounted
+  # into the Controller, the backend and the app worker, at
+  # /etc/imageengine/app-credentials. See docs/APPS.md, "Apps with an account".
+  appCredentialsSecret: ""
   # The chart generates two Secrets on install and upgrade (see
   # docs/CONTROLLER.md, "The generated Secrets"). To manage them yourself
   # instead, name an existing Secret here and the chart uses it as it is:
@@ -552,11 +558,12 @@ controller:
         - ipBlock:
             cidr: 0.0.0.0/0
       ports: [443]
-      # Where a backend runs: the apps, whose GET /api/v1/manifest the
-      # Controller fetches when one is registered without its manifest
+      # Where a backend runs: the apps. The Controller fetches the manifest and
+      # the logo of an app from it, and runs an operator's test
       # (docs/APPS.md). Default: any pod in the cluster, on any port (empty
       # ports), and nothing outside it. Narrow it to your apps' namespaces and
-      # ports, or set to: [] and register apps with their manifest.
+      # ports, or set to: [] and register apps with their manifest; tests of
+      # apps don't work then.
       apps:
         to:
           - namespaceSelector: {}
@@ -959,8 +966,9 @@ backend:
   # The backend's other ports are never on this Service: the administrative
   # routes (log level, origin return) are on its metrics port (9464), and the
   # direct API for uploads (9190) has its own ClusterIP Service,
-  # <release>-backend-direct, with no authentication: never expose it outside
-  # the cluster (docs/APPS.md, "Uploads").
+  # <release>-backend-direct, with no authentication for uploads: never expose
+  # it outside the cluster (docs/APPS.md, "Uploads"). Apps with an account get
+  # their keys there, for a ticket.
   service:
     type: ClusterIP            # ClusterIP | NodePort | LoadBalancer
     port: 80
@@ -998,6 +1006,8 @@ backend:
     # over NATS: IE_BACKEND_NATS_URL, IE_BACKEND_NATS_USER,
     # IE_BACKEND_NATS_PASSWORD, IE_BACKEND_CONTROLLER_URL and
     # IE_BACKEND_CREDENTIAL_KEYS_DIR are set by the chart. See docs/CONTROLLER.md.
+    # So is IE_BACKEND_APP_CREDENTIALS_URL, where an app gets its key
+    # (docs/APPS.md, "Apps with an account").
     # The main domain stripped from engine addresses when looking one up.
     COREDATA_MAIN_DOMAIN: .imgeng.in
     # default:1000
@@ -1076,7 +1086,9 @@ appWorker:
   # (docs/APPS.md, "Settings"). The chart sets IE_APPWORKER_NATS_URL,
   # IE_APPWORKER_NATS_USER (appworker), IE_APPWORKER_NATS_PASSWORD (the
   # appworker key of the NATS auth Secret only), IE_APPWORKER_METRICS_ADDR
-  # (0.0.0.0:9464), OSCCLIENT_SRV_NAME, OSCCLIENT_HASH, IE_PROCESSOR_URL and
+  # (0.0.0.0:9464), IE_APPWORKER_CREDENTIAL_KEYS_DIR,
+  # IE_APPWORKER_APP_CREDENTIALS_URL (docs/APPS.md, "Apps with an account"),
+  # OSCCLIENT_SRV_NAME, OSCCLIENT_HASH, IE_PROCESSOR_URL and
   # the identity (ENVIRONMENT, HOST_ID, ...); IE_APPWORKER_SENTRY_DSN comes
   # from sentry.BACKEND_DSN and IE_APPWORKER_SENTRY_ENV from
   # imageengine.environment. The cache client's settings in backend.env

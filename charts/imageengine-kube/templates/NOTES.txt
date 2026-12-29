@@ -59,12 +59,12 @@ All of its operator interfaces are turned off (controller.interfaces).
 
 NATS and the Controller use two Secrets: {{ include "imageengine.natsAuthSecret" . }}
 (NATS passwords) and {{ include "imageengine.credentialKeysSecret" . }} (the
-origin-credential key). Those the chart generates stay in place after
+key that encrypts the credentials of origins and apps). Those the chart generates stay in place after
 helm uninstall.
 {{- if eq $ctrlMode "unmanaged" }}
 Back up {{ include "imageengine.credentialKeysSecret" . }} and export the
 configuration regularly: without that Secret, a restored NATS volume has lost
-its origin credentials.
+its origin credentials and the keys of apps.
 {{- end }}
 See {{ $docs }}/CONTROLLER.md.
 

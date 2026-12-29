@@ -42,6 +42,10 @@ REQUIRED_ENV = {
     "object-storage": ["OSC_NATS_URL", "OSC_NATS_PASSWORD"],
     "app-worker": ["IE_APPWORKER_NATS_URL", "IE_APPWORKER_NATS_PASSWORD", "IE_PROCESSOR_URL", "OSCCLIENT_SRV_NAME"],
 }
+# The pods that work with the accounts of apps (docs/APPS.md), by the prefix of
+# their settings: each opens and seals with the credential keys, tells an app
+# where to get its key, and mounts the keys the operator supplies.
+APP_CREDENTIAL_PREFIXES = {"controller": "IE_CONTROLLER", "backend": "IE_BACKEND", "app-worker": "IE_APPWORKER"}
 # The values key of each component tier, as imageengine.removedEnv names it.
 VALUES_KEY = {"edge": "edge", "backend": "backend", "object-storage": "objectStorageCache", "app-worker": "appWorker"}
 # The component tiers each topology runs (by test value set; any other set
@@ -70,6 +74,7 @@ APPWORKER_SETTINGS = {
     "IE_APPWORKER_TRANSFORM_CONCURRENCY", "IE_APPWORKER_TRANSFORM_TIMEOUT_MAX",
     "IE_APPWORKER_TRANSFORM_RESPONSE_MAX_BYTES", "IE_APPWORKER_MAX_PIXELS",
     "IE_APPWORKER_FAILURE_TTL", "IE_APPWORKER_MAX_CALLS_PER_APP",
+    "IE_APPWORKER_CREDENTIAL_KEYS_DIR", "IE_APPWORKER_APP_CREDENTIALS_DIR", "IE_APPWORKER_APP_CREDENTIALS_URL",
 }
 # The object storage cache client's settings, which the app worker takes from
 # the backend.
@@ -317,17 +322,36 @@ def main():
             if "ie-kube-api-key" in secret_volumes(spec):
                 problem("%s mounts the API key" % name)
 
-        # The credential-key Secret: the Controller and the backend only.
+        # The credential-key Secret, and the mounted keys of apps: the
+        # Controller, the backend and the app worker only.
         vols = secret_volumes(spec)
         for v in vols:
-            if v.endswith("-credential-keys") or v == "my-credential-keys":
-                if tier not in ("controller", "backend"):
-                    problem("%s mounts the credential-key Secret %s" % (name, v))
+            if v.endswith("-credential-keys") or v in ("my-credential-keys", "my-app-keys"):
+                if tier not in ("controller", "backend", "app-worker"):
+                    problem("%s mounts the credential Secret %s" % (name, v))
         # The whole NATS auth Secret: the Controller only.
         for v in vols:
             if v.endswith("-nats-auth") or v == "my-nats-auth":
                 if not is_controller:
                     problem("%s mounts the whole NATS auth Secret %s" % (name, v))
+
+        # Accounts of apps: the credential keys, the address of the exchange
+        # (with the namespace, because an app may run in another one), and the
+        # operator's own keys in all three pods or in none.
+        if args.chart == "imageengine-kube" and tier in APP_CREDENTIAL_PREFIXES and args.set != "frontend-only":
+            prefix = APP_CREDENTIAL_PREFIXES[tier]
+            own_env = {e["name"]: e.get("value") for c in containers(spec) for e in env_of(c)}
+            mounts = {m.get("mountPath"): m.get("name") for c in containers(spec) for m in c.get("volumeMounts") or []}
+            names = {v["name"]: v["secret"]["secretName"] for v in spec.get("volumes") or [] if "secret" in v}
+            keys_dir = own_env.get(prefix + "_CREDENTIAL_KEYS_DIR")
+            if not (names.get(mounts.get(keys_dir)) or "").endswith("credential-keys"):
+                problem("%s: no credential-key Secret mounted at %s_CREDENTIAL_KEYS_DIR %r" % (name, prefix, keys_dir))
+            want = "http://%s-backend-direct.ie.svc:9190/api/v1/app-credentials" % fullname
+            if own_env.get(prefix + "_APP_CREDENTIALS_URL") != want:
+                problem("%s: %s_APP_CREDENTIALS_URL is %r, want %r" % (name, prefix, own_env.get(prefix + "_APP_CREDENTIALS_URL"), want))
+            app_keys = names.get(mounts.get(own_env.get(prefix + "_APP_CREDENTIALS_DIR")))
+            if app_keys != ("my-app-keys" if args.set == "unmanaged" else None):
+                problem("%s: mounts the keys of apps from %r" % (name, app_keys))
 
         # Each component gets only its own NATS password.
         if tier in COMPONENT_ROLES:
@@ -398,15 +422,6 @@ def main():
             for n in env:
                 if n in gone or any(n.startswith(p) for p in prefixes):
                     problem("%s: renders %s, a setting it no longer reads" % (name, n))
-            if tier == "backend":
-                keys_dir = (env.get("IE_BACKEND_CREDENTIAL_KEYS_DIR") or {}).get("value")
-                vols = {v["name"]: v["secret"]["secretName"] for v in spec.get("volumes") or [] if "secret" in v}
-                mounted = any(
-                    m.get("mountPath") == keys_dir and (vols.get(m.get("name")) or "").endswith("credential-keys")
-                    for c in main for m in c.get("volumeMounts") or []
-                )
-                if not mounted:
-                    problem("%s: no credential-key Secret mounted at IE_BACKEND_CREDENTIAL_KEYS_DIR %r" % (name, keys_dir))
             if tier in READINESS:
                 for c in main:
                     if http_probe(c.get("readinessProbe")) != READINESS[tier]:

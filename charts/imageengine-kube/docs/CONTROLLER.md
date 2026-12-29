@@ -163,6 +163,7 @@ controller:
     key: seed.json
   originCredentialSecrets:    # optional: Secrets origin credentials may reference
     - origin-credentials-example
+  appCredentialsSecret: imageengine-app-keys   # optional: keys of apps (docs/APPS.md)
 ```
 
 - An unmanaged deployment needs no `ie-kube-api-key` Secret.
@@ -193,7 +194,7 @@ mode, `ie-kube-api-key`. The chart generates two more:
 | Secret | Keys | Mounted into |
 |---|---|---|
 | `<fullname>-nats-auth` | `controller`, `edge`, `backend`, `osc`, `appworker`: one NATS password per role | NATS (as environment variables), the Controller (whole Secret). The edge, the backend, the object storage cache and the app worker each get only their own key, as an environment variable. |
-| `<fullname>-credential-keys` | `k1` (then `k2`, ...): base64-encoded 32-byte keys | The Controller and the backend only. |
+| `<fullname>-credential-keys` | `k1` (then `k2`, ...): base64-encoded 32-byte keys. They encrypt the credentials of origins and the keys of [apps](APPS.md#apps-with-an-account) | The Controller, the backend and the app worker only. |
 
 A pre-install and pre-upgrade hook Job, `<fullname>-controller-bootstrap`,
 creates them. It runs the Controller image's `ie-controller bootstrap`
@@ -228,8 +229,8 @@ The Job then skips any Secret named here, and is not rendered when both are.
 
 ### Backing up the credential key
 
-The credential key encrypts origin credentials stored in NATS. A NATS volume
-restored without it has lost them; they must then be entered again. Back up
+The credential key encrypts the origin credentials and the keys of apps stored in
+NATS. A NATS volume restored without it has lost them; they must then be entered again. Back up
 `<fullname>-credential-keys` together with the NATS volume, for example:
 
 ```bash
@@ -243,8 +244,8 @@ Keep that file as safe as the credentials themselves.
 - **The credential key.** Add a new key (`k2`; the highest number is the
   current key) to `<fullname>-credential-keys`. Change nothing else, and
   restart nothing:
-  1. The kubelet updates the mounted Secret in the running Controller and
-     backend pods within about a minute.
+  1. The kubelet updates the mounted Secret in the running Controller,
+     backend and app worker pods within about a minute.
   2. The Controller re-reads its keys every `controller.reloadInterval`
      (default 5 minutes; in web-managed mode after each full reload), and
      at a restart, and then re-encrypts every stored credential under the
@@ -283,11 +284,11 @@ Keep that file as safe as the credentials themselves.
 - Each role may do only what it needs: the edge reads `ie_params`, `ie_waf`,
   `ie_origin` and `ie_width_policy` (each engine's natural-width policy, which
   the Controller derives from the engine's apps) and the delivery purges; the
-  backend reads `ie_origin`, `ie_origin_secrets`, `ie_apps` and `ie_sideapps`,
-  publishes apps' storage events and the jobs of re-analysis and out-of-band
+  backend reads `ie_origin`, `ie_origin_secrets`, `ie_apps`, `ie_sideapps` and
+  `ie_app_credentials` (the accounts of apps, with their keys encrypted), publishes apps' storage events and the jobs of re-analysis and out-of-band
   steps, and reserves analysis in `ie_app_budget`; the object storage cache
-  reads the object purges; the app worker reads `ie_apps` and `ie_sideapps`,
-  works the three consumers of the app job stream (`events`, `jobs`,
+  reads the object purges; the app worker reads `ie_apps`, `ie_sideapps` and
+  `ie_app_credentials`, works the three consumers of the app job stream (`events`, `jobs`,
   `transforms`), which it can neither create nor change, keeps its leases on
   out-of-band jobs in `ie_app_leases` and shares the analysis budget,
   `ie_app_budget`, with the backend. Those two are the only buckets a
@@ -359,7 +360,7 @@ All are off by default.
 |---|---|
 | `nats.networkPolicy.enabled` | NATS accepts clients only from this release's Controller, edge, backend, object storage cache and app worker; the cluster port only from its own nodes; metrics only from `nats.networkPolicy.metricsFrom`. |
 | `controller.networkPolicy.enabled` | The Controller's internal port only from this release's edge and backend; metrics only from `controller.networkPolicy.metricsFrom`. |
-| `controller.networkPolicy.egress.enabled` | The Controller may reach DNS, this release's NATS and, with tracing on, the OTLP port. In web-managed mode it may also reach `egress.to` on `egress.ports` (default: anywhere on 443, for the emitter and the ImageEngine API; narrow it to their addresses if your policy needs that). Where a backend runs, it may reach the backend's direct API (port 9190, for Try directives) and your apps to fetch their manifests: `egress.apps.to` on `egress.apps.ports` (default: any pod in the cluster, on any port; see [APPS.md](APPS.md#network-policies)). Add other destinations under `egress.extra`. |
+| `controller.networkPolicy.egress.enabled` | The Controller may reach DNS, this release's NATS and, with tracing on, the OTLP port. In web-managed mode it may also reach `egress.to` on `egress.ports` (default: anywhere on 443, for the emitter and the ImageEngine API; narrow it to their addresses if your policy needs that). Where a backend runs, it may reach the backend's direct API (port 9190, for Try directives) and your apps, for their manifests and logos and for tests: `egress.apps.to` on `egress.apps.ports` (default: any pod in the cluster, on any port; see [APPS.md](APPS.md#network-policies)). Add other destinations under `egress.extra`. |
 
 Kubelet probes and `kubectl port-forward` keep working under these policies.
 The [OpenTelemetry egress policy](CUSTOMIZATIONS.md#restricting-otlp-egress-with-a-networkpolicy)

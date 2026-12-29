@@ -99,8 +99,8 @@ spec:
 ---
 # The Controller's egress: DNS, this release's NATS, the OTLP collector when
 # tracing is on, in web-managed mode the emitter and the ImageEngine API, and
-# where a backend runs its direct API (Try directives) and the apps whose
-# manifest it fetches at registration (egress.apps). In unmanaged mode it has no route out of the cluster for
+# where a backend runs its direct API (Try directives) and the apps, for their
+# manifest and logo and an operator's tests (egress.apps). In unmanaged mode it has no route out of the cluster for
 # configuration.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -154,7 +154,8 @@ spec:
     {{- end }}
     {{- $apps := default (dict) $egress.apps }}
     {{- if and .Values.backendStack.enabled $apps.to }}
-    # Apps: GET /api/v1/manifest when one is registered without its manifest.
+    # Apps: their manifest and logo at registration, and an operator's test,
+    # status and actions.
     - to:
         {{- toYaml $apps.to | nindent 8 }}
       {{- with $apps.ports }}

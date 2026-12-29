@@ -1,5 +1,5 @@
 # Unmanaged (air-gapped): a seed file, origin-credential Secrets, the web UI
-# off, MCP read-only, both generated Secrets supplied by the operator, so no
+# off, MCP read-only, a Secret with keys of apps, both generated Secrets supplied by the operator, so no
 # bootstrap Job is rendered, and Controller egress to apps narrowed to one
 # namespace and port.
 controller:
@@ -14,6 +14,7 @@ controller:
   originCredentialSecrets:
     - origin-a
     - origin-b
+  appCredentialsSecret: my-app-keys
   existingSecrets:
     natsAuth: my-nats-auth
     credentialKeys: my-credential-keys

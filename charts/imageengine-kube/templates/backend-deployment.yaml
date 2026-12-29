@@ -85,7 +85,8 @@ spec:
             # install), through the <release>-backend Service.
             - containerPort: 8000
               name: http
-            # The direct API: uploads (POST /api/v1/upload) for services
+            # The direct API: the keys of apps (POST /api/v1/app-credentials),
+            # for a ticket, and uploads (POST /api/v1/upload) for services
             # inside the cluster, through the ClusterIP Service
             # <release>-backend-direct only. It has no authentication: never
             # put it behind an Ingress, a route, a gateway or a load balancer
@@ -145,11 +146,16 @@ spec:
             {{- if and (hasKey $processorEnv "IE_PROCESSOR_JOB_TIMEOUT") (not (hasKey $backendEnv "IE_PROCESSOR_JOB_TIMEOUT")) }}{{ $_ := set $backendEnv "IE_PROCESSOR_JOB_TIMEOUT" (get $processorEnv "IE_PROCESSOR_JOB_TIMEOUT") }}{{ end }}
             # Origin configuration and credentials: this release's NATS, and its
             # Controller's internal listener for a snapshot when NATS is down at
-            # start. The credential keys decrypt origin credentials; only the
-            # backend and the Controller mount them.
+            # start. The credential keys decrypt origin credentials and the
+            # keys of apps; only the backend, the app worker and the
+            # Controller mount them.
             {{- include "imageengine.natsEnv" (dict "ctx" $ "prefix" "IE_BACKEND" "role" "backend" "env" $backendEnv) | nindent 12 }}
             {{- include "imageengine.derivedEnv" (dict "name" "IE_BACKEND_CONTROLLER_URL" "value" (include "imageengine.controllerUrl" .) "env" $backendEnv) | nindent 12 }}
             {{- include "imageengine.derivedEnv" (dict "name" "IE_BACKEND_CREDENTIAL_KEYS_DIR" "value" "/etc/imageengine/credential-keys" "env" $backendEnv) | nindent 12 }}
+            # Apps with an account (docs/APPS.md): where an app trades the
+            # ticket of a call for its key, on this pod's direct API, and the
+            # keys you mount yourself.
+            {{- include "imageengine.appCredentialsEnv" (dict "ctx" $ "prefix" "IE_BACKEND" "env" $backendEnv) | nindent 12 }}
             {{- include "imageengine.derivedEnv" (dict "name" "IE_BACKEND_SENTRY_DSN" "value" .Values.sentry.BACKEND_DSN "env" $backendEnv) | nindent 12 }}
             # Env vars for statistics
             {{- include "imageengine.identityEnv" $ | nindent 12 }}
@@ -162,10 +168,12 @@ spec:
             - name: credential-keys
               mountPath: /etc/imageengine/credential-keys
               readOnly: true
+            {{- with include "imageengine.appCredentialsMount" . }}{{ . | nindent 12 }}{{ end }}
       volumes:
         # Until the bootstrap Job has created this Secret, the pod waits in
         # ContainerCreating; it starts once the Secret exists.
         - name: credential-keys
           secret:
             secretName: {{ include "imageengine.credentialKeysSecret" . }}
+        {{- with include "imageengine.appCredentialsVolume" . }}{{ . | nindent 8 }}{{ end }}
 {{- end }}

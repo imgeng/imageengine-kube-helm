@@ -177,6 +177,11 @@ data:
             "$JS.API.CONSUMER.DELETE.KV_ie_sideapps.*",
             "$JS.API.DIRECT.GET.KV_ie_sideapps.>",
             "$JS.FC.KV_ie_sideapps.>",
+            "$JS.API.STREAM.INFO.KV_ie_app_credentials",
+            "$JS.API.CONSUMER.CREATE.KV_ie_app_credentials.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_app_credentials.*",
+            "$JS.API.DIRECT.GET.KV_ie_app_credentials.>",
+            "$JS.FC.KV_ie_app_credentials.>",
             "$JS.API.STREAM.INFO.KV_ie_app_budget",
             "$JS.API.DIRECT.GET.KV_ie_app_budget.>",
             "$KV.ie_app_budget.>",
@@ -743,7 +748,7 @@ spec:
         app.kubernetes.io/instance: "t"
       annotations:
         # Restart NATS when its configuration changes.
-        checksum/config: 6ce7f7abb537c0d955c96386ef67b6aad135e2f212fc88dc1e45ba4cab4324eb
+        checksum/config: 5f3c100a08fadf697ba0463143cb33255d446421319e47b13a254f154517e643
     spec:
       automountServiceAccountToken: false
       securityContext:

@@ -10,6 +10,8 @@ This is separate from, and complementary to, the **chart** signature: the Helm `
 GPG-signed (see [Verifying the chart signature](../README.md#verifying-the-chart-signature-optional)).
 Charts are signed with GPG; images are signed with cosign — two independent keys.
 
+How the installation protects the keys you give it is in [Keys of origins and apps](#5-keys-of-origins-and-apps).
+
 ## The images
 
 All customer-facing images are published to `docker.scientiamobile.com/iekube`:
@@ -229,3 +231,29 @@ publish, or admission will block them.
 
 If you hit a signature or SBOM problem, or suspect an image is not what it claims to be, open
 an issue on this repository.
+
+## 5. Keys of origins and apps
+
+Two kinds of keys may be stored in an installation: what an origin asks for, and the API
+keys of [apps with an account](APPS.md#apps-with-an-account).
+
+- **Stored encrypted.** The Controller encrypts them with AES-256-GCM before it writes them
+  to NATS. Only the Controller, the backend and the app worker have the key
+  (`<fullname>-credential-keys`), and the NATS permissions keep the edge and the object
+  storage cache from reading even the encrypted values.
+- **Never shown again.** No page, API answer, export, log, trace or metric has a key. An
+  empty field to replace it is all that the web UI offers.
+- **An app gets a key for a ticket.** The ticket names one app, one engine and one account,
+  and is valid for about a minute. A key that you delete can't be fetched any more, and an
+  app keeps one for a minute at most.
+
+What this does not protect from:
+
+- **An app that you give a key can keep it or pass it on.** Give a key only to an app that
+  you trust, and use a key with as few permissions as its service allows.
+- **Traffic inside the cluster is not encrypted by the chart.** A pod that can read the
+  traffic between ImageEngine and an app can use a ticket until it expires. Use
+  NetworkPolicies ([APPS.md](APPS.md#network-policies)) and, where your policy requires
+  encryption inside the cluster, your service mesh.
+- **Whoever can forward a port to the Controller's pod decides** which app gets a key, and at
+  which address that app runs. Control that with Kubernetes RBAC on `pods/portforward`.

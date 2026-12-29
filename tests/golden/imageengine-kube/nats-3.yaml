@@ -155,6 +155,11 @@ data:
             "$JS.API.CONSUMER.DELETE.KV_ie_sideapps.*",
             "$JS.API.DIRECT.GET.KV_ie_sideapps.>",
             "$JS.FC.KV_ie_sideapps.>",
+            "$JS.API.STREAM.INFO.KV_ie_app_credentials",
+            "$JS.API.CONSUMER.CREATE.KV_ie_app_credentials.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_app_credentials.*",
+            "$JS.API.DIRECT.GET.KV_ie_app_credentials.>",
+            "$JS.FC.KV_ie_app_credentials.>",
             "$JS.API.STREAM.INFO.KV_ie_app_budget",
             "$JS.API.DIRECT.GET.KV_ie_app_budget.>",
             "$KV.ie_app_budget.>",
@@ -188,6 +193,11 @@ data:
             "$JS.API.CONSUMER.DELETE.KV_ie_sideapps.*",
             "$JS.API.DIRECT.GET.KV_ie_sideapps.>",
             "$JS.FC.KV_ie_sideapps.>",
+            "$JS.API.STREAM.INFO.KV_ie_app_credentials",
+            "$JS.API.CONSUMER.CREATE.KV_ie_app_credentials.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_app_credentials.*",
+            "$JS.API.DIRECT.GET.KV_ie_app_credentials.>",
+            "$JS.FC.KV_ie_app_credentials.>",
             "$JS.API.CONSUMER.INFO.IE_APP_JOBS.events",
             "$JS.API.CONSUMER.INFO.IE_APP_JOBS.jobs",
             "$JS.API.CONSUMER.INFO.IE_APP_JOBS.transforms",
@@ -606,6 +616,15 @@ spec:
                 secretKeyRef:
                   name: t-imageengine-kube-nats-auth
                   key: appworker
+            # Apps with an account (docs/APPS.md): the keys that encrypt their
+            # credentials, where an app trades the ticket of a call for its
+            # key, and the keys you mount yourself.
+            
+            - name: IE_APPWORKER_CREDENTIAL_KEYS_DIR
+              value: "/etc/imageengine/credential-keys"
+            
+            - name: IE_APPWORKER_APP_CREDENTIALS_URL
+              value: "http://t-imageengine-kube-backend-direct.ie.svc:9190/api/v1/app-credentials"
             
             - name: IE_APPWORKER_METRICS_ADDR
               value: "0.0.0.0:9464"
@@ -641,6 +660,17 @@ spec:
             # Env vars below this line are from values.yaml (appWorker.env, the
             # cache client's settings from backend.env, and
             # IE_APPWORKER_MAX_PIXELS from processor.env)
+            
+          volumeMounts:
+            - name: credential-keys
+              mountPath: /etc/imageengine/credential-keys
+              readOnly: true
+      volumes:
+        # Until the bootstrap Job has created this Secret, the pod waits in
+        # ContainerCreating; it starts once the Secret exists.
+        - name: credential-keys
+          secret:
+            secretName: my-credential-keys
 ---
 # Source: imageengine-kube/templates/backend-deployment.yaml
 # ImageEngine Kube Backend Deployment
@@ -712,7 +742,8 @@ spec:
             # install), through the <release>-backend Service.
             - containerPort: 8000
               name: http
-            # The direct API: uploads (POST /api/v1/upload) for services
+            # The direct API: the keys of apps (POST /api/v1/app-credentials),
+            # for a ticket, and uploads (POST /api/v1/upload) for services
             # inside the cluster, through the ClusterIP Service
             # <release>-backend-direct only. It has no authentication: never
             # put it behind an Ingress, a route, a gateway or a load balancer
@@ -768,8 +799,9 @@ spec:
               value: "hrw"
             # Origin configuration and credentials: this release's NATS, and its
             # Controller's internal listener for a snapshot when NATS is down at
-            # start. The credential keys decrypt origin credentials; only the
-            # backend and the Controller mount them.
+            # start. The credential keys decrypt origin credentials and the
+            # keys of apps; only the backend, the app worker and the
+            # Controller mount them.
             
             - name: IE_BACKEND_NATS_URL
               value: "nats://t-imageengine-kube-nats:4222"
@@ -786,6 +818,12 @@ spec:
             
             - name: IE_BACKEND_CREDENTIAL_KEYS_DIR
               value: "/etc/imageengine/credential-keys"
+            # Apps with an account (docs/APPS.md): where an app trades the
+            # ticket of a call for its key, on this pod's direct API, and the
+            # keys you mount yourself.
+            
+            - name: IE_BACKEND_APP_CREDENTIALS_URL
+              value: "http://t-imageengine-kube-backend-direct.ie.svc:9190/api/v1/app-credentials"
             
             - name: IE_BACKEND_SENTRY_DSN
               value: ""
@@ -954,6 +992,11 @@ spec:
               value: "http://t-imageengine-kube-backend-direct:9190"
             - name: IE_CONTROLLER_CREDENTIAL_KEYS_DIR
               value: /etc/imageengine/credential-keys
+            # Apps with an account (docs/APPS.md): where an app trades the
+            # ticket of a test for its key, and the keys you mount yourself.
+            
+            - name: IE_CONTROLLER_APP_CREDENTIALS_URL
+              value: "http://t-imageengine-kube-backend-direct.ie.svc:9190/api/v1/app-credentials"
             - name: IE_CONTROLLER_TOPOLOGY
               value: "full"
             - name: IE_CONTROLLER_MODE
@@ -1509,7 +1552,7 @@ spec:
         app.kubernetes.io/instance: "t"
       annotations:
         # Restart NATS when its configuration changes.
-        checksum/config: d98beea0c2019b48276d422ce5c8fdfa2f674838bb3e3f35f3712e06d3adca3f
+        checksum/config: 78b806b4bd54e74038e73940d2cb4d0ea864a9d55622c0d85aaeb8e52431fcbc
     spec:
       automountServiceAccountToken: false
       securityContext:

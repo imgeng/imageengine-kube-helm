@@ -12,6 +12,7 @@ no request calls an app, and the app worker waits idle.
 - [What the chart runs for apps](#what-the-chart-runs-for-apps)
 - [Deploying an app](#deploying-an-app)
 - [Registering it and enabling it for an engine](#registering-it-and-enabling-it-for-an-engine)
+- [Apps with an account](#apps-with-an-account)
 - [Using it in a URL](#using-it-in-a-url)
 - [Out-of-band steps](#out-of-band-steps)
 - [Uploads](#uploads)
@@ -25,10 +26,10 @@ no request calls an app, and the app worker waits idle.
 
 | Component | Its part |
 |---|---|
-| Backend | Reads which apps each engine has, plans which ones a request runs, serves uploads on its direct API |
+| Backend | Reads which apps each engine has, plans which ones a request runs, serves uploads on its direct API, and hands an app the key of its [account](#apps-with-an-account) there |
 | Processor | Calls the apps that work on a request's image, within their time limits and failure policy |
 | App worker (`<release>-app-worker`) | Calls the apps that asked to see each stored origin image (an `origin_stored` hook), and the apps of [out-of-band steps](#out-of-band-steps); retries them, and stores their answers beside the image in the object storage cache |
-| Controller | Validates and stores app registrations and each engine's list of apps; creates the app job stream in NATS, its three consumers (`events`, `jobs`, `transforms`), the app worker's lease bucket (`ie_app_leases`) and the analysis budget (`ie_app_budget`, shared by the app worker and the backend); publishes each engine's natural-width policy for the edge (`ie_width_policy`) |
+| Controller | Validates and stores app registrations, their [accounts](#apps-with-an-account) and each engine's list of apps; runs an operator's test of an app; creates the app job stream in NATS, its three consumers (`events`, `jobs`, `transforms`), the app worker's lease bucket (`ie_app_leases`) and the analysis budget (`ie_app_budget`, shared by the app worker and the backend); publishes each engine's natural-width policy for the edge (`ie_width_policy`) |
 
 The app worker is a second program of the backend image, so it adds no image to the
 chart's release. It runs one replica (`appWorker.replicaCount`) wherever the backend
@@ -43,7 +44,7 @@ foresee: GPUs, volumes, secrets, its own registry credentials.
 
 An app needs three objects: a Deployment, a Service and a NetworkPolicy. An app serves
 `GET /api/v1/health`, `GET /api/v1/manifest` and `POST /api/v1/invoke` on one HTTP
-port. The example below is a watermark app, `acme.watermark`, in its own namespace,
+port, and with a logo or a test a few more on the same port. The example below is a watermark app, `acme.watermark`, in its own namespace,
 `imageengine-apps`, beside an ImageEngine release named `imageengine-kube` in the
 namespace `imageengine`.
 
@@ -113,8 +114,9 @@ spec:
       targetPort: http
 ---
 # Only ImageEngine's Processor and app worker may call the app, and its
-# Controller fetch the manifest. The app reaches nothing: add egress rules if it
-# needs something (a model server, a licence service).
+# Controller fetch the manifest and run a test. The app reaches nothing: add
+# egress rules if it needs something (a model server, a licence service, or an
+# account: see "Apps with an account").
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -180,7 +182,7 @@ kubectl -n imageengine port-forward deploy/imageengine-kube-controller 8080:8080
 ```
 
 The web UI (`http://localhost:8080/`) has an Apps page that does what the calls below
-do. With the REST API:
+do, and shows each app's logo. With the REST API:
 
 **1. Register the app.** Without a `manifest` in the body, the Controller fetches it
 from the app's `GET /api/v1/manifest` (within 10 seconds), validates it against the app
@@ -258,6 +260,100 @@ unmanaged`) you own the whole configuration, apps included. On a web-managed Con
 cluster, and the ImageEngine Control Panel's own apps, if any, are shown read-only.
 When both claim the same app id or directive, the Control Panel's wins and the
 side-loaded app is disabled until the clash ends.
+
+## Apps with an account
+
+Some apps call an outside service that wants to know who is calling: an image generator
+with an API key, for example. Such an app says in its manifest which accounts it needs,
+and can't be turned on for an engine until you have chosen one.
+
+**You add the account in the Controller, not in the app's deployment.** So every engine
+can have an account of its own, and a key can be replaced without a restart.
+
+1. Register the app, and open it on the **Apps** page.
+2. **Add an account** with its key. It is stored encrypted, and nobody can read it back:
+   not in the web UI, the API, an export or a log.
+3. Choose the account that all engines use by default, or another one in an engine's
+   list of apps. An engine can also be blocked.
+4. **Test** it, when the app offers a test. A test never makes an image.
+5. Turn the app on for the engine.
+
+What the web UI calls an account is a *connection* in the API.
+
+| You want to | Do this | Stored images |
+|---|---|---|
+| Replace a key, for the same account | Replace the key of the account. It counts within a minute | Stay |
+| Use another account | Choose it as the default, and approve it for the engines that use the default | Are made again when they are next needed |
+| Stop an app's access at once | Delete the account, or block it for an engine | Stay. New images follow the app's `on_failure`: 503 with `fail`, delivered without the app's work with `skip` |
+
+**Some apps need no key.** An app on AWS can use the role of its pod. The Controller then
+shows **Managed by the workload**: give the app's ServiceAccount the role, and choose that
+method once.
+
+### How the key gets to the app
+
+A call to the app carries a **ticket** instead of the key: a sealed note that is valid
+for about a minute and names one app, one engine and one account. The app trades it for
+the key at the backend's direct API, `POST /api/v1/app-credentials` on port 9190. The
+Processor never sees a key.
+
+The app therefore has to reach the backend and its own service. Add this to the
+NetworkPolicy above, in place of `egress: []`:
+
+```yaml
+  egress:
+    # DNS.
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    # ImageEngine's backend, for the key of a call.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: imageengine
+          podSelector:
+            matchLabels:
+              app: imageengine-kube
+              tier: backend
+              app.kubernetes.io/instance: imageengine-kube
+      ports:
+        - port: 9190
+          protocol: TCP
+    # The app's outside service. Narrow it where your cluster can.
+    - ports:
+        - port: 443
+          protocol: TCP
+```
+
+### Keys from a Secret
+
+If your keys come from a secret manager, put them into a Secret instead of the
+Controller, one entry per key. Its name is what you choose in the Controller, so keep it
+to lowercase letters, digits and `-`, starting with a letter:
+
+```bash
+kubectl -n imageengine create secret generic imageengine-app-keys \
+  --from-file=catalog-fashn=./catalog-fashn.key
+```
+
+```yaml
+controller:
+  appCredentialsSecret: imageengine-app-keys
+```
+
+The chart mounts the Secret into the Controller, the backend and the app worker. In the
+Controller, add an account and choose the entry instead of entering a key. A changed
+entry counts as soon as the kubelet has updated the mounted file, usually within a
+minute.
+
+### What to back up
+
+The accounts are in NATS only. An export has them without their keys, in every mode. Keep
+`<fullname>-credential-keys` with a backup of the NATS volume
+([CONTROLLER.md](CONTROLLER.md#backing-up-the-credential-key)), or use keys from a Secret,
+which you keep yourself.
 
 ## Using it in a URL
 
@@ -378,8 +474,9 @@ is refused with 400.
 The direct API listens on port 9190 of the backend pods and is published only by the
 ClusterIP Service `<release>-backend-direct`, port 9190.
 
-> **The direct API has no authentication in this release.** Anyone who can reach port
-> 9190 can process any image as any engine. The chart never puts it behind the edge, an
+> **Uploads have no authentication in this release.** Anyone who can reach port
+> 9190 can process any image as any engine. (The keys of apps are on the same port, but only
+> for a valid ticket.) The chart never puts it behind the edge, an
 > Ingress, an HTTPRoute, a gateway or a load balancer, and neither should you: call it
 > from your own services inside the cluster. To limit which pods may call it, use a
 > NetworkPolicy (below). Exposing it any further is your decision, and its protection
@@ -424,7 +521,8 @@ The chart adds no default-deny policy. If your cluster runs one, allow:
 | App worker | The object storage cache pods | 8000 |
 | App worker | The Processor pods | 8000 |
 | App worker | Your apps' Services | The apps' ports |
-| Controller | Your apps' Services, to fetch a manifest | The apps' ports |
+| Controller | Your apps' Services, for a manifest, a logo or a test | The apps' ports |
+| Your apps [with an account](#apps-with-an-account) | The backend's direct API | 9190 |
 | Your services | The backend's direct API | 9190 |
 
 The chart's own optional policies already account for the app worker and the apps:
@@ -449,7 +547,8 @@ The chart's own optional policies already account for the app worker and the app
           ports: [8080]
   ```
 
-  Or set `apps.to: []` and always register apps with their manifest in the body.
+  Or set `apps.to: []` and always register apps with their manifest in the body. The
+  Controller can't test an app then, and shows no logo that the app serves itself.
 
 **Limiting who may upload.** A NetworkPolicy that selects the backend pods denies every
 connection it does not allow, so it must also allow the image port (8000) from
@@ -488,6 +587,18 @@ spec:
           podSelector:
             matchLabels:
               app.kubernetes.io/name: my-uploader
+      ports:
+        - port: 9190
+    # The keys of apps with an account, and the Controller's Try directives.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: imageengine-apps
+        - podSelector:
+            matchLabels:
+              app: imageengine-kube
+              tier: controller
+              app.kubernetes.io/instance: imageengine-kube
       ports:
         - port: 9190
     # Metrics and the administrative routes: only from Prometheus.
@@ -537,6 +648,8 @@ changed in each component's `env` map.
 | Component | Setting | Default | |
 |---|---|---|---|
 | Backend | `IE_BACKEND_DIRECT_BIND_HOSTPORT` | `0.0.0.0:9190` | Set by the chart |
+| Backend, app worker, Controller | `IE_BACKEND_APP_CREDENTIALS_URL`, `IE_APPWORKER_APP_CREDENTIALS_URL`, `IE_CONTROLLER_APP_CREDENTIALS_URL` | `http://<release>-backend-direct.<namespace>.svc:9190/api/v1/app-credentials` | Where an app gets its key. Set by the chart |
+| Backend, app worker, Controller | `IE_BACKEND_APP_CREDENTIALS_DIR`, `IE_APPWORKER_APP_CREDENTIALS_DIR`, `IE_CONTROLLER_APP_CREDENTIALS_DIR` | `/etc/imageengine/app-credentials` | [Keys from a Secret](#keys-from-a-secret). Set by the chart with `controller.appCredentialsSecret` |
 | Backend | `IE_BACKEND_UPLOAD_MAX_BYTES` | `209715200` (200 MiB) | The largest upload |
 | Backend | `IE_BACKEND_UPLOAD_MAX_CONCURRENT` | `16` | Uploads running at once, as long as there is memory for them; each is held in memory. Over it an upload is answered 503 with `Retry-After` |
 | Backend | `IE_PROCESSOR_JOB_TIMEOUT` | `900s` | How long an upload waits for its job. The chart copies `processor.env`'s value unless `backend.env` sets its own |
@@ -554,6 +667,7 @@ changed in each component's `env` map.
 | Object storage cache | `OSC_STEPSNAPSHOT_MAX_BYTES` | `1048576` (1 MiB) | The largest input snapshot (metadata and directives) of an [out-of-band step](#out-of-band-steps) |
 | Controller | `IE_CONTROLLER_APP_JOBS_MAX_BYTES` | `67108864` (64 MiB, chart) | The app job stream in NATS |
 | App worker | `IE_APPWORKER_NATS_URL`, `IE_APPWORKER_NATS_USER`, `IE_APPWORKER_NATS_PASSWORD` | This release's NATS, user `appworker` | Set by the chart (the password is the `appworker` key of the NATS auth Secret) |
+| App worker | `IE_APPWORKER_CREDENTIAL_KEYS_DIR` | `/etc/imageengine/credential-keys` | Set by the chart: the credential-key Secret, which opens the keys of apps |
 | App worker | `IE_APPWORKER_METRICS_ADDR` | `0.0.0.0:9464` | Set by the chart. `/metrics`, `/api/v1/health` (readiness: 503 until the app lists have loaded from NATS) and `/api/v1/live` (liveness) |
 | App worker | `IE_APPWORKER_LOGLEVEL` | `info` | |
 | App worker | `IE_APPWORKER_CONCURRENCY` | `8` | Analysis jobs one pod runs at once |
@@ -583,8 +697,8 @@ that together take more than 70% of the volume. At the default 2Gi there is ampl
 ## Upgrading and the NATS auth Secret
 
 The app worker connects to NATS as its own role, `appworker`, with the key
-`appworker` of the NATS auth Secret. It can read the app lists, work the app job
-stream's three consumers, keep its leases in `ie_app_leases` and use the analysis
+`appworker` of the NATS auth Secret. It can read the app lists and the accounts of apps
+(`ie_app_credentials`), work the app job stream's three consumers, keep its leases in `ie_app_leases` and use the analysis
 budget in `ie_app_budget`, and nothing else: no origin configuration or credentials.
 
 - **The generated Secret** (the default): the bootstrap Job adds the `appworker` key

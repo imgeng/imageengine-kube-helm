@@ -656,9 +656,47 @@ app.kubernetes.io/instance: {{ .ctx.Release.Name | quote }}
 {{- (dig "existingSecrets" "natsAuth" "" .Values.controller) | default (printf "%s-nats-auth" (include "imageengine.fullname" .)) -}}
 {{- end -}}
 
-{{/* The Secret holding the origin-credential encryption keys: generated, or controller.existingSecrets.credentialKeys. */}}
+{{/* The Secret holding the keys that encrypt origin credentials and the keys of apps: generated, or controller.existingSecrets.credentialKeys. */}}
 {{- define "imageengine.credentialKeysSecret" -}}
 {{- (dig "existingSecrets" "credentialKeys" "" .Values.controller) | default (printf "%s-credential-keys" (include "imageengine.fullname" .)) -}}
+{{- end -}}
+
+{{/*
+Where an app trades the ticket of a call for its key: the backend's direct API
+(docs/APPS.md, "Apps with an account"). With the namespace, because apps may
+run in another one.
+*/}}
+{{- define "imageengine.appCredentialsUrl" -}}
+http://{{ include "imageengine.fullname" . }}-backend-direct.{{ .Release.Namespace }}.svc:9190/api/v1/app-credentials
+{{- end -}}
+
+{{/*
+The keys of apps that you mount yourself (controller.appCredentialsSecret), for
+the three pods that read them: the Controller, the backend and the app worker.
+The setting, the mount and the volume; nothing without the Secret.
+Usage: {{ include "imageengine.appCredentialsEnv" (dict "ctx" $ "prefix" "IE_BACKEND" "env" $env) | nindent 12 }}
+*/}}
+{{- define "imageengine.appCredentialsEnv" -}}
+{{- include "imageengine.derivedEnv" (dict "name" (printf "%s_APP_CREDENTIALS_URL" .prefix) "value" (include "imageengine.appCredentialsUrl" .ctx) "env" .env) }}
+{{- if .ctx.Values.controller.appCredentialsSecret }}
+{{- include "imageengine.derivedEnv" (dict "name" (printf "%s_APP_CREDENTIALS_DIR" .prefix) "value" "/etc/imageengine/app-credentials" "env" .env) }}
+{{- end }}
+{{- end -}}
+
+{{- define "imageengine.appCredentialsMount" -}}
+{{- if .Values.controller.appCredentialsSecret -}}
+- name: app-credentials
+  mountPath: /etc/imageengine/app-credentials
+  readOnly: true
+{{- end }}
+{{- end -}}
+
+{{- define "imageengine.appCredentialsVolume" -}}
+{{- with .Values.controller.appCredentialsSecret -}}
+- name: app-credentials
+  secret:
+    secretName: {{ . }}
+{{- end }}
 {{- end -}}
 
 {{/* This release's NATS client address. */}}
@@ -729,7 +767,8 @@ edge:
   streams: {IE_PURGE: ie.purge.delivery}
   publish: [ie.purge.ack.delivery, "ie.status.edge.*"]
 backend:
-  kv: [ie_origin, ie_origin_secrets, ie_apps, ie_sideapps]
+  # ie_app_credentials: the accounts of apps, with their keys encrypted.
+  kv: [ie_origin, ie_origin_secrets, ie_apps, ie_sideapps, ie_app_credentials]
   streams: {}
   # The storage events of apps (IE_APP_JOBS), the origin_stored jobs it
   # queues again for an origin missing an app's metadata (ADR 0026, decision
@@ -750,7 +789,7 @@ osc:
 # 0036) in ie_app_leases and shares the analysis budget, ie_app_budget, with
 # the backend; the Controller creates both, and neither holds configuration.
 appworker:
-  kv: [ie_apps, ie_sideapps]
+  kv: [ie_apps, ie_sideapps, ie_app_credentials]
   streams: {}
   consumers: {IE_APP_JOBS: [events, jobs, transforms]}
   kvWrite: [ie_app_leases, ie_app_budget]
