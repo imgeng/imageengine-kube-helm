@@ -302,6 +302,32 @@ Keep that file as safe as the credentials themselves.
 
 ### Purges
 
+Purge in the Control Panel, or with an unmanaged Controller in its web UI, its
+REST API, MCP or the CLI:
+
+```bash
+kubectl -n imageengine exec deploy/<release>-imageengine-kube-controller -- \
+  ie-controller purge images.example.com '/products/**/*.jpg' --settled
+```
+
+- **By pattern or exact path.** `*` matches anything but `/`, and `**` matches
+  anything. `?` makes the character before it optional, `{a,b}` is either, and
+  `[0-9]` is one of a set. Regular expressions are refused. `--test <path>` shows
+  whether a pattern matches a path, and purges nothing.
+- **Upper and lower case count** in the path and query: `/Photos/*` doesn't purge
+  `/photos/a.jpg`. "Ignore upper and lower case" (`--case-insensitive`) purges
+  both. `http` or `https`, the case of the host name, and the port make no
+  difference.
+- **Processed images only** (`--object-scope processed`) keeps the originals. The
+  images are made again without a request to your origin. Use it after you
+  change settings. When an original has changed, purge everything.
+- **Wait for `settled`.** It comes about 28 seconds after the purge, and from then
+  on visitors get no old image. The Controller purges Varnish twice for that,
+  because an old image can be on its way into the cache during the first purge.
+  `ie-controller purge --settled` waits for it, and the UI shows it.
+
+How purges are stored:
+
 - The Controller keeps every purge in the `IE_PURGE` stream for **90 days**.
   A component that was away replays the purges it missed from there.
 - The stream may use **half of the NATS volume** (`nats.persistence.size`:

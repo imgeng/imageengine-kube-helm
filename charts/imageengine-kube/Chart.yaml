@@ -54,7 +54,17 @@ annotations:
     - kind: changed
       description: "The results of apps and of Detail AI about an original are kept for seven days after their last use when it leaves the object storage cache, so that the same image isn't analyzed twice (OSC_APP_METADATA_RETENTION in objectStorageCache.env). A purge removes them."
     - kind: fixed
-      description: "A purge while an original is being fetched is no longer undone by that fetch."
+      description: "After a purge, visitors no longer get an old image. An old image that was on its way into Varnish during a purge could stay there for its whole lifetime, and a Varnish pod that was away for a while missed the purges of that time. The Controller shows when a purge is settled, about 28 seconds after it. See docs/CONTROLLER.md, Purges."
+    - kind: changed
+      description: "A purge regards upper and lower case in the path and query in both caches, and stays on its origin: before, Varnish ignored the case, and a purge of everything on shop.example.co also cleared shop.example.com. The Controller can purge without regard to case, too. Purges by regular expression are refused; use a pattern."
+    - kind: added
+      description: "A purge can be limited to the processed images. The originals stay, so the images are made again without requests to your origin."
+    - kind: added
+      description: "The edge refuses URLs with more than 8,192 bytes (414, WAF rule uri-too-long). Each engine can have its own limit. See docs/CUSTOMIZATIONS.md."
+    - kind: changed
+      description: "Varnish works off purges in the background faster (ban_lurker_batch is 30 in VARNISH_PARAMS, was 15)."
+    - kind: fixed
+      description: "A PNG with an unusual gamma has the same brightness as in a browser, and a copyright that comes after the pixels of a PNG is kept."
     - kind: changed
       description: "The object storage cache answers from its disk faster: an image of up to about 128 KB takes one read operation. On a volume with a limit for them, such as gp3, that is more than twice as many images a second. See docs/SIZING.md."
     - kind: fixed

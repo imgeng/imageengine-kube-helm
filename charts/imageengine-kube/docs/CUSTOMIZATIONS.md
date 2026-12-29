@@ -597,6 +597,16 @@ edge:
 nothing; `off` turns them all off. They run even when `EDGE_WAF_MAX_MODE` is
 `off`.
 
+**Long URLs.** URLs with more than 8,192 bytes, path and query together, are
+refused with `414` (rule `uri-too-long`). Each engine can have its own limit, from
+1,024 to 32,768 bytes: with an unmanaged Controller, set "Longest URL" on the
+engine's WAF tab, or run
+
+```bash
+kubectl -n imageengine exec deploy/<release>-imageengine-kube-controller -- \
+  ie-controller engines waf rule images.example.com uri-too-long --set max_uri_length=16384
+```
+
 The built-in rules cost about 2 µs of CPU per request. The optional OWASP Core
 Rule Set pack, enabled per engine, costs far more; see
 [SIZING.md](SIZING.md#edge-waf-cpu) before enabling it on a busy engine.

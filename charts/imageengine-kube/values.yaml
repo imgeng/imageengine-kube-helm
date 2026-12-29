@@ -912,6 +912,10 @@ varnish:
     # Keep nuke_limit high. It limits how many cached objects Varnish may evict
     # to make room for one response. When the cache is full and the limit is
     # reached, the client receives an image that is cut off, with status 200.
+    #
+    # ban_lurker_batch sets how fast Varnish works off purges in the background.
+    # 30 suits network disks with 3,000 IOPS, such as gp3. With cache files on a
+    # fast local disk, or with a cache in memory only, 100 or more is fine.
     # TODO: Compute these values based on the current instance's resources
     VARNISH_PARAMS: "-p thread_pools=2
       -p thread_pool_min=500
@@ -919,7 +923,7 @@ varnish:
       -p listen_depth=65536
       -p workspace_client=128k
       -p workspace_backend=160k
-      -p ban_lurker_batch=15
+      -p ban_lurker_batch=30
       -p ban_lurker_sleep=0.01
       -p nuke_limit=100000
       -p default_grace=60"
