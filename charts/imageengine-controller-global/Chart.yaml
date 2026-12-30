@@ -25,4 +25,6 @@ annotations:
     url: https://kube.imageengine.io/pubkey.asc
   artifacthub.io/changes: |
     - kind: added
+      description: "Optional controller.licenseSecret mounts an existing Secret's license key for a license-aware global Controller. Upgrade the global Controller before its clusters. This change does not update the images."
+    - kind: added
       description: "First release: the ImageEngine global Controller (Controller 1.5.0) with its own NATS. ImageEngine Kube clusters register with it and take their configuration from it; operators configure it through its REST API, web UI or MCP endpoint (reached by kubectl port-forward), or point it at the ImageEngine Control Panel (controller.mode: web-managed). Clusters reach it on its TLS link listener, published by a Service, a LoadBalancer or an Ingress."

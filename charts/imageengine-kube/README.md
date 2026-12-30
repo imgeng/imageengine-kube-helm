@@ -14,6 +14,8 @@ The chart is published to the Helm repository at `https://kube.imageengine.io`. 
 
 > **Active trial or subscription required.** A single ImageEngine API key is used for both runtime authentication (the Controller's access to origin configs, engine settings and purges) and for pulling the chart's container images from `docker.scientiamobile.com`. You cannot install the chart without one. Sign up for a trial or subscription at [imageengine.io](https://imageengine.io) to get your key.
 
+With license-aware images, a signed offline license is separate from that key. Set `controller.licenseSecret` to the **name** of an existing Secret with key `license`, never the token itself. See [Offline licensing](docs/CONTROLLER.md#offline-licensing) for installation and rotation.
+
 For anything beyond the quick-start below, see the docs linked in [Where to next](#where-to-next) at the bottom of this page.
 
 ## Quick start
@@ -118,6 +120,8 @@ Setting `provider:` auto-configures the right storage class for that platform, t
 | `custom` | `standard` | 100 IOPS, 4 MiB/s | cluster default | [docs/providers/CUSTOM.md](docs/providers/CUSTOM.md) — bare metal, on-premise, self-managed |
 
 ## Upgrading
+
+Before switching to enforcing images, [install the license and upgrade the Controller first](docs/CONTROLLER.md#offline-licensing). The normal upgrade below does not check license status.
 
 ```bash
 helm repo update

@@ -83,6 +83,20 @@ kubectl -n ie-global port-forward deploy/global-controller-imageengine-controlle
 The mode applies at first start. After that the Controller keeps the mode it
 has stored.
 
+## Offline license
+
+`controller.licenseSecret` names an existing Secret in the global Controller's
+namespace. Only the Controller mounts its `license` key, read-only, at
+`/etc/imageengine/license/license`. Supply the signed token through that
+Secret, never in Helm values. A license-aware Controller checks the file
+every 60 seconds after Kubernetes projects changes. See the cluster chart's
+[offline licensing procedure](../imageengine-kube/docs/CONTROLLER.md#offline-licensing).
+
+The mount alone does not distribute licenses. The pinned images predate
+licensing. For fleet distribution, use versions that support licenses on
+the link, upgrade the global Controller before its clusters, and verify
+each cluster's license before rolling out enforcing backends and edges.
+
 ## Joining a cluster
 
 1. On the global Controller, create a join key. It is shown once, works only
@@ -218,6 +232,7 @@ See [values.yaml](values.yaml); every key is documented there. The most used:
 | `controller.interfaces.{rest,ui,mcp}.enabled` | `true` | Turn off any operator interface |
 | `controller.interfaces.mcp.readOnly` | `false` | MCP without operations that change something |
 | `controller.seed.configMap` | `""` | A seed file, read at first start |
+| `controller.licenseSecret` | `""` | Existing offline license Secret; empty omits the mount |
 | `controller.existingSecrets.{natsAuth,credentialKeys}` | `""` | Your own Secrets |
 | `link.tls.secretName` | `""` | The link certificate |
 | `link.service.type` | `ClusterIP` | `LoadBalancer` to publish the link |

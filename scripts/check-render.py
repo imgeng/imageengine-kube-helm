@@ -31,6 +31,15 @@ KV_WRITERS = {
     "appworker": ("$KV.ie_app_leases.>", "$KV.ie_app_budget.>"),
 }
 
+# JetStream get and watch only. A KV write would be a publish to $KV.ie_license.
+LICENSE_READ = {
+    "$JS.API.STREAM.INFO.KV_ie_license",
+    "$JS.API.CONSUMER.CREATE.KV_ie_license.>",
+    "$JS.API.CONSUMER.DELETE.KV_ie_license.*",
+    "$JS.API.DIRECT.GET.KV_ie_license.>",
+    "$JS.FC.KV_ie_license.>",
+}
+
 # The component pods of the imageengine-kube chart, by tier label, and the
 # NATS role each connects as.
 COMPONENT_ROLES = {
@@ -48,10 +57,10 @@ STATUS_ONLY = {"processor": "IE_PROCESSOR", "fetcher": "IE_ORIGINFETCHER", "varn
 # plain version is not checked.
 BOOTSTRAP_ROLES = (({"processor", "fetcher", "varnish"}, (1, 5, 0)),)
 
-# Each component's required settings: the binary exits at start without them.
+# Required startup settings and the Controller addresses for cold-start snapshots.
 REQUIRED_ENV = {
-    "edge": ["EDGE_NATS_URL", "EDGE_NATS_PASSWORD"],
-    "backend": ["IE_BACKEND_NATS_URL", "IE_BACKEND_NATS_PASSWORD", "IE_BACKEND_CREDENTIAL_KEYS_DIR"],
+    "edge": ["EDGE_NATS_URL", "EDGE_NATS_PASSWORD", "EDGE_CONTROLLER_URL"],
+    "backend": ["IE_BACKEND_NATS_URL", "IE_BACKEND_NATS_PASSWORD", "IE_BACKEND_CREDENTIAL_KEYS_DIR", "IE_BACKEND_CONTROLLER_URL"],
     "object-storage": ["OSC_NATS_URL", "OSC_NATS_PASSWORD"],
     "app-worker": ["IE_APPWORKER_NATS_URL", "IE_APPWORKER_NATS_PASSWORD", "IE_PROCESSOR_URL", "OSCCLIENT_SRV_NAME"],
 }
@@ -235,6 +244,40 @@ def selects(selector, labels):
     return bool(selector) and all(labels.get(k) == v for k, v in selector.items())
 
 
+def check_license_mount(docs, workloads, secret, problem):
+    if secret and any(d.get("kind") == "Secret" and d["metadata"]["name"] == secret for d in docs):
+        problem("the chart must not create the license Secret")
+    directory = "/etc/imageengine/license"
+    volume = {"name": "license", "secret": {
+        "secretName": secret, "optional": True, "defaultMode": 0o440,
+        "items": [{"key": "license", "path": "license"}],
+    }}
+    mount = {"name": "license", "mountPath": directory, "readOnly": True}
+    for d, spec, labels in workloads:
+        name = d["metadata"]["name"]
+        enabled = secret and labels.get("tier") == "controller"
+        if secret and any(ref == secret for _, ref, _ in secret_refs(spec)):
+            problem("%s reads the license Secret through an environment variable" % name)
+        volumes = [v for v in spec.get("volumes") or []
+                   if v["name"] == "license" or (secret and (v.get("secret") or {}).get("secretName") == secret)]
+        if volumes != ([volume] if enabled else []):
+            problem("%s: unexpected or missing license Secret projection" % name)
+        for c in containers(spec):
+            expected = enabled and c["name"] == "controller"
+            paths = [e.get("value") for e in env_of(c) if e["name"] == "IE_CONTROLLER_LICENSE_FILE"]
+            mounts = [m for m in c.get("volumeMounts") or [] if m["name"] == "license" or m["mountPath"] == directory]
+            if paths != ([directory + "/license"] if expected else []) or mounts != ([mount] if expected else []):
+                problem("%s/%s: unexpected license file or mount (requires a directory, no subPath)" % (name, c["name"]))
+
+
+def license_subject(subject):
+    if "license" in subject or "ie_meta" in subject:
+        return True
+    # A broader grant such as ie.> or $JS.API.DIRECT.GET.*.> also counts.
+    prefix = re.split(r"[*>]", subject, maxsplit=1)[0]
+    return any(s.startswith(prefix) for s in LICENSE_READ | {"ie.license.register.", "$KV.ie_license."})
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--chart", required=True)
@@ -262,6 +305,13 @@ def main():
 
     if not controller_pods:
         problem("no Controller workload rendered")
+
+    values_path = os.path.join(os.path.dirname(__file__), "..", "tests", "values", args.chart, args.set + ".yaml")
+    test_values = {}
+    if os.path.exists(values_path):
+        with open(values_path) as f:
+            test_values = yaml.safe_load(f) or {}
+    check_license_mount(docs, workloads, (test_values.get("controller") or {}).get("licenseSecret"), problem)
 
     # The Controller: operator listener on loopback, never a container port.
     for d, spec, labels in controller_pods:
@@ -510,22 +560,35 @@ def main():
             for c in spec.get("containers") or []:
                 if http_probe(c.get("startupProbe")) != LIVENESS["app-worker"]:
                     problem("%s: startup probe is %r, want %r" % (name, http_probe(c.get("startupProbe")), LIVENESS["app-worker"]))
+
+        # The license snapshot uses the existing internal Service, only from
+        # this release's edge and backend. The app worker has NATS read access only.
+        snapshot_tiers = tiers & {"edge", "backend"}
+        controller = "%s-controller" % fullname
+        service = (services.get(controller) or {}).get("spec") or {}
+        if controller not in controller_services or service.get("type") != "ClusterIP" or not any(
+            p.get("port") == 8081 and p.get("targetPort") == "internal" for p in service.get("ports") or []
+        ):
+            problem("no internal Controller snapshot Service at %s:8081" % controller)
         for d in docs:
-            if d.get("kind") != "NetworkPolicy" or d["metadata"]["name"] != "%s-controller" % fullname:
+            if d.get("kind") != "NetworkPolicy" or d["metadata"]["name"] != controller:
                 continue
-            for rule in (d["spec"].get("ingress") or []):
+            peers = []
+            for rule in d["spec"].get("ingress") or []:
                 for peer in rule.get("from") or []:
                     if ((peer.get("podSelector") or {}).get("matchLabels") or {}).get("tier") == "app-worker":
-                        problem("%s admits the app worker to the Controller" % d["metadata"]["name"])
+                        problem("%s admits the app worker to the Controller" % controller)
+                if not rule.get("ports") or any(p.get("port") == 8081 for p in rule["ports"]):
+                    peers.extend(rule.get("from") or [{}])
+            expected = [{"podSelector": {"matchLabels": {
+                "app": args.chart, "app.kubernetes.io/instance": RELEASE, "tier": tier,
+            }}} for tier in snapshot_tiers]
+            if len(peers) != len(expected) or any(p not in peers for p in expected):
+                problem("%s: snapshot peers must be only %s" % (controller, sorted(snapshot_tiers)))
 
         # An upload waits for its job as long as the Processor gives it: the
         # backend renders the Processor's IE_PROCESSOR_JOB_TIMEOUT, unless the
         # test set gives the backend its own.
-        values_path = os.path.join(os.path.dirname(__file__), "..", "tests", "values", args.chart, args.set + ".yaml")
-        test_values = {}
-        if os.path.exists(values_path):
-            with open(values_path) as f:
-                test_values = yaml.safe_load(f) or {}
         backend_own = "IE_PROCESSOR_JOB_TIMEOUT" in (((test_values.get("backend") or {}).get("env")) or {})
         job = {}
         for d, spec, labels in workloads:
@@ -711,18 +774,33 @@ def main():
             if d.get("kind") != "ConfigMap" or not d["metadata"]["name"].endswith("-nats-config"):
                 continue
             conf = d["data"]["nats.conf"]
-            # The components that only send their status: exactly that, and no
-            # subscription at all.
+            # Existing full access includes writing ie_license and subscribing
+            # to ie.license.register.>. The component roles are narrower.
+            if not re.search(r'user: controller, password: \$NATS_PASSWORD_CONTROLLER, permissions: \{\s*publish: ">"\s*subscribe: ">"\s*\}\}', conf):
+                problem("NATS Controller cannot manage the license and receive registrations")
             for tier, role in COMPONENT_ROLES.items():
                 m = re.search(r"\{user: %s, password: \$NATS_PASSWORD_%s, permissions: \{(.*?)\n    \}\}" % (role, role.upper()), conf, re.S)
                 if not m:
                     if any(labels.get("tier") == tier for _, _, labels in workloads):
                         problem("NATS does not know the role %s" % role)
                     continue
-                if tier in STATUS_ONLY and re.sub(r"\s+", "", m.group(1)) != 'publish:{allow:["ie.status.%s.*"]}subscribe:{deny:[">"]}' % role:
-                    problem("NATS role %s may do more or less than send its status: %s" % (role, m.group(1).strip()))
-            for m in re.finditer(r"\{user: (\w+), password: [^,\n]+, permissions: \{\s*publish: \{allow: \[(.*?)\]\}\s*subscribe: \{allow: \[(.*?)\]\}", conf, re.S):
-                role, pub, sub = m.group(1), re.findall(r'"([^"]+)"', m.group(2)), re.findall(r'"([^"]+)"', m.group(3))
+                if tier in STATUS_ONLY:
+                    if re.sub(r"\s+", "", m.group(1)) != 'publish:{allow:["ie.status.%s.*"]}subscribe:{deny:[">"]}' % role:
+                        problem("NATS role %s may do more or less than send its status: %s" % (role, m.group(1).strip()))
+                    continue
+                permissions = re.fullmatch(r'\s*publish: \{allow: \[(.*?)\]\}\s*subscribe: \{allow: \[(.*?)\]\}\s*', m.group(1), re.S)
+                if not permissions:
+                    problem("unexpected NATS permissions for %s" % role)
+                    continue
+                pub, sub = [re.findall(r'"([^"]+)"', group) for group in permissions.groups()]
+                # In split releases the other tier's user exists but has no
+                # license access. Only a verifier registers, as its own role.
+                expected = LICENSE_READ.copy() if tier in tiers & {"edge", "backend", "app-worker"} else set()
+                if tier in snapshot_tiers:
+                    expected.add("ie.license.register.%s.*" % role)
+                actual = {s for s in pub if license_subject(s)}
+                if actual != expected:
+                    problem("NATS role %s license subjects %s, want %s" % (role, sorted(actual), sorted(expected)))
                 for s in pub:
                     if s.startswith("$KV.") and s not in KV_WRITERS.get(role, ()):
                         problem("NATS role %s may publish %s" % (role, s))

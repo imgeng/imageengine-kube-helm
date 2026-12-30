@@ -90,12 +90,18 @@ data:
             "$JS.API.CONSUMER.DELETE.KV_ie_width_policy.*",
             "$JS.API.DIRECT.GET.KV_ie_width_policy.>",
             "$JS.FC.KV_ie_width_policy.>",
+            "$JS.API.STREAM.INFO.KV_ie_license",
+            "$JS.API.CONSUMER.CREATE.KV_ie_license.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_license.*",
+            "$JS.API.DIRECT.GET.KV_ie_license.>",
+            "$JS.FC.KV_ie_license.>",
             "$JS.API.STREAM.INFO.IE_PURGE",
             "$JS.API.CONSUMER.CREATE.IE_PURGE.*.ie.purge.delivery",
             "$JS.API.CONSUMER.MSG.NEXT.IE_PURGE.*",
             "$JS.API.CONSUMER.DELETE.IE_PURGE.*",
             "ie.purge.ack.delivery",
-            "ie.status.edge.*"
+            "ie.status.edge.*",
+            "ie.license.register.edge.*"
           ]}
           subscribe: {allow: ["_INBOX_edge.>"]}
         }}
@@ -126,13 +132,19 @@ data:
             "$JS.API.CONSUMER.DELETE.KV_ie_app_credentials.*",
             "$JS.API.DIRECT.GET.KV_ie_app_credentials.>",
             "$JS.FC.KV_ie_app_credentials.>",
+            "$JS.API.STREAM.INFO.KV_ie_license",
+            "$JS.API.CONSUMER.CREATE.KV_ie_license.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_license.*",
+            "$JS.API.DIRECT.GET.KV_ie_license.>",
+            "$JS.FC.KV_ie_license.>",
             "$JS.API.STREAM.INFO.KV_ie_app_budget",
             "$JS.API.DIRECT.GET.KV_ie_app_budget.>",
             "$KV.ie_app_budget.>",
             "ie.status.backend.*",
             "ie.app.event.>",
             "ie.app.job.origin_stored",
-            "ie.app.job.pre_transform"
+            "ie.app.job.pre_transform",
+            "ie.license.register.backend.*"
           ]}
           subscribe: {allow: ["_INBOX_backend.>"]}
         }}
@@ -164,6 +176,11 @@ data:
             "$JS.API.CONSUMER.DELETE.KV_ie_app_credentials.*",
             "$JS.API.DIRECT.GET.KV_ie_app_credentials.>",
             "$JS.FC.KV_ie_app_credentials.>",
+            "$JS.API.STREAM.INFO.KV_ie_license",
+            "$JS.API.CONSUMER.CREATE.KV_ie_license.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_license.*",
+            "$JS.API.DIRECT.GET.KV_ie_license.>",
+            "$JS.FC.KV_ie_license.>",
             "$JS.API.CONSUMER.INFO.IE_APP_JOBS.events",
             "$JS.API.CONSUMER.INFO.IE_APP_JOBS.jobs",
             "$JS.API.CONSUMER.INFO.IE_APP_JOBS.transforms",
@@ -1548,7 +1565,7 @@ spec:
         app.kubernetes.io/instance: "t"
       annotations:
         # Restart NATS when its configuration changes.
-        checksum/config: b66755eb06b78b1cf950e2f6b85b4b83da99d1ada2cc0d09d209ca35f31ec9ed
+        checksum/config: 17d01aafa468e3274ccba89c7880324ac9c0237fc6b0ab98c326cccd964ce3d8
     spec:
       automountServiceAccountToken: false
       securityContext:

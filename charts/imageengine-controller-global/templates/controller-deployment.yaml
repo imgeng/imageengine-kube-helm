@@ -142,6 +142,10 @@ spec:
             {{- end }}
             - name: IE_CONTROLLER_CREDENTIAL_KEYS_DIR
               value: /etc/imageengine/credential-keys
+            {{- if $ctrl.licenseSecret }}
+            - name: IE_CONTROLLER_LICENSE_FILE
+              value: /etc/imageengine/license/license
+            {{- end }}
             - name: IE_CONTROLLER_MODE
               value: {{ $mode | quote }}
             # Operator interfaces.
@@ -197,6 +201,12 @@ spec:
             - name: credential-keys
               mountPath: /etc/imageengine/credential-keys
               readOnly: true
+            {{- if $ctrl.licenseSecret }}
+            # Mount the directory: a subPath would not receive rotations.
+            - name: license
+              mountPath: /etc/imageengine/license
+              readOnly: true
+            {{- end }}
             - name: link-tls
               mountPath: /etc/imageengine/link-tls
               readOnly: true
@@ -221,6 +231,17 @@ spec:
         - name: credential-keys
           secret:
             secretName: {{ include "imageengine.credentialKeysSecret" . }}
+        {{- with $ctrl.licenseSecret }}
+        - name: license
+          secret:
+            secretName: {{ . | quote }}
+            # A missing license must not prevent the Controller from starting.
+            optional: true
+            defaultMode: 0440
+            items:
+              - key: license
+                path: license
+        {{- end }}
         - name: link-tls
           secret:
             secretName: {{ include "imageengine.linkTlsSecret" . }}

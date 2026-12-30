@@ -206,13 +206,19 @@ data:
             "$JS.API.CONSUMER.DELETE.KV_ie_app_credentials.*",
             "$JS.API.DIRECT.GET.KV_ie_app_credentials.>",
             "$JS.FC.KV_ie_app_credentials.>",
+            "$JS.API.STREAM.INFO.KV_ie_license",
+            "$JS.API.CONSUMER.CREATE.KV_ie_license.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_license.*",
+            "$JS.API.DIRECT.GET.KV_ie_license.>",
+            "$JS.FC.KV_ie_license.>",
             "$JS.API.STREAM.INFO.KV_ie_app_budget",
             "$JS.API.DIRECT.GET.KV_ie_app_budget.>",
             "$KV.ie_app_budget.>",
             "ie.status.backend.*",
             "ie.app.event.>",
             "ie.app.job.origin_stored",
-            "ie.app.job.pre_transform"
+            "ie.app.job.pre_transform",
+            "ie.license.register.backend.*"
           ]}
           subscribe: {allow: ["_INBOX_backend.>"]}
         }}
@@ -244,6 +250,11 @@ data:
             "$JS.API.CONSUMER.DELETE.KV_ie_app_credentials.*",
             "$JS.API.DIRECT.GET.KV_ie_app_credentials.>",
             "$JS.FC.KV_ie_app_credentials.>",
+            "$JS.API.STREAM.INFO.KV_ie_license",
+            "$JS.API.CONSUMER.CREATE.KV_ie_license.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_license.*",
+            "$JS.API.DIRECT.GET.KV_ie_license.>",
+            "$JS.FC.KV_ie_license.>",
             "$JS.API.CONSUMER.INFO.IE_APP_JOBS.events",
             "$JS.API.CONSUMER.INFO.IE_APP_JOBS.jobs",
             "$JS.API.CONSUMER.INFO.IE_APP_JOBS.transforms",
@@ -966,6 +977,8 @@ spec:
               value: "http://t-imageengine-kube-backend-direct:9190"
             - name: IE_CONTROLLER_CREDENTIAL_KEYS_DIR
               value: /etc/imageengine/credential-keys
+            - name: IE_CONTROLLER_LICENSE_FILE
+              value: /etc/imageengine/license/license
             # Apps with an account (docs/APPS.md): where an app trades the
             # ticket of a test for its key, and the keys you mount yourself.
             
@@ -1045,6 +1058,10 @@ spec:
             - name: credential-keys
               mountPath: /etc/imageengine/credential-keys
               readOnly: true
+            # Mount the directory: a subPath would not receive rotations.
+            - name: license
+              mountPath: /etc/imageengine/license
+              readOnly: true
             - name: tmp
               mountPath: /tmp
       volumes:
@@ -1056,6 +1073,15 @@ spec:
         - name: credential-keys
           secret:
             secretName: t-imageengine-kube-credential-keys
+        - name: license
+          secret:
+            secretName: "ie-offline-license"
+            # A missing license must not prevent the Controller from starting.
+            optional: true
+            defaultMode: 0440
+            items:
+              - key: license
+                path: license
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
@@ -1395,7 +1421,7 @@ spec:
         app.kubernetes.io/instance: "t"
       annotations:
         # Restart NATS when its configuration changes.
-        checksum/config: 3c11dc01ac1cc17bc3e3162387955e70ac2ff0790aed15602dd33dbafd719352
+        checksum/config: 4f939c0bfbc1c33b8813017587c5fec955bfe96e8a32f35d1f6d2d4943eea287
     spec:
       automountServiceAccountToken: false
       securityContext:

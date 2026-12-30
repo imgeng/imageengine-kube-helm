@@ -43,6 +43,11 @@ the backend release's, and the other way round. The releases share no
 configuration path, so either can be upgraded or lost without the other
 losing its configuration.
 
+With [offline licensing](CONTROLLER.md#offline-licensing), set
+`controller.licenseSecret` in **both** releases and rotate the same signed
+license in both namespaces. Upgrade each release's Controller before its
+enforcing edge or backend. Neither verifier reads the other release's NATS.
+
 ## The multi-region split
 
 ```

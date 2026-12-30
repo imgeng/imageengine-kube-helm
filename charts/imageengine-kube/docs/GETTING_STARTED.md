@@ -57,6 +57,10 @@ kubectl create secret docker-registry ie-kube-image-pull -n imageengine \
 
 The Docker password is the same value as the API key.
 
+With enforcing images, the API key does not license image traffic. Follow
+[Offline licensing](CONTROLLER.md#offline-licensing) to provision a signed
+license in this namespace and set `controller.licenseSecret` in step 4.
+
 ## Step 3 — Add the Helm repository
 
 ```bash

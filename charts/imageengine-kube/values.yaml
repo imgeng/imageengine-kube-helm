@@ -493,6 +493,11 @@ controller:
   seed:
     configMap: ""
     key: seed.json
+  # Optional name of an existing Secret in this namespace. Its `license` key
+  # holds the signed offline token. Only the Controller mounts it, re-reading
+  # it every 60s. Empty selects no file, not unlicensed operation. Never put
+  # the token in values. See docs/CONTROLLER.md, "Offline licensing".
+  licenseSecret: ""
   # Unmanaged: existing Secrets that origin credentials may reference instead
   # of holding a value, so a seed file holds no secrets. Each is mounted into
   # the Controller only, at /etc/imageengine/origin-credential-secrets/<name>.

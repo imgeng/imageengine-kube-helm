@@ -214,6 +214,9 @@ Usage: {{ include "imageengine.renderEnv" .Values.edge.env | nindent 12 }}
 */}}
 {{- define "imageengine.renderEnv" -}}
 {{- range $k, $v := . }}
+{{- if eq $k "IE_CONTROLLER_LICENSE_FILE" }}
+{{- fail "\n\nImageEngine: IE_CONTROLLER_LICENSE_FILE is set only on the Controller, from controller.licenseSecret. Set the Secret name there instead of using env." }}
+{{- end }}
 - name: {{ $k }}
 {{- if kindIs "map" $v }}
   valueFrom:

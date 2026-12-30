@@ -183,12 +183,18 @@ data:
             "$JS.API.CONSUMER.DELETE.KV_ie_width_policy.*",
             "$JS.API.DIRECT.GET.KV_ie_width_policy.>",
             "$JS.FC.KV_ie_width_policy.>",
+            "$JS.API.STREAM.INFO.KV_ie_license",
+            "$JS.API.CONSUMER.CREATE.KV_ie_license.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_license.*",
+            "$JS.API.DIRECT.GET.KV_ie_license.>",
+            "$JS.FC.KV_ie_license.>",
             "$JS.API.STREAM.INFO.IE_PURGE",
             "$JS.API.CONSUMER.CREATE.IE_PURGE.*.ie.purge.delivery",
             "$JS.API.CONSUMER.MSG.NEXT.IE_PURGE.*",
             "$JS.API.CONSUMER.DELETE.IE_PURGE.*",
             "ie.purge.ack.delivery",
-            "ie.status.edge.*"
+            "ie.status.edge.*",
+            "ie.license.register.edge.*"
           ]}
           subscribe: {allow: ["_INBOX_edge.>"]}
         }}
@@ -219,13 +225,19 @@ data:
             "$JS.API.CONSUMER.DELETE.KV_ie_app_credentials.*",
             "$JS.API.DIRECT.GET.KV_ie_app_credentials.>",
             "$JS.FC.KV_ie_app_credentials.>",
+            "$JS.API.STREAM.INFO.KV_ie_license",
+            "$JS.API.CONSUMER.CREATE.KV_ie_license.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_license.*",
+            "$JS.API.DIRECT.GET.KV_ie_license.>",
+            "$JS.FC.KV_ie_license.>",
             "$JS.API.STREAM.INFO.KV_ie_app_budget",
             "$JS.API.DIRECT.GET.KV_ie_app_budget.>",
             "$KV.ie_app_budget.>",
             "ie.status.backend.*",
             "ie.app.event.>",
             "ie.app.job.origin_stored",
-            "ie.app.job.pre_transform"
+            "ie.app.job.pre_transform",
+            "ie.license.register.backend.*"
           ]}
           subscribe: {allow: ["_INBOX_backend.>"]}
         }}
@@ -257,6 +269,11 @@ data:
             "$JS.API.CONSUMER.DELETE.KV_ie_app_credentials.*",
             "$JS.API.DIRECT.GET.KV_ie_app_credentials.>",
             "$JS.FC.KV_ie_app_credentials.>",
+            "$JS.API.STREAM.INFO.KV_ie_license",
+            "$JS.API.CONSUMER.CREATE.KV_ie_license.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_license.*",
+            "$JS.API.DIRECT.GET.KV_ie_license.>",
+            "$JS.FC.KV_ie_license.>",
             "$JS.API.CONSUMER.INFO.IE_APP_JOBS.events",
             "$JS.API.CONSUMER.INFO.IE_APP_JOBS.jobs",
             "$JS.API.CONSUMER.INFO.IE_APP_JOBS.transforms",
@@ -1069,6 +1086,8 @@ spec:
               value: "http://t-imageengine-kube-backend-direct:9190"
             - name: IE_CONTROLLER_CREDENTIAL_KEYS_DIR
               value: /etc/imageengine/credential-keys
+            - name: IE_CONTROLLER_LICENSE_FILE
+              value: /etc/imageengine/license/license
             # Apps with an account (docs/APPS.md): where an app trades the
             # ticket of a test for its key, and the keys you mount yourself.
             
@@ -1126,6 +1145,10 @@ spec:
             - name: credential-keys
               mountPath: /etc/imageengine/credential-keys
               readOnly: true
+            # Mount the directory: a subPath would not receive rotations.
+            - name: license
+              mountPath: /etc/imageengine/license
+              readOnly: true
             - name: tmp
               mountPath: /tmp
             - name: seed
@@ -1149,6 +1172,15 @@ spec:
         - name: credential-keys
           secret:
             secretName: my-credential-keys
+        - name: license
+          secret:
+            secretName: "my-offline-license"
+            # A missing license must not prevent the Controller from starting.
+            optional: true
+            defaultMode: 0440
+            items:
+              - key: license
+                path: license
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
@@ -1662,7 +1694,7 @@ spec:
         app.kubernetes.io/instance: "t"
       annotations:
         # Restart NATS when its configuration changes.
-        checksum/config: b66755eb06b78b1cf950e2f6b85b4b83da99d1ada2cc0d09d209ca35f31ec9ed
+        checksum/config: 17d01aafa468e3274ccba89c7880324ac9c0237fc6b0ab98c326cccd964ce3d8
     spec:
       automountServiceAccountToken: false
       securityContext:
