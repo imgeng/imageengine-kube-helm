@@ -769,16 +769,15 @@ has full access, because it creates and writes every bucket and stream.
 Keep this in step with imageengine-lib's ielib/configfeed/PERMISSIONS.md.
 */}}
 {{- define "imageengine.natsRoles" -}}
-# The Controller already writes ie_license and can subscribe to
-# ie.license.register.>. In a split release, the absent tier's NATS user
-# still exists but needs neither license reads nor Developer registration.
+# Only the Controller writes ie_license. In a split release, the absent
+# tier's NATS user still exists but cannot read the license.
 # ie_width_policy: the natural-width policy of each engine, which the
 # Controller derives from the engine's apps. Granted whatever
 # edge.naturalWidthCache says: an edge with the cache off just never reads it.
 edge:
   kv: [ie_params, ie_waf, ie_origin, ie_width_policy{{ if .Values.frontend.enabled }}, ie_license{{ end }}]
   streams: {IE_PURGE: ie.purge.delivery}
-  publish: [ie.purge.ack.delivery, "ie.status.edge.*"{{ if .Values.frontend.enabled }}, "ie.license.register.edge.*"{{ end }}]
+  publish: [ie.purge.ack.delivery, "ie.status.edge.*"]
 backend:
   # ie_app_credentials: the accounts of apps, with their keys encrypted.
   kv: [ie_origin, ie_origin_secrets, ie_apps, ie_sideapps, ie_app_credentials{{ if .Values.backendStack.enabled }}, ie_license{{ end }}]
@@ -787,7 +786,7 @@ backend:
   # queues again for an origin missing an app's metadata (ADR 0026, decision
   # 11) and the out-of-band pre_transform jobs (ADR 0036); nothing else of
   # that stream.
-  publish: ["ie.status.backend.*", "ie.app.event.>", "ie.app.job.origin_stored", "ie.app.job.pre_transform"{{ if .Values.backendStack.enabled }}, "ie.license.register.backend.*"{{ end }}]
+  publish: ["ie.status.backend.*", "ie.app.event.>", "ie.app.job.origin_stored", "ie.app.job.pre_transform"]
   # The analysis budget, shared with the app worker: the backend reserves
   # inline analysis there. The one bucket the backend writes; it holds no
   # configuration.

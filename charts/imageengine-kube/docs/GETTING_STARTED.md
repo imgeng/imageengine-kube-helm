@@ -26,7 +26,7 @@ ImageEngine Kube ships with presets for the major managed Kubernetes services. S
 
 Your provider doc will note any platform-specific prep (LB controller, storage CSI, etc.) that you should do before continuing.
 
-## Step 2 — Create the namespace and the two required secrets
+## Step 2 — Create the namespace and supply credentials
 
 These examples install everything into a dedicated `imageengine` namespace. Create it first so the secrets land in the same place the chart installs into:
 
@@ -34,7 +34,9 @@ These examples install everything into a dedicated `imageengine` namespace. Crea
 kubectl create namespace imageengine
 ```
 
-The chart does **not** create these two secrets for you. Both must exist in the install namespace before `helm install` runs. (An install with `controller.mode: unmanaged` needs only `ie-kube-image-pull`; see [CONTROLLER.md](CONTROLLER.md#unmanaged-and-air-gapped-installs).) (The chart generates its own internal secrets, the NATS passwords and the origin-credential key, during the install; see [CONTROLLER.md](CONTROLLER.md#the-generated-secrets).)
+Provide the following two Secrets before a web-managed install. For
+[unmanaged installs](CONTROLLER.md#unmanaged-and-air-gapped-installs), skip
+the API key Secret. The chart generates its own [internal Secrets](CONTROLLER.md#the-generated-secrets).
 
 ### `ie-kube-api-key` (your ImageEngine API key)
 
@@ -57,9 +59,15 @@ kubectl create secret docker-registry ie-kube-image-pull -n imageengine \
 
 The Docker password is the same value as the API key.
 
-With enforcing images, the API key does not license image traffic. Follow
-[Offline licensing](CONTROLLER.md#offline-licensing) to provision a signed
-license in this namespace and set `controller.licenseSecret` in step 4.
+### Offline license (for enforcing images)
+
+The images pinned here predate licensing. With enforcing images, neither
+credential above licenses image traffic. Sign in to the [Control Panel](https://control.imageengine.io/),
+choose **Subscription → License → Download License** and follow
+[Offline licensing](CONTROLLER.md#offline-licensing) to install
+`imageengine.jws` as the `license` key in `ie-offline-license`. Use the
+same procedure for renewal. If upgrading, verify the license on the
+Controller before rolling out the enforcing backend and edge.
 
 ## Step 3 — Add the Helm repository
 
@@ -76,10 +84,13 @@ helm search repo imageengine/imageengine-kube --versions
 
 ## Step 4 — Write a minimal values file
 
-Create `imageengine-values.yaml`. The only thing you really need is `provider:`:
+Create `imageengine-values.yaml`:
 
 ```yaml
 provider: aws
+# For a Secret-managed license, uncomment these lines:
+# controller:
+#   licenseSecret: ie-offline-license
 ```
 
 That's it: the edge gets a public LoadBalancer from your cloud, with no Ingress controller or Gateway to install. To route hostnames through an Ingress controller or a Gateway you already run instead, see [How do I add an Ingress in front of the Service?](CUSTOMIZATIONS.md#how-do-i-add-an-ingress-in-front-of-the-service) and [How do I route through a Gateway?](CUSTOMIZATIONS.md#how-do-i-route-through-a-gateway-gateway-api). Other settings have **compact evaluation defaults**, not production capacity guarantees. The current chart starts with one edge, three Varnish shards and four OSC shards; advanced HPA, tracing, monitoring and Edge Warm Start are opt-in. Before production, use [SIZING.md](SIZING.md) and [CUSTOMIZATIONS.md](CUSTOMIZATIONS.md) to size and instrument the pipeline.

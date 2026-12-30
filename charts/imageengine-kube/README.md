@@ -12,9 +12,9 @@ ImageEngine Kube runs on both **arm64** and **x86-64** nodes. arm64 is recommend
 
 The chart is published to the Helm repository at `https://kube.imageengine.io`. Source and issue tracking live at [`imgeng/imageengine-kube-helm`](https://github.com/imgeng/imageengine-kube-helm) on GitHub.
 
-> **Active trial or subscription required.** A single ImageEngine API key is used for both runtime authentication (the Controller's access to origin configs, engine settings and purges) and for pulling the chart's container images from `docker.scientiamobile.com`. You cannot install the chart without one. Sign up for a trial or subscription at [imageengine.io](https://imageengine.io) to get your key.
+> **Active trial or subscription required.** This web-managed quick start uses an ImageEngine API key for the Controller's access to origin configs, engine settings and purges and for pulling the chart's container images from `docker.scientiamobile.com`. See [imageengine.io](https://imageengine.io) to get your key.
 
-With license-aware images, a signed offline license is separate from that key. Set `controller.licenseSecret` to the **name** of an existing Secret with key `license`, never the token itself. See [Offline licensing](docs/CONTROLLER.md#offline-licensing) for installation and rotation.
+The pinned images predate licensing. For enforcing images, sign in to the [Control Panel](https://control.imageengine.io/) and choose **Subscription → License → Download License**. [Install and rotate `imageengine.jws`](docs/CONTROLLER.md#offline-licensing) separately from the API key. Set `controller.licenseSecret` to the **name** of the existing Secret with key `license`, never the token itself.
 
 For anything beyond the quick-start below, see the docs linked in [Where to next](#where-to-next) at the bottom of this page.
 
@@ -41,9 +41,12 @@ For anything beyond the quick-start below, see the docs linked in [Where to next
    ```
    You need an **active** ImageEngine Kube trial or subscription to create the API key. The chart generates its own internal secrets (NATS passwords, the origin-credential key) during the install.
 
-3. **Write a minimal `imageengine-values.yaml`** — `provider:` is the only must-have. On a cloud provider this alone exposes the edge via a public LoadBalancer:
+3. **Write a minimal `imageengine-values.yaml`** — on a cloud provider this exposes the edge via a public LoadBalancer:
    ```yaml
    provider: aws
+   # For a Secret-managed license, uncomment these lines:
+   # controller:
+   #   licenseSecret: ie-offline-license
    ```
    Prefer hostname routing through an Ingress or a Gateway API `HTTPRoute` instead? See your provider doc for the
    right `service.type` / `ingress` / `httpRoute` combination (e.g. [AWS](docs/providers/AWS.md)).

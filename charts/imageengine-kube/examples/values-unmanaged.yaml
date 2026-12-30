@@ -16,6 +16,10 @@
 
 controller:
   mode: unmanaged
+  # For enforcing images, securely transfer imageengine.jws and install it
+  # under the key `license` before upgrading. Rotate in place; see
+  # docs/CONTROLLER.md, "Offline licensing". Never put the file in values.
+  licenseSecret: ie-offline-license
 
   # Optional: an export document, read once at first start when the store is
   # empty. Remove these lines to start with an empty configuration.

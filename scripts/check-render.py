@@ -253,9 +253,12 @@ def check_license_mount(docs, workloads, secret, problem):
         "items": [{"key": "license", "path": "license"}],
     }}
     mount = {"name": "license", "mountPath": directory, "readOnly": True}
+    path = {"name": "IE_CONTROLLER_LICENSE_FILE", "value": directory + "/license"}
     for d, spec, labels in workloads:
         name = d["metadata"]["name"]
         enabled = secret and labels.get("tier") == "controller"
+        if enabled and not (spec.get("securityContext") or {}).get("fsGroup"):
+            problem("%s: the non-root Controller needs fsGroup to read the 0440 license" % name)
         if secret and any(ref == secret for _, ref, _ in secret_refs(spec)):
             problem("%s reads the license Secret through an environment variable" % name)
         volumes = [v for v in spec.get("volumes") or []
@@ -264,9 +267,10 @@ def check_license_mount(docs, workloads, secret, problem):
             problem("%s: unexpected or missing license Secret projection" % name)
         for c in containers(spec):
             expected = enabled and c["name"] == "controller"
-            paths = [e.get("value") for e in env_of(c) if e["name"] == "IE_CONTROLLER_LICENSE_FILE"]
+            # The file path is the only licensing setting; no inline token or tier.
+            license_env = [e for e in env_of(c) if "LICENSE" in e["name"]]
             mounts = [m for m in c.get("volumeMounts") or [] if m["name"] == "license" or m["mountPath"] == directory]
-            if paths != ([directory + "/license"] if expected else []) or mounts != ([mount] if expected else []):
+            if license_env != ([path] if expected else []) or mounts != ([mount] if expected else []):
                 problem("%s/%s: unexpected license file or mount (requires a directory, no subPath)" % (name, c["name"]))
 
 
@@ -275,7 +279,7 @@ def license_subject(subject):
         return True
     # A broader grant such as ie.> or $JS.API.DIRECT.GET.*.> also counts.
     prefix = re.split(r"[*>]", subject, maxsplit=1)[0]
-    return any(s.startswith(prefix) for s in LICENSE_READ | {"ie.license.register.", "$KV.ie_license."})
+    return any(s.startswith(prefix) for s in LICENSE_READ | {"ie.license.", "$KV.ie_license."})
 
 
 def main():
@@ -292,7 +296,6 @@ def main():
         problems.append(msg)
 
     fullname = "%s-%s" % (RELEASE, args.chart)
-    nats_auth = None
     controller_pods = []
     workloads = []
     for d in docs:
@@ -312,6 +315,24 @@ def main():
         with open(values_path) as f:
             test_values = yaml.safe_load(f) or {}
     check_license_mount(docs, workloads, (test_values.get("controller") or {}).get("licenseSecret"), problem)
+
+    # The Controller alone manages ie_license. A fleet link never gives
+    # components access to the global Controller's NATS.
+    nats_configs = [d["data"]["nats.conf"] for d in docs
+                    if d.get("kind") == "ConfigMap" and d["metadata"]["name"].endswith("-nats-config")]
+    if len(nats_configs) != 1:
+        problem("expected one NATS configuration")
+    workload_tiers = {labels.get("tier") for _, _, labels in workloads}
+    expected_users = {"controller"}
+    if args.chart == "imageengine-kube":
+        expected_users.update({"edge", "backend", "osc"})  # Present even in split releases.
+        expected_users.update(COMPONENT_ROLES[t] for t in workload_tiers & COMPONENT_ROLES.keys())
+    for conf in nats_configs:
+        users = re.findall(r'\{user: ([^,]+),', conf)
+        if sorted(users) != sorted(expected_users):
+            problem("NATS users %s, want %s" % (sorted(users), sorted(expected_users)))
+        if not re.search(r'user: controller, password: \$NATS_PASSWORD_CONTROLLER, permissions: \{\s*publish: ">"\s*subscribe: ">"\s*\}\}', conf):
+            problem("NATS Controller cannot manage ie_license")
 
     # The Controller: operator listener on loopback, never a container port.
     for d, spec, labels in controller_pods:
@@ -474,10 +495,15 @@ def main():
         if not removed:
             problem("imageengine.removedEnv not found in _helpers.tpl")
             removed = {"keys": {}, "prefixes": {}}
-        tiers = {labels.get("tier") for _, _, labels in workloads} & set(REQUIRED_ENV)
+        tiers = workload_tiers & set(REQUIRED_ENV)
         want = TOPOLOGY_TIERS.get(args.set, set(REQUIRED_ENV))
         if tiers != want:
             problem("component tiers %s, want %s" % (sorted(tiers), sorted(want)))
+        topology = {"frontend-only": "frontend", "backend-only": "backend"}.get(args.set, "full")
+        for d, spec, labels in controller_pods:
+            actual = [e.get("value") for c in containers(spec) for e in env_of(c) if e["name"] == "IE_CONTROLLER_TOPOLOGY"]
+            if actual != [topology]:
+                problem("%s: Controller topology %s, want %s" % (d["metadata"]["name"], actual, topology))
         for d, spec, labels in workloads:
             name = d["metadata"]["name"]
             tier = labels.get("tier")
@@ -739,9 +765,8 @@ def main():
         # Every password the NATS configuration names comes from the NATS pod's
         # environment, and the pod reads no other.
         wanted = set()
-        for d in docs:
-            if d.get("kind") == "ConfigMap" and d["metadata"]["name"].endswith("-nats-config"):
-                wanted |= set(re.findall(r"\$(NATS_PASSWORD_[A-Z]+)", d["data"]["nats.conf"]))
+        for conf in nats_configs:
+            wanted |= set(re.findall(r"\$(NATS_PASSWORD_[A-Z]+)", conf))
         for d, spec, labels in workloads:
             if labels.get("tier") != "nats":
                 continue
@@ -770,18 +795,11 @@ def main():
         # 0036) and the app worker and the backend to the analysis budget
         # (imageengine-lib PERMISSIONS.md), and each subscribes to its own
         # inbox only.
-        for d in docs:
-            if d.get("kind") != "ConfigMap" or not d["metadata"]["name"].endswith("-nats-config"):
-                continue
-            conf = d["data"]["nats.conf"]
-            # Existing full access includes writing ie_license and subscribing
-            # to ie.license.register.>. The component roles are narrower.
-            if not re.search(r'user: controller, password: \$NATS_PASSWORD_CONTROLLER, permissions: \{\s*publish: ">"\s*subscribe: ">"\s*\}\}', conf):
-                problem("NATS Controller cannot manage the license and receive registrations")
+        for conf in nats_configs:
             for tier, role in COMPONENT_ROLES.items():
                 m = re.search(r"\{user: %s, password: \$NATS_PASSWORD_%s, permissions: \{(.*?)\n    \}\}" % (role, role.upper()), conf, re.S)
                 if not m:
-                    if any(labels.get("tier") == tier for _, _, labels in workloads):
+                    if role in expected_users:
                         problem("NATS does not know the role %s" % role)
                     continue
                 if tier in STATUS_ONLY:
@@ -793,11 +811,9 @@ def main():
                     problem("unexpected NATS permissions for %s" % role)
                     continue
                 pub, sub = [re.findall(r'"([^"]+)"', group) for group in permissions.groups()]
-                # In split releases the other tier's user exists but has no
-                # license access. Only a verifier registers, as its own role.
-                expected = LICENSE_READ.copy() if tier in tiers & {"edge", "backend", "app-worker"} else set()
-                if tier in snapshot_tiers:
-                    expected.add("ie.license.register.%s.*" % role)
+                # No component may publish license messages. In split releases
+                # the other tier's user exists but has no license access.
+                expected = LICENSE_READ if tier in tiers & {"edge", "backend", "app-worker"} else set()
                 actual = {s for s in pub if license_subject(s)}
                 if actual != expected:
                     problem("NATS role %s license subjects %s, want %s" % (role, sorted(actual), sorted(expected)))
@@ -823,9 +839,8 @@ def main():
 
     # Each topology uses its own tier's addresses only.
     if args.chart == "imageengine-kube":
-        tiers = {labels.get("tier") for _, _, labels in workloads}
-        frontend = "edge" in tiers
-        backend = "backend" in tiers
+        frontend = "edge" in workload_tiers
+        backend = "backend" in workload_tiers
         for d, spec, labels in workloads:
             text = "\n".join(all_strings(spec))
             if frontend and not backend:

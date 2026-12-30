@@ -134,8 +134,7 @@ data:
             "$JS.API.CONSUMER.MSG.NEXT.IE_PURGE.*",
             "$JS.API.CONSUMER.DELETE.IE_PURGE.*",
             "ie.purge.ack.delivery",
-            "ie.status.edge.*",
-            "ie.license.register.edge.*"
+            "ie.status.edge.*"
           ]}
           subscribe: {allow: ["_INBOX_edge.>"]}
         }}
@@ -177,8 +176,7 @@ data:
             "ie.status.backend.*",
             "ie.app.event.>",
             "ie.app.job.origin_stored",
-            "ie.app.job.pre_transform",
-            "ie.license.register.backend.*"
+            "ie.app.job.pre_transform"
           ]}
           subscribe: {allow: ["_INBOX_backend.>"]}
         }}
@@ -1617,7 +1615,7 @@ spec:
         app.kubernetes.io/instance: "t"
       annotations:
         # Restart NATS when its configuration changes.
-        checksum/config: d9a3af92703cdcd6cb94997efa49f358a0a6b07ceaf7f1306362d2d651f2ad52
+        checksum/config: e2e476e5243b5bbe1989909b3731abee11f492a07a3f1315c9945f5f391a7381
     spec:
       automountServiceAccountToken: false
       securityContext:

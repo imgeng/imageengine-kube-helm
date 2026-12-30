@@ -39,6 +39,8 @@ configuration. It runs no edge, backend or cache.
   An unmanaged global Controller does not need it.
 - A TLS certificate for the address the clusters will use (see
   [TLS for the link](#tls-for-the-link)).
+- For license-aware images, an [offline license](#offline-license) for the
+  fleet, separate from the registry and API credentials.
 
 ## Install
 
@@ -85,17 +87,33 @@ has stored.
 
 ## Offline license
 
-`controller.licenseSecret` names an existing Secret in the global Controller's
-namespace. Only the Controller mounts its `license` key, read-only, at
-`/etc/imageengine/license/license`. Supply the signed token through that
-Secret, never in Helm values. A license-aware Controller checks the file
-every 60 seconds after Kubernetes projects changes. See the cluster chart's
-[offline licensing procedure](../imageengine-kube/docs/CONTROLLER.md#offline-licensing).
+The pinned images predate licensing. For license-aware images, sign in to
+the [Control Panel](https://control.imageengine.io/) and choose **Subscription
+→ License → Download License**. The license must allow `global_controller`
+and, for split releases, `split_topology`.
 
-The mount alone does not distribute licenses. The pinned images predate
-licensing. For fleet distribution, use versions that support licenses on
-the link, upgrade the global Controller before its clusters, and verify
-each cluster's license before rolling out enforcing backends and edges.
+Before installing or upgrading the global Controller, create a dedicated
+Secret in its namespace. For renewal, download the new `imageengine.jws`
+and repeat the same command:
+
+```bash
+kubectl -n ie-global create secret generic ie-fleet-license \
+  --from-file=license=./imageengine.jws --dry-run=client -o yaml |
+  kubectl -n ie-global apply --server-side --field-manager=imageengine-license -f -
+```
+
+Add `--set controller.licenseSecret=ie-fleet-license` to the global chart's
+Helm command, never the token. Only the Controller mounts the `license` key,
+read-only at `/etc/imageengine/license/license`. It checks the file every 60
+seconds after Kubernetes projects changes. Keep the Secret mutable and its
+name unchanged to rotate without a restart.
+
+Upgrade the global Controller first, then each cluster's NATS permissions
+and Controller. Leave `controller.licenseSecret` empty on the linked clusters:
+they receive the license over the existing TLS link, not through shared NATS.
+Verify the ID and dates on each cluster's `GET /api/v1/license` after rotation
+and **before** rolling out enforcing backends and edges. See the cluster
+chart's [offline licensing procedure](../imageengine-kube/docs/CONTROLLER.md#offline-licensing).
 
 ## Joining a cluster
 

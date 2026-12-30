@@ -1,5 +1,6 @@
 controller:
   mode: web-managed
+  licenseSecret: ie-fleet-license
   networkPolicy:
     enabled: true
     metricsFrom:
