@@ -480,8 +480,8 @@ What else changes on upgrade:
 - **Outbound traffic.** Only the Controller connects to the emitter and the
   ImageEngine API. Egress rules that allowed the edge, the backend or the
   object storage cache to reach them can be narrowed to the Controller.
-- **Component images.** This chart version needs edge 5.4.0, Varnish 9.1.1-3,
-  backend 3.4.0, origin fetcher 1.36.0, processor 3.38.0, object storage cache
+- **Component images.** This chart version needs edge 5.4.1, Varnish 9.1.1-3,
+  backend 3.4.0, origin fetcher 1.36.1, processor 3.38.1, object storage cache
   5.2.0 and Controller 1.5.0 or later. It pins them, and they belong together.
   With an earlier Controller, NATS doesn't start, so the chart refuses it. With an
   earlier version of another component, its status is missing in the Controller,

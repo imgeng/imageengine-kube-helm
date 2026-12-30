@@ -533,7 +533,7 @@ spec:
               app.kubernetes.io/instance: "t"
       containers:
         - name: app-worker
-          image: "docker.scientiamobile.com/iekube/imageengine-backend.server:3.3.2@sha256:44c86a43ff905d933f89603c2ec7e838679443b146469bafa77c2c95f4ed3439"
+          image: "docker.scientiamobile.com/iekube/imageengine-backend.server:3.4.0@sha256:9a194882a833b283e16af0ef886b95aae765b15f3ec9bc050da9db9692978f34"
           imagePullPolicy: Always
           command:
             - /u/apps/site/bin/ie-app-worker
@@ -697,7 +697,7 @@ spec:
       terminationGracePeriodSeconds: 40
       containers:
         - name: backend
-          image: "docker.scientiamobile.com/iekube/imageengine-backend.server:3.3.2@sha256:44c86a43ff905d933f89603c2ec7e838679443b146469bafa77c2c95f4ed3439"
+          image: "docker.scientiamobile.com/iekube/imageengine-backend.server:3.4.0@sha256:9a194882a833b283e16af0ef886b95aae765b15f3ec9bc050da9db9692978f34"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -905,7 +905,7 @@ spec:
               app.kubernetes.io/instance: "t"
       containers:
         - name: controller
-          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.5.0"
+          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.5.0@sha256:63b8955b1c93fb747de2d7505cdd6b6ebc7f57295e9ecf987881515bdc2c7a6e"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -1106,7 +1106,7 @@ spec:
       terminationGracePeriodSeconds: 30
       containers:
         - name: fetcher
-          image: "docker.scientiamobile.com/iekube/imageengine-origin-fetcher.server:1.35.3@sha256:37bbfbcd85d8e3c4635af82efe8096b57f6987860f4699e7eb21169060e802ed"
+          image: "docker.scientiamobile.com/iekube/imageengine-origin-fetcher.server:1.36.1@sha256:6f8db45c78c23bbd3148f0251ab0e4c5ded97e79701273ae56eb4d942f0adcf0"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -1271,7 +1271,7 @@ spec:
       terminationGracePeriodSeconds: 35
       containers:
         - name: processor
-          image: "docker.scientiamobile.com/iekube/imageengine-processor.server:3.37.1@sha256:6836e7dd17a1444ced78dc4924a9397d737eadee2a391f93c24529388744ffbd"
+          image: "docker.scientiamobile.com/iekube/imageengine-processor.server:3.38.1@sha256:6e3b5690e3a19fc8509690ba6179f0946b33544b441074e61ec7702f11753eae"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -1617,7 +1617,7 @@ spec:
               tier: object-storage
       containers:
         - name: object-storage-cache
-          image: "docker.scientiamobile.com/iekube/object-storage-cache.server:5.1.0@sha256:ee101e858b7cf7f8ff4cd066698166a7607c89f314c46102f6047411e506b51a"
+          image: "docker.scientiamobile.com/iekube/object-storage-cache.server:5.2.0@sha256:78444e5c753315df793547e50650429ccf2651cb899813ed8f5174f11b0dfe0e"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -1713,7 +1713,7 @@ spec:
         # (it never takes the shard out of its Service), and a liveness failure
         # restarts this container only.
         - name: osc-expirer
-          image: "docker.scientiamobile.com/iekube/object-storage-cache.server:5.1.0@sha256:ee101e858b7cf7f8ff4cd066698166a7607c89f314c46102f6047411e506b51a"
+          image: "docker.scientiamobile.com/iekube/object-storage-cache.server:5.2.0@sha256:78444e5c753315df793547e50650429ccf2651cb899813ed8f5174f11b0dfe0e"
           imagePullPolicy: Always
           command:
             - /u/apps/site/bin/osc-expirer
@@ -1919,7 +1919,7 @@ spec:
         - name: ie-kube-image-pull
       containers:
         - name: bootstrap
-          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.5.0"
+          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.5.0@sha256:63b8955b1c93fb747de2d7505cdd6b6ebc7f57295e9ecf987881515bdc2c7a6e"
           imagePullPolicy: Always
           args:
             - bootstrap
