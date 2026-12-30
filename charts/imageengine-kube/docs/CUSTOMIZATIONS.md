@@ -657,6 +657,10 @@ edge:
 
 A sidecar shares the edge pod's lifecycle, so it scales with `edge.replicaCount` and each copy sees exactly one edge. If the namespace has a ResourceQuota, give the sidecar requests and limits and grow the quota to match.
 
+## How do I use an existing ServiceAccount for the Controller?
+
+Set `controller.serviceAccount.name` to a ServiceAccount in the release namespace. Leave it empty to use the namespace default. Only the Controller Deployment uses this setting; the bootstrap Job keeps its own ServiceAccount. The chart grants no permissions to the supplied account, and the Controller still disables Kubernetes API token automounting.
+
 ## How do I give the fetcher a cloud identity?
 
 By default the fetcher pods run as the namespace's `default` ServiceAccount. To bind a cloud workload identity (EKS IRSA or Pod Identity, AKS Workload Identity, GKE Workload Identity) to the fetcher alone, give it its own ServiceAccount:

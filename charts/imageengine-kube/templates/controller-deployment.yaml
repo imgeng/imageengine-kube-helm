@@ -47,6 +47,9 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
     spec:
+      {{- with dig "serviceAccount" "name" "" $ctrl }}
+      serviceAccountName: {{ . | quote }}
+      {{- end }}
       # The Controller does not call the Kubernetes API.
       automountServiceAccountToken: false
       securityContext:

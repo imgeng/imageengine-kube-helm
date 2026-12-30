@@ -534,6 +534,10 @@ controller:
       memory: "512Mi"
   # Optional scheduling priority (an existing PriorityClass).
   priorityClassName: ""
+  # Existing ServiceAccount for the Controller Deployment only, not the
+  # bootstrap Job. Empty uses the namespace's default ServiceAccount.
+  serviceAccount:
+    name: ""
   podAnnotations: {}
   nodeSelector: {}
   tolerations: []
