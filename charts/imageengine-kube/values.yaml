@@ -1002,7 +1002,7 @@ backend:
     # to set max-age and s-maxage values when Origin is returned (default 180s)
     IE_BACKEND_ORIGINRETURNABLE_TTL: 30s
     # customizable TTL for 4xx response (default 180s)
-    # IE_BACKEND_CODE4XX_TTL:
+    # IE_BACKEND_HTTPTTL_4XX:
     # IE_BACKEND_SENTRY_ENV is derived from imageengine.environment.
     # default is info (ADR 0009)
     # IE_BACKEND_LOGLEVEL:
@@ -1016,7 +1016,7 @@ backend:
     COREDATA_MAIN_DOMAIN: .imgeng.in
     # default:1000
     IE_ORIGINFETCHER_MAX_CONN: 5000
-    # default:15s
+    # default:120s
     # IE_ORIGINFETCHER_TIMEOUT:
     ## Object Storage Cache
     # IE_OSC_TIMEOUT

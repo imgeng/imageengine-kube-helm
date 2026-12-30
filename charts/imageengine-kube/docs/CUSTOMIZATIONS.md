@@ -615,7 +615,7 @@ Rule Set pack, enabled per engine, costs far more; see
 
 An engine can serve the URLs of Cloudflare, Cloudinary, Adobe Scene7, ImageKit, Akamai, Fastly or imgix, so a site can move to ImageEngine without changing its pages. The edge converts each URL into an ImageEngine one. One provider per engine can be on, and it needs a Controller with `controller.mode: unmanaged`.
 
-In the Controller's web UI, open the engine and select the provider on the **Compatibility** tab. The tab shows how the URLs are converted, lists the parameters that have no ImageEngine equivalent (they are ignored), and tests your own URLs before you save.
+In the Controller's web UI, open the engine and select the provider on the **Rewrites** tab. The tab shows how the URLs are converted, lists the parameters that have no ImageEngine equivalent (they are ignored), and tests your own URLs before you save.
 
 With the REST API, set `compat` in the engine's WAF section. A `PUT` replaces the whole section, so read it first and keep what is in it:
 
