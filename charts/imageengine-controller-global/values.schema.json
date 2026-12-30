@@ -76,7 +76,7 @@
       "properties": {
         "imagePullSecretName": {
           "type": "string",
-          "minLength": 1
+          "description": "Name of an existing image-pull Secret, or an empty string to omit imagePullSecrets."
         }
       }
     },

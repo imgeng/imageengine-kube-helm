@@ -49,10 +49,10 @@ If your cluster sits behind an egress proxy or strict firewall, allow-list those
 
 ## Pre-existing secrets
 
-The chart references two Kubernetes Secrets by name and **does not create them for you**. They must exist in the install namespace before `helm install` runs:
+By default the chart references two Kubernetes Secrets by name and **does not create them for you**. They must exist in the install namespace before `helm install` runs:
 
 - `ie-kube-api-key` — opaque secret with key `KEY` set to your ImageEngine API key. Read by the Controller only; not needed with `controller.mode: unmanaged`.
-- `ie-kube-image-pull` — `kubernetes.io/dockerconfigjson` for `docker.scientiamobile.com`.
+- `ie-kube-image-pull` — `kubernetes.io/dockerconfigjson` for `docker.scientiamobile.com`. If the cluster can pull the images without this Secret, [set `secrets.imagePullSecretName` to `""`](CUSTOMIZATIONS.md#how-do-i-use-my-own-image-pull-secret-name).
 
 The exact `kubectl create secret` commands are in [GETTING_STARTED.md](GETTING_STARTED.md). The chart generates two further Secrets itself, the NATS passwords and the origin-credential key, with a hook Job that needs permission to create Secrets in the namespace; see [CONTROLLER.md](CONTROLLER.md#the-generated-secrets). The image-pull secret name can be overridden via `secrets.imagePullSecretName` if you'd rather use a name that fits your existing convention.
 

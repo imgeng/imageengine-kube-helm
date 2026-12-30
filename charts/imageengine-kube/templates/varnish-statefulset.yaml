@@ -44,8 +44,7 @@ spec:
       {{- with .Values.varnish.priorityClassName }}
       priorityClassName: {{ . }}
       {{- end }}
-      imagePullSecrets:
-        - name: {{ .Values.secrets.imagePullSecretName }}
+      {{- include "imageengine.imagePullSecrets" (dict "ctx" .) | nindent 6 }}
       {{- with .Values.varnish.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

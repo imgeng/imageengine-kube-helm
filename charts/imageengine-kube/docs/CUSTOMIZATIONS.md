@@ -908,6 +908,12 @@ secrets:
 
 You're still responsible for creating the secret with `kubectl create secret docker-registry`. The chart only references it by name.
 
+If the cluster can pull every image without the shared Secret, including the
+bootstrap Job's image, set `secrets.imagePullSecretName` to `""`. The chart
+then omits `imagePullSecrets` from the pod specs. If you set
+`edge.extraImagePullSecrets`, the edge pod still lists those Secrets in order.
+Leaving `secrets.imagePullSecretName` out keeps the `ie-kube-image-pull` default.
+
 ## How do I tag traffic with my deployment identity?
 
 Set your deployment identity under `identity:`. These labels flow into stats, logs, traces, and Sentry (as ECS `service.*` / `cloud.*` / `host.*`) so you can slice telemetry by deployment:

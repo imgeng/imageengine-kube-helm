@@ -26,6 +26,17 @@ charts stands out in review. See README.md, "Why the templates are copied".
 {{ .Chart.Name }}-{{ .Chart.Version }}
 {{- end -}}
 
+{{/* The shared pull Secret comes first, then any pod-specific Secrets.
+Omit the field altogether when there are no names. */}}
+{{- define "imageengine.imagePullSecrets" -}}
+{{- with prepend (.extra | default list) .ctx.Values.secrets.imagePullSecretName | compact -}}
+imagePullSecrets:
+  {{- range . }}
+  - name: {{ . | toYaml }}
+  {{- end }}
+{{- end -}}
+{{- end -}}
+
 {{/*
 OpenTelemetry tracing env for a component (ADR 0007). Emits nothing when
 otel.enabled is false, so tracing stays fully opt-in. Otherwise sets the

@@ -237,6 +237,8 @@ sentry:
   CONTROLLER_DSN: ""
 
 secrets:
+  # Set to "" if the cluster can pull all images without this Secret, including
+  # the bootstrap Job's image. The edge still uses edge.extraImagePullSecrets.
   imagePullSecretName: "ie-kube-image-pull"
 
 # NOTE ON <<SECRET: <name>.<key>>> PLACEHOLDERS
@@ -771,9 +773,8 @@ edge:
       # - namespaceSelector:
       #     matchLabels:
       #       kubernetes.io/metadata.name: monitoring
-  # Image-pull Secret names added to the edge pod, for extraContainers images
-  # outside secrets.imagePullSecretName's registry. The Secrets must exist in
-  # the release namespace.
+  # Additional image-pull Secret names for the edge pod, e.g. for extraContainers.
+  # These Secrets must exist in the release namespace.
   extraImagePullSecrets: []
 
   ###################################################
