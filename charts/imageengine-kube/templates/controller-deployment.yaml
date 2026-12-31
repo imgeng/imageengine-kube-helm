@@ -47,6 +47,9 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
     spec:
+      {{- with dig "serviceAccount" "name" "" $ctrl }}
+      serviceAccountName: {{ . | quote }}
+      {{- end }}
       # The Controller does not call the Kubernetes API.
       automountServiceAccountToken: false
       securityContext:
@@ -59,8 +62,7 @@ spec:
       {{- with $ctrl.priorityClassName }}
       priorityClassName: {{ . }}
       {{- end }}
-      imagePullSecrets:
-        - name: {{ .Values.secrets.imagePullSecretName }}
+      {{- include "imageengine.imagePullSecrets" (dict "ctx" .) | nindent 6 }}
       {{- with $ctrl.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

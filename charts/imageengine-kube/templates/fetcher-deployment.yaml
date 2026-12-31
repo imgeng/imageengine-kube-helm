@@ -41,8 +41,7 @@ spec:
         runAsUser: 65532
         runAsGroup: 65532
         fsGroup: 65532
-      imagePullSecrets:
-        - name: {{ .Values.secrets.imagePullSecretName }}
+      {{- include "imageengine.imagePullSecrets" (dict "ctx" .) | nindent 6 }}
       {{- with .Values.fetcher.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

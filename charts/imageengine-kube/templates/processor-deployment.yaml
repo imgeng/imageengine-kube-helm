@@ -33,8 +33,7 @@ spec:
     spec:
       securityContext:
         fsGroup: 1000
-      imagePullSecrets:
-        - name: {{ .Values.secrets.imagePullSecretName }}
+      {{- include "imageengine.imagePullSecrets" (dict "ctx" .) | nindent 6 }}
       {{- with .Values.processor.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

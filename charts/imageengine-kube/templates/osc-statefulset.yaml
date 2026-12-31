@@ -57,8 +57,7 @@ spec:
       {{- with .Values.objectStorageCache.priorityClassName }}
       priorityClassName: {{ . }}
       {{- end }}
-      imagePullSecrets:
-        - name: {{ .Values.secrets.imagePullSecretName }}
+      {{- include "imageengine.imagePullSecrets" (dict "ctx" .) | nindent 6 }}
       {{- with .Values.objectStorageCache.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

@@ -181,8 +181,7 @@
       "properties": {
         "imagePullSecretName": {
           "type": "string",
-          "minLength": 1,
-          "description": "Name of a pre-existing Kubernetes Secret of type kubernetes.io/dockerconfigjson"
+          "description": "Name of an existing image-pull Secret, or an empty string to omit the shared Secret. edge.extraImagePullSecrets still applies."
         }
       }
     },
@@ -329,6 +328,18 @@
         },
         "resources": { "type": "object" },
         "priorityClassName": { "type": "string" },
+        "serviceAccount": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "description": "Existing ServiceAccount for the Controller Deployment only. Empty uses the namespace default.",
+              "type": "string",
+              "maxLength": 253,
+              "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$"
+            }
+          }
+        },
         "podAnnotations": { "type": "object", "additionalProperties": { "type": "string" } },
         "nodeSelector": { "type": "object", "additionalProperties": { "type": "string" } },
         "tolerations": { "type": "array", "items": { "type": "object" } },

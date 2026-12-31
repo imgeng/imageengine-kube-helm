@@ -37,6 +37,8 @@ providerPresets:
 # The image-pull Secret for docker.scientiamobile.com, created as for the
 # imageengine-kube chart.
 secrets:
+  # Set to "" if the cluster can pull all images without this Secret, including
+  # the bootstrap Job's image.
   imagePullSecretName: "ie-kube-image-pull"
 
 # Web-managed mode only: where the global Controller takes the configuration

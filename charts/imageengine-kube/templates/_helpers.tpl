@@ -19,6 +19,17 @@
 {{ .Chart.Name }}-{{ .Chart.Version }}
 {{- end -}}
 
+{{/* The shared pull Secret comes first, then any pod-specific Secrets.
+Omit the field altogether when there are no names. */}}
+{{- define "imageengine.imagePullSecrets" -}}
+{{- with prepend (.extra | default list) .ctx.Values.secrets.imagePullSecretName | compact -}}
+imagePullSecrets:
+  {{- range . }}
+  - name: {{ . | toYaml }}
+  {{- end }}
+{{- end -}}
+{{- end -}}
+
 {{/*
 Fetcher ServiceAccount name. With fetcher.serviceAccount.create it is
 fetcher.serviceAccount.name, or "<fullname>-fetcher" when that is empty.

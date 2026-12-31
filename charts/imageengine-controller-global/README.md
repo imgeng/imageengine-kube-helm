@@ -34,7 +34,9 @@ configuration. It runs no edge, backend or cache.
 - Kubernetes 1.30 or later, and Helm 3.
 - A volume for NATS: 2 GiB by default (`nats.persistence`).
 - The image-pull Secret `ie-kube-image-pull`, created as for the
-  imageengine-kube chart.
+  imageengine-kube chart. To use another Secret, set `secrets.imagePullSecretName`
+  to its name. Set it to `""` to omit `imagePullSecrets` if the cluster can
+  pull the Controller, bootstrap Job and NATS images without it.
 - In `web-managed` mode, the API-key Secret `ie-kube-api-key` (key `KEY`).
   An unmanaged global Controller does not need it.
 - A TLS certificate for the address the clusters will use (see

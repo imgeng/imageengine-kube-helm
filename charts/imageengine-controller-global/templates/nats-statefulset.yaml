@@ -43,8 +43,7 @@ spec:
       {{- with .Values.nats.priorityClassName }}
       priorityClassName: {{ . }}
       {{- end }}
-      imagePullSecrets:
-        - name: {{ .Values.secrets.imagePullSecretName }}
+      {{- include "imageengine.imagePullSecrets" (dict "ctx" .) | nindent 6 }}
       {{- with .Values.nats.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

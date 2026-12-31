@@ -657,6 +657,10 @@ edge:
 
 A sidecar shares the edge pod's lifecycle, so it scales with `edge.replicaCount` and each copy sees exactly one edge. If the namespace has a ResourceQuota, give the sidecar requests and limits and grow the quota to match.
 
+## How do I use an existing ServiceAccount for the Controller?
+
+Set `controller.serviceAccount.name` to a ServiceAccount in the release namespace. Leave it empty to use the namespace default. Only the Controller Deployment uses this setting; the bootstrap Job keeps its own ServiceAccount. The chart grants no permissions to the supplied account, and the Controller still disables Kubernetes API token automounting.
+
 ## How do I give the fetcher a cloud identity?
 
 By default the fetcher pods run as the namespace's `default` ServiceAccount. To bind a cloud workload identity (EKS IRSA or Pod Identity, AKS Workload Identity, GKE Workload Identity) to the fetcher alone, give it its own ServiceAccount:
@@ -907,6 +911,12 @@ secrets:
 ```
 
 You're still responsible for creating the secret with `kubectl create secret docker-registry`. The chart only references it by name.
+
+If the cluster can pull every image without the shared Secret, including the
+bootstrap Job's image, set `secrets.imagePullSecretName` to `""`. The chart
+then omits `imagePullSecrets` from the pod specs. If you set
+`edge.extraImagePullSecrets`, the edge pod still lists those Secrets in order.
+Leaving `secrets.imagePullSecretName` out keeps the `ie-kube-image-pull` default.
 
 ## How do I tag traffic with my deployment identity?
 

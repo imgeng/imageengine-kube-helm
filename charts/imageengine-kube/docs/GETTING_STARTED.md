@@ -47,6 +47,10 @@ kubectl create secret generic ie-kube-api-key -n imageengine \
 
 ### `ie-kube-image-pull` (Docker registry credentials)
 
+If your cluster can already pull all images, including the bootstrap Job's
+image, you can skip this Secret by setting `secrets.imagePullSecretName` to
+`""` in your values file. This does not change the API key requirement.
+
 ```bash
 kubectl create secret docker-registry ie-kube-image-pull -n imageengine \
   --docker-server=https://docker.scientiamobile.com/v2/ \

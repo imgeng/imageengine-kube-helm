@@ -67,6 +67,13 @@ TOPOLOGY_TIERS = {
     "frontend-only": {"edge"},
     "backend-only": {"backend", "object-storage", "app-worker"},
 }
+# Pull Secret cases in tests/accepted/: names for every pod, then edge-only
+# names in the order they must follow the shared one.
+PULL_SECRETS = {
+    "no-pull-secret": ([], []),
+    "custom-pull-secret": (["mirror-pull"], ["sidecar-pull"]),
+    "edge-pull-secrets-only": ([], ["first-pull", "second-pull"]),
+}
 # Readiness answers 503 until the configuration has arrived; liveness never
 # depends on NATS. (path, port) of each.
 READINESS = {"edge": ("/health", 9464), "backend": ("/api/v1/health", 8000), "app-worker": ("/api/v1/health", "metrics")}
@@ -315,11 +322,29 @@ def main():
                     if ref.get("name") in controller_services:
                         problem("HTTPRoute %s leads to Controller Service %s" % (d["metadata"]["name"], ref["name"]))
 
+    if args.set in ("no-pull-secret", "custom-pull-secret"):
+        # Exercise the hook and the pods with optional sidecars as well.
+        expected = {"bootstrap", "controller", "nats", "metrics-exporter"}
+        if args.chart == "imageengine-kube":
+            expected |= {"app-worker", "backend", "edge", "sidecar", "fetcher", "object-storage-cache",
+                         "osc-expirer", "processor", "varnish"}
+        missing = expected - {c["name"] for _, spec, _ in workloads for c in containers(spec)}
+        if missing:
+            problem("missing containers in pull Secret test: %s" % sorted(missing))
+
     for d, spec, labels in workloads:
         name = d["metadata"]["name"]
         tier = labels.get("tier")
         is_controller = tier == "controller"
         is_bootstrap = labels.get("app.kubernetes.io/component") == "controller-bootstrap"
+
+        if args.set in PULL_SECRETS:
+            shared, extra = PULL_SECRETS[args.set]
+            want = [{"name": n} for n in shared + (extra if tier == "edge" else [])]
+            if want and spec.get("imagePullSecrets") != want:
+                problem("%s: imagePullSecrets is %r, want %r" % (name, spec.get("imagePullSecrets"), want))
+            if not want and "imagePullSecrets" in spec:
+                problem("%s: imagePullSecrets must be omitted" % name)
 
         # Only the Controller has the API key, the emitter or the API URL.
         if not is_controller:
