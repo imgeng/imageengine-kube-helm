@@ -1216,7 +1216,12 @@ fetcher:
     IE_ORIGINFETCHER_FETCHER_CLIENT_DIAL_TIMEOUT: 10s
     IE_ORIGINFETCHER_MAX_QUEUE_PER_ORIGIN: 2000
     IE_ORIGINFETCHER_TIMEOUT_QUEUE_FULL_ORIGIN: 50ms
+    # default:true : refuse origins with a private or reserved address
     # IE_ORIGINFETCHER_IP_VALIDATION_ENABLED
+    # Private origins to allow all the same: IPs and CIDR ranges, separated by
+    # commas, for example "10.20.0.15/32,10.30.8.0/24". See
+    # docs/CUSTOMIZATIONS.md, "How do I serve private sites and private origins?".
+    # IE_ORIGINFETCHER_ALLOWED_PRIVATE_NETWORKS
     # Object Storage Cache
     # default:60s
     # IE_OSC_TIMEOUT

@@ -319,7 +319,7 @@ curl -s -o /dev/null -D - "https://<your-host>/<path-that-fails>" | grep -i '^x-
 | `300`-`399` | The origin sent a redirect that can't be followed (no `Location`, `304`, …) | Your origin |
 | `1` | Couldn't connect to the origin: refused, reset, TLS failure, too many redirects | Origin reachability from the cluster's egress, firewall allowlists |
 | `3` | The origin didn't answer in time | Origin response time |
-| `5` | The origin resolves or redirects to a private IP address, which is blocked | Origin DNS, or `IE_ORIGINFETCHER_ALLOWED_PRIVATE_NETWORKS` if that's intended |
+| `5` | The origin resolves or redirects to a private IP address, which is blocked | Origin DNS, or `IE_ORIGINFETCHER_ALLOWED_PRIVATE_NETWORKS` if that's intended: see [private origins](CUSTOMIZATIONS.md#how-do-i-serve-private-sites-and-private-origins) |
 | `6` | The origin's hostname didn't resolve | Origin DNS. If the reason says `server misbehaving` or `i/o timeout`, check the cluster's DNS instead |
 | `0` | The origin connection failed part-way through the response | Origin, then fetcher logs |
 

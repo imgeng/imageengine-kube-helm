@@ -687,6 +687,120 @@ What the fetcher does with the identity depends on the origin type:
 | `wasabi://` | Static keys from the `ie-kube-fetcher` Secret only. |
 | Azure Blob Storage, Google Cloud Storage | Not supported as private origins: the fetcher reads them only as plain HTTP(S) origins. |
 
+## How do I serve private sites and private origins?
+
+ImageEngine Kube runs in your network, so neither the site nor its images have to be on the public internet. The two are independent of each other:
+
+- **A private site:** only your own network can reach the edge.
+- **A private origin:** the fetcher gets the original images from a server with a private address.
+
+### A private site
+
+Give the edge an address inside your network, and point the site's image hostname to it in your internal DNS. With `service.type: LoadBalancer`, ask your provider for an internal load balancer:
+
+```yaml
+service:
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-scheme: internal      # AWS
+    # service.beta.kubernetes.io/azure-load-balancer-internal: "true"  # Azure
+    # networking.gke.io/load-balancer-type: "Internal"                 # GKE
+```
+
+Or set `service.type: ClusterIP` and use an ingress controller or a Gateway that is internal. Nothing has to connect to the cluster from the internet: in web-managed mode the Controller opens the connections to ImageEngine itself. For a cluster without any internet access, see [Unmanaged and air-gapped installs](CONTROLLER.md#unmanaged-and-air-gapped-installs).
+
+### A private origin
+
+By default the fetcher refuses origins with a private or reserved address, such as `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`. Otherwise a redirect or a DNS record could lead it to services inside your network. Allow the addresses of your origins:
+
+```yaml
+fetcher:
+  env:
+    IE_ORIGINFETCHER_ALLOWED_PRIVATE_NETWORKS: "10.20.0.15/32,10.30.8.0/24"
+```
+
+- The value is a list of IP addresses and CIDR ranges, IPv4 or IPv6, separated by commas. For a single address, `10.20.0.15/32` and `10.20.0.15` mean the same. For IPv6 it is `/128`. Hostnames aren't accepted, and the fetcher doesn't start with an invalid entry.
+- **Allow as little as possible.** The list applies to every engine of the installation. Prefer single addresses to a whole network.
+- When the origin's hostname has several addresses, allow all of them. The fetcher refuses the origin if one is not allowed.
+- **For an origin in the same cluster, allow the ClusterIP of its Service,** not the addresses of its pods. The hostname resolves to the ClusterIP. For a headless Service, it resolves to the pods, so allow their range.
+- Public origins work as before, whatever the list says.
+- Some addresses are never an origin, also when the list has them: loopback and link-local addresses, and those of the cloud providers' metadata services, such as `169.254.169.254`.
+- Leave `IE_ORIGINFETCHER_IP_VALIDATION_ENABLED` on. Without it, the fetcher can reach nearly everything that its pod can reach.
+
+A refused origin is answered with `502` and `x-origin-status: 5`, and `x-origin-reason` names the address.
+
+### Restricting the fetcher with a NetworkPolicy
+
+The list is a check in the fetcher itself. A NetworkPolicy makes the cluster enforce the same limit, and also limits the ports. The fetcher is the only component that connects to origins, so one egress policy on its pods is enough. The chart doesn't create it, because only you know your origins. This example is for a release named `imageengine-kube` in the namespace `imageengine`:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: imageengine-kube-fetcher-egress
+  namespace: imageengine
+spec:
+  podSelector:
+    matchLabels:
+      app: imageengine-kube
+      tier: fetcher
+      app.kubernetes.io/instance: imageengine-kube
+  policyTypes: [Egress]
+  egress:
+    # DNS.
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    # This release's object storage cache and NATS. The fetcher needs both.
+    - to:
+        - podSelector:
+            matchLabels:
+              app: imageengine-kube
+              tier: object-storage
+              app.kubernetes.io/instance: imageengine-kube
+      ports:
+        - port: 8000
+    - to:
+        - podSelector:
+            matchLabels:
+              app: imageengine-kube
+              tier: nats
+              app.kubernetes.io/instance: imageengine-kube
+      ports:
+        - port: 4222
+    # Your private origins outside the cluster.
+    - to:
+        - ipBlock:
+            cidr: 10.20.0.15/32
+      ports:
+        - port: 443
+    # A private origin in this cluster: its pods, and the port of the pods.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: my-media-library
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: my-media-library
+      ports:
+        - port: 8080
+    # Public origins. Leave this out if all of yours are private.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
+      ports:
+        - port: 80
+        - port: 443
+```
+
+- **An origin needs both:** an entry in `IE_ORIGINFETCHER_ALLOWED_PRIVATE_NETWORKS` and a rule in the policy. An origin that only the policy blocks times out, and is answered with `502` and `x-origin-status: 1`.
+- **For an origin in the same cluster, the two differ:** the list has the ClusterIP of its Service, but the policy selects its pods.
+- **Restart the fetcher after you change the policy:** `kubectl -n imageengine rollout restart deploy/imageengine-kube-fetcher`. A connection that is already open can otherwise stay in use.
+- Add a rule for each other address that you have configured, such as an OpenTelemetry collector or an HTTP proxy. Add an `ipBlock` for `::/0`, with your private ranges under `except`, if the fetcher gets to origins over IPv6.
+- The cluster's network plugin has to support NetworkPolicies. Some ignore them without a warning, so test with an origin that must not be reachable.
+
 ## How do I split the frontend and backend across clusters?
 
 By default the chart deploys the whole pipeline (edge → varnish → backend →
