@@ -889,6 +889,9 @@ varnish:
   # DNS name or SRV pool for ie-varnish-autoconfig. Empty uses the in-chart
   # backend Service (<release>-backend).
   ieBackends: ""
+  # The most memory for Varnish's log (/var/lib/varnish), which is kept in memory.
+  # It takes about 85 MB with the default vsl_space of 80M; raise both together.
+  logSizeLimit: "512Mi"
   resources:
     requests:
       memory: "1Gi"

@@ -2100,6 +2100,8 @@ spec:
           volumeMounts:
             - name: cache
               mountPath: /u/cache
+            - name: log
+              mountPath: /var/lib/varnish
           env:
             - name: IE_BACKENDS
               value: "t-imageengine-kube-backend"
@@ -2164,6 +2166,13 @@ spec:
         # effect, and on a full node other pods would be evicted in its place.
         - name: cache
           emptyDir: {}
+        # Varnish's shared-memory log, a ring buffer that every request writes
+        # to. On the node's disk, the write-back of its pages slows down cache
+        # hits. It counts toward the container's memory.
+        - name: log
+          emptyDir:
+            medium: Memory
+            sizeLimit: 512Mi
 ---
 # Source: imageengine-kube/templates/frontend-carbontxt-configmap.yaml
 # ConfigMap for custom carbon.txt content. Only created when GWF verification is
