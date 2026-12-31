@@ -243,7 +243,7 @@ Once a week (`OSC_EXPIRER_SAFETY_WALK_INTERVAL`, default 168h) it also walks the
 | `provider` | Storage class (baseline) | `maxIOPS` | `maxMiBps` |
 |---|---|---|---|
 | `aws` | `gp3` (3,000 IOPS, 125 MiB/s) | 300 | 6 |
-| `gke` | `standard-rwo`, Balanced PD (3,000 IOPS, 140 MB/s) | 300 | 7 |
+| `gke` | `dynamic-rwo`, Balanced PD or Hyperdisk Balanced (3,000 IOPS, 140 MB/s) | 300 | 7 |
 | `azure` | `managed-csi-premium-v2`, Premium SSD v2 (3,000 IOPS, 125 MB/s) | 300 | 6 |
 | `linode` | `linode-block-storage-retain` (8,000 IOPS, 350 MB/s per volume) | 600 | 15 |
 | `digitalocean` | `do-block-storage` (7,500 IOPS, 300 MB/s shared by the Droplet's volumes) | 500 | 10 |

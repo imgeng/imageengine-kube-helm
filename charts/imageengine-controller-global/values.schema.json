@@ -369,8 +369,7 @@
               "type": "string"
             },
             "size": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             }
           }
         },

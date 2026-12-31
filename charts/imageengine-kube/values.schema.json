@@ -387,7 +387,7 @@
           "properties": {
             "enabled": { "type": "boolean" },
             "storageClass": { "type": "string" },
-            "size": { "type": "string", "minLength": 1 }
+            "size": { "type": "string" }
           }
         },
         "resources": { "type": "object" },

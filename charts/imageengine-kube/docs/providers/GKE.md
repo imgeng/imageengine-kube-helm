@@ -6,8 +6,8 @@ ImageEngine Kube on Google Kubernetes Engine with `provider: gke`.
 
 - **GKE Standard, Kubernetes 1.34+** (chart minimum is 1.30). GKE Autopilot also works but constrains pod resource shapes — verify the chart's defaults pass Autopilot validation before committing to it.
 - Worker nodes: **arm64 (Axion) is recommended where your region offers it.** It's fully supported and gives the best price/performance. The chart's images are multi-arch.
-  - `c4a-standard-4` (Axion, 4 vCPU / 16 GiB) as the default. C4A supports only Hyperdisk, so **the OSC and NATS need another storage class than the default** (see [Storage](#storage) below).
-  - `t2a-standard-4` (Ampere Altra) in regions without C4A. T2A works with the default `standard-rwo` class.
+  - `c4a-standard-4` (Axion, 4 vCPU / 16 GiB) as the default. C4A supports only Hyperdisk, which the default storage class handles (see [Storage](#storage) below).
+  - `t2a-standard-4` (Ampere Altra) in regions without C4A. It uses Balanced PD.
   - x86-64 is also fully supported if arm64 isn't available: `n2-standard-4` for general use, `c4-standard-4` for processor pools needing more CPU per pod, `e2-standard-4` for cost-sensitive deployments.
 - At least 3 nodes across 3 zones so the chart's topology-spread is meaningful.
 
@@ -16,7 +16,8 @@ See [SIZING.md](../SIZING.md) for traffic-tier sizing.
 ## What `provider: gke` configures for you
 
 - **arm64 nodes:** GKE puts the taint `kubernetes.io/arch=arm64:NoSchedule` on them. With `provider: gke`, every pod of the chart tolerates it. In a cluster with both kinds of nodes, pin a component to one of them with a `kubernetes.io/arch` `nodeSelector` (see [CUSTOMIZATIONS.md](../CUSTOMIZATIONS.md#how-do-i-pin-pods-to-specific-nodes)).
-- **Storage class:** `standard-rwo` (the GKE Persistent Disk CSI default — Balanced PD).
+- **Storage class:** `dynamic-rwo`, which GKE 1.35 and later create. It makes a Hyperdisk Balanced on nodes that need one, such as C4A, and a Balanced PD on others.
+- **NATS volume:** 4 GiB instead of 2, the smallest Hyperdisk Balanced.
 - **Ingress class:** `gce` (the built-in GKE Ingress controller, which provisions a Google Cloud HTTP(S) Load Balancer).
 - **External DNS provider:** `google` (used by metric tagging only — the chart doesn't deploy ExternalDNS itself).
 - **OSC cache cleaner I/O budget:** 300 IOPS and 7 MiB/s per shard, about a tenth of Balanced PD's 3,000 IOPS and 140 MB/s baseline. On a Hyperdisk class with provisioned IOPS, raise `objectStorageCache.expirer.maxIOPS` / `maxMiBps` to about a tenth of what you provision; see [SIZING.md](../SIZING.md#object-storage-cache-osc).
@@ -25,20 +26,9 @@ You can override any of these explicitly — see [CUSTOMIZATIONS.md](../CUSTOMIZ
 
 ## Storage
 
-- `standard-rwo` is the default and is fine for most deployments on Persistent Disk-capable nodes (`t2a`, `n2`, `e2`).
-- **On Axion (`c4a`) nodes, set the class `dynamic-rwo` for the OSC and NATS,** and give NATS at least 4 GiB. C4A doesn't support Persistent Disk, so with `standard-rwo` or `premium-rwo` these pods don't start. `dynamic-rwo` creates a Hyperdisk Balanced on C4A nodes and a Balanced PD on others. The smallest Hyperdisk Balanced has 4 GiB:
-
-  ```yaml
-  objectStorageCache:
-    persistence:
-      storageClass: dynamic-rwo
-  nats:
-    persistence:
-      storageClass: dynamic-rwo
-      size: "4Gi"
-  ```
-
-  Check that your cluster has it with `kubectl get storageclass`. Dynamic disk selection needs GKE 1.35.0-gke.2232000 or later. On an earlier version, create a Hyperdisk class as described next.
+- **`dynamic-rwo` is the default,** and works on every node type above. Check that your cluster has it with `kubectl get storageclass`. The disk selection behind it needs GKE 1.35.0-gke.2232000 or later.
+- **On an earlier version,** without C4A or C4 nodes, set `standard-rwo` (Balanced PD) in both `objectStorageCache.persistence.storageClass` and `nats.persistence.storageClass`. C4A and C4 don't support Persistent Disk: there, create a Hyperdisk class as described below and use it for both.
+- **An existing install keeps its class.** Up to chart 1.12 the default was `standard-rwo`, and a StatefulSet's volume class can't change. The upgrade stops with a message until you set `objectStorageCache.persistence.storageClass: standard-rwo`, or delete the OSC StatefulSet and its volume claims to start with an empty cache on the new class.
 - For higher OSC IO performance, consider `premium-rwo` (PD-SSD) or a **Hyperdisk** type. GKE has no StorageClass for a specific Hyperdisk type, so create one, then name it in `objectStorageCache.persistence.storageClass`:
 
   ```yaml
@@ -118,13 +108,7 @@ provider: gke
 
 objectStorageCache:
   persistence:
-    storageClass: dynamic-rwo     # Hyperdisk where the node supports it (see Storage)
     size: "1Ti"
-
-nats:
-  persistence:
-    storageClass: dynamic-rwo
-    size: "4Gi"
 
 processor:
   autoscaling:

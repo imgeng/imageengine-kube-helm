@@ -288,7 +288,7 @@ Keep that file as safe as the credentials themselves.
 |---|---|---|
 | `nats.replicas` | `1` | `1` or `3`. Three nodes form a cluster that keeps working when one node is lost. They get a PodDisruptionBudget and, by default, soft anti-affinity across Kubernetes nodes. Set `controller.replicaCount: 2` with it. |
 | `nats.persistence.enabled` | `true` | A PersistentVolumeClaim per node. Without it, NATS keeps its data in an `emptyDir`, and a restarted pod starts empty. Only for tests. |
-| `nats.persistence.size` | `2Gi` | JetStream may use 80% of it, the purge stream half of it (see [Purges](#purges)), and where a backend runs the app job stream 64 MiB ([APPS.md](APPS.md)). The chart refuses a volume, or limits under `controller.env`, where the two streams together take more than 70% of it; with the defaults that is anything under 320Mi. |
+| `nats.persistence.size` | empty: `2Gi`, with `provider: gke` `4Gi` | JetStream may use 80% of it, the purge stream half of it (see [Purges](#purges)), and where a backend runs the app job stream 64 MiB ([APPS.md](APPS.md)). The chart refuses a volume, or limits under `controller.env`, where the two streams together take more than 70% of it; with the defaults that is anything under 320Mi. |
 | `nats.persistence.storageClass` | `""` | The provider preset's class, as for the object storage cache. |
 | `nats.metrics.exporter.enabled` | `false` | A Prometheus exporter sidecar (see [MONITORING.md](MONITORING.md)). |
 

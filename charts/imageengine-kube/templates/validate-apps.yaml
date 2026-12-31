@@ -22,7 +22,7 @@ fail only later, in a running pod.
    deadline. The Processor only warns about it at start. Skipped for a value
    that is not a Go duration, and for a write timeout of 0 (none).
 */ -}}
-{{- $vol := include "imageengine.memoryBytes" .Values.nats.persistence.size }}
+{{- $vol := include "imageengine.memoryBytes" (include "imageengine.natsVolumeSize" $) }}
 {{- if $vol }}
 {{- $cenv := default (dict) .Values.controller.env }}
 {{- $purge := include "imageengine.envBytes" (dict "env" $cenv "name" "IE_CONTROLLER_PURGE_MAX_BYTES" "default" (include "imageengine.purgeMaxBytes" .)) }}
@@ -47,7 +47,7 @@ fail only later, in a running pod.
 {{- if not (hasKey $cenv "IE_CONTROLLER_PURGE_MAX_BYTES") }}
 {{- $need = divf (float64 $jobs) 0.2 }}
 {{- end }}
-{{- fail (printf "\n\nImageEngine: %s %.0f MiB of NATS's volume, more than the 70%% of nats.persistence.size (%s, %.0f MiB) they may use: NATS keeps 20%% of the volume for itself and the configuration needs the rest. NATS would refuse to reserve the streams, and the Controller would never become ready. Raise nats.persistence.size to at least %.0fMi, or lower the limits under controller.env. See docs/CONTROLLER.md, \"NATS\"." $what (divf $sum $mib) (toString .Values.nats.persistence.size) (divf $max $mib) (ceil (divf $need $mib))) }}
+{{- fail (printf "\n\nImageEngine: %s %.0f MiB of NATS's volume, more than the 70%% of nats.persistence.size (%s, %.0f MiB) they may use: NATS keeps 20%% of the volume for itself and the configuration needs the rest. NATS would refuse to reserve the streams, and the Controller would never become ready. Raise nats.persistence.size to at least %.0fMi, or lower the limits under controller.env. See docs/CONTROLLER.md, \"NATS\"." $what (divf $sum $mib) (toString (include "imageengine.natsVolumeSize" $)) (divf $max $mib) (ceil (divf $need $mib))) }}
 {{- end }}
 {{- end }}
 {{- end }}

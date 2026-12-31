@@ -32,7 +32,7 @@ configuration. It runs no edge, backend or cache.
 ## Requirements
 
 - Kubernetes 1.30 or later, and Helm 3.
-- A volume for NATS: 2 GiB by default (`nats.persistence`).
+- A volume for NATS: 2 GiB by default, 4 GiB with `provider: gke` (`nats.persistence`).
 - The image-pull Secret `ie-kube-image-pull`, created as for the
   imageengine-kube chart. To use another Secret, set `secrets.imagePullSecretName`
   to its name. Set it to `""` to omit `imagePullSecrets` if the cluster can
@@ -225,7 +225,7 @@ See [values.yaml](values.yaml); every key is documented there. The most used:
 | `link.service.type` | `ClusterIP` | `LoadBalancer` to publish the link |
 | `link.ingress.enabled` | `false` | Publish the link through an Ingress |
 | `nats.replicas` | `1` | `1` or `3` |
-| `nats.persistence.size` | `2Gi` | The NATS volume. JetStream may use 80% of it; the purge stream may use half of it and discards its oldest purges beyond that. |
+| `nats.persistence.size` | empty: `2Gi`, with `provider: gke` `4Gi` | The NATS volume. JetStream may use 80% of it; the purge stream may use half of it and discards its oldest purges beyond that. |
 
 ## Why the templates are copied
 

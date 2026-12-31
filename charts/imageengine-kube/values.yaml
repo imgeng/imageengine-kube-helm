@@ -169,7 +169,12 @@ providerPresets:
     proxyProtocolAnnotations:
       service.beta.kubernetes.io/linode-loadbalancer-default-proxy-protocol: "v2"
   gke:
-    storageClass: "standard-rwo"
+    # Hyperdisk Balanced on nodes that need it (C4A, C4), Balanced Persistent
+    # Disk on others. GKE 1.35+ has this class; on earlier versions set
+    # standard-rwo, or create it first (docs/providers/GKE.md).
+    storageClass: "dynamic-rwo"
+    # The smallest Hyperdisk Balanced.
+    natsVolumeSize: "4Gi"
     # Balanced Persistent Disk baseline: 3,000 IOPS, 140 MB/s.
     oscExpirer:
       maxIOPS: 300
@@ -613,7 +618,7 @@ nats:
     # then loses its configuration whenever the NATS pod is replaced.
     enabled: true
     storageClass: ""             # Leave empty to use the provider preset, or specify explicitly
-    size: "2Gi"                  # Per node. JetStream may use 80% of it.
+    size: ""                     # Per node: 2Gi, or what the provider needs (gke: 4Gi). JetStream may use 80% of it.
   resources:
     requests:
       memory: "128Mi"

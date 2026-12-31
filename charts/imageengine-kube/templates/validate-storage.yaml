@@ -36,7 +36,7 @@ objectStorageCache.env and objectStorageCache.storagePath.
 {{- range $vct := dig "spec" "volumeClaimTemplates" (list) $sts }}
 {{- $current := dig "spec" "storageClassName" "" $vct }}
 {{- if ne $current $check.class }}
-{{- fail (printf "\n\nImageEngine: the %s volumes use the storage class %q, and this upgrade would give them %q. A StatefulSet's volume template cannot change. To keep the current disks, set %s: %q. To move to the new class, delete the StatefulSet %s and its volume claims first; the volumes start empty. See docs/providers/AZURE.md, \"Upgrading an install that uses Premium SSD\"." $check.what $current $check.class $check.key $current $check.name) }}
+{{- fail (printf "\n\nImageEngine: the %s volumes use the storage class %q, and this upgrade would give them %q. A StatefulSet's volume template cannot change. To keep the current disks, set %s: %q. To move to the new class, delete the StatefulSet %s and its volume claims first; the volumes start empty. See docs/providers/%s." $check.what $current $check.class $check.key $current $check.name (ternary "GKE.md, \"Storage\"" "AZURE.md, \"Upgrading an install that uses Premium SSD\"" (eq $.Values.provider "gke"))) }}
 {{- end }}
 {{- end }}
 {{- end }}

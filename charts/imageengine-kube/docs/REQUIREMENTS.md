@@ -17,7 +17,7 @@ The hard minimums for running ImageEngine Kube. If your environment doesn't meet
 ## Storage
 
 - **A `StorageClass` with dynamic provisioning** that supports `ReadWriteOnce` PersistentVolumeClaims, in **every** topology. Two components need persistent storage:
-  - **NATS**, where the Controller keeps the deployment's configuration: one 2 GiB PVC per NATS node (`nats.persistence`; 1 node by default, 3 with `nats.replicas: 3`). A frontend-only install needs it too.
+  - **NATS**, where the Controller keeps the deployment's configuration: one 2 GiB PVC per NATS node (4 GiB on GKE; `nats.persistence`; 1 node by default, 3 with `nats.replicas: 3`). A frontend-only install needs it too.
   - **The Object Storage Cache (OSC)**, with a backend stack: **one PVC per OSC shard** (default 4), rather than one shared PVC. Each cache shard uses a separate `ReadWriteOnce` volume.
 - If you set `provider:` to one of the supported clouds (`aws`, `azure`, `digitalocean`, `gke`, `linode`), the right storage class is picked automatically. Otherwise, set `objectStorageCache.persistence.storageClass` and `nats.persistence.storageClass` explicitly.
 - The OSC needs to be **fast** (the cache is on the hot path for every request that misses Varnish) and **large** (it holds origin images plus every processed variant). 40 GiB is fine for a smoke test; production deployments will want hundreds of GiB to multiple TiB. See [SIZING.md](SIZING.md).

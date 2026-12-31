@@ -195,7 +195,7 @@ spec:
         {{- if not .Values.nats.persistence.enabled }}
         - name: nats-data
           emptyDir:
-            sizeLimit: {{ .Values.nats.persistence.size }}
+            sizeLimit: {{ include "imageengine.natsVolumeSize" $ }}
         {{- end }}
   {{- if .Values.nats.persistence.enabled }}
   volumeClaimTemplates:
@@ -209,7 +209,7 @@ spec:
           - ReadWriteOnce
         resources:
           requests:
-            storage: {{ .Values.nats.persistence.size }}
+            storage: {{ include "imageengine.natsVolumeSize" $ }}
         storageClassName: {{ include "imageengine.storageClassFor" (dict "ctx" . "explicit" .Values.nats.persistence.storageClass) }}
   {{- end }}
 {{- if eq $replicas 3 }}

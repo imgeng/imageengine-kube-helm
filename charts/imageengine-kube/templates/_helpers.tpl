@@ -906,9 +906,9 @@ JetStream file-store limit: 80% of the NATS volume, leaving the rest for
 NATS's own files and compaction.
 */}}
 {{- define "imageengine.natsMaxFileStore" -}}
-{{- $bytes := include "imageengine.memoryBytes" .Values.nats.persistence.size -}}
+{{- $bytes := include "imageengine.memoryBytes" (include "imageengine.natsVolumeSize" $) -}}
 {{- if not $bytes -}}
-{{- fail (printf "\n\nImageEngine: nats.persistence.size (%v) is not a size this chart can read; use a Kubernetes quantity such as 2Gi." .Values.nats.persistence.size) -}}
+{{- fail (printf "\n\nImageEngine: nats.persistence.size (%v) is not a size this chart can read; use a Kubernetes quantity such as 2Gi." (include "imageengine.natsVolumeSize" $)) -}}
 {{- end -}}
 {{- printf "%.0f" (mulf (float64 $bytes) 0.8) -}}
 {{- end -}}
@@ -921,9 +921,9 @@ configuration. Beyond the limit the Controller's stream discards the oldest
 purges, so a flood of purges cannot fill the store.
 */}}
 {{- define "imageengine.purgeMaxBytes" -}}
-{{- $bytes := include "imageengine.memoryBytes" .Values.nats.persistence.size -}}
+{{- $bytes := include "imageengine.memoryBytes" (include "imageengine.natsVolumeSize" $) -}}
 {{- if not $bytes -}}
-{{- fail (printf "\n\nImageEngine: nats.persistence.size (%v) is not a size this chart can read; use a Kubernetes quantity such as 2Gi." .Values.nats.persistence.size) -}}
+{{- fail (printf "\n\nImageEngine: nats.persistence.size (%v) is not a size this chart can read; use a Kubernetes quantity such as 2Gi." (include "imageengine.natsVolumeSize" $)) -}}
 {{- end -}}
 {{- printf "%.0f" (mulf (float64 $bytes) 0.5) -}}
 {{- end -}}
@@ -997,4 +997,18 @@ Usage: {{- with include "imageengine.tolerations" (dict "ctx" . "own" .Values.na
 {{- $all = concat ((index $v.providerPresets $v.provider).tolerations | default list) $all | uniq -}}
 {{- end -}}
 {{- if $all }}{{ toYaml $all }}{{ end -}}
+{{- end -}}
+
+{{/*
+The size of a NATS volume: nats.persistence.size when set, else the provider
+preset's natsVolumeSize, else 2Gi.
+Usage: {{ include "imageengine.natsVolumeSize" . }}
+*/}}
+{{- define "imageengine.natsVolumeSize" -}}
+{{- $v := .Values -}}
+{{- $preset := dict -}}
+{{- if and $v.provider (hasKey $v.providerPresets $v.provider) -}}
+{{- $preset = index $v.providerPresets $v.provider | default dict -}}
+{{- end -}}
+{{- $v.nats.persistence.size | default $preset.natsVolumeSize | default "2Gi" -}}
 {{- end -}}

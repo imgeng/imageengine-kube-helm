@@ -57,7 +57,7 @@ data:
     jetstream {
       store_dir: "/data"
       # 80% of nats.persistence.size.
-      max_file_store: 1717986918
+      max_file_store: 3435973837
       # The Controller keeps everything on file; this bounds memory storage.
       max_memory_store: 67108864
     }
@@ -960,7 +960,7 @@ spec:
             # Half of the NATS volume: beyond it the purge stream discards its
             # oldest purges, so a flood of purges cannot fill NATS.
             - name: IE_CONTROLLER_PURGE_MAX_BYTES
-              value: "1073741824"
+              value: "2147483648"
             # The app job stream (apps' out-of-band work), where a backend
             # runs: 64 MiB; when full, new work is refused and nothing queued
             # is discarded. It shares the NATS volume with the purge stream
@@ -1579,7 +1579,7 @@ spec:
         app.kubernetes.io/instance: "t"
       annotations:
         # Restart NATS when its configuration changes.
-        checksum/config: b66755eb06b78b1cf950e2f6b85b4b83da99d1ada2cc0d09d209ca35f31ec9ed
+        checksum/config: 175c713d170068e01bbb9a40a511f13db8cacc7d97d4004b0efd85ebec00f0d0
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -1720,8 +1720,8 @@ spec:
           - ReadWriteOnce
         resources:
           requests:
-            storage: 2Gi
-        storageClassName: standard-rwo
+            storage: 4Gi
+        storageClassName: dynamic-rwo
 ---
 # Source: imageengine-kube/templates/osc-statefulset.yaml
 # ImageEngine Kube Object Storage Cache (OSC) StatefulSet
@@ -1994,7 +1994,7 @@ spec:
         resources:
           requests:
             storage: 10Gi
-        storageClassName: standard-rwo
+        storageClassName: dynamic-rwo
 ---
 # Source: imageengine-kube/templates/varnish-statefulset.yaml
 # ImageEngine Kube Varnish Cache StatefulSet (ADR 0018)

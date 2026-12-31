@@ -28,7 +28,12 @@ providerPresets:
   linode:
     storageClass: "linode-block-storage-retain"
   gke:
-    storageClass: "standard-rwo"
+    # Hyperdisk Balanced on nodes that need it (C4A, C4), Balanced Persistent
+    # Disk on others. GKE 1.35+ has this class; on earlier versions set
+    # standard-rwo, or create it first (imageengine-kube docs/providers/GKE.md).
+    storageClass: "dynamic-rwo"
+    # The smallest Hyperdisk Balanced.
+    natsVolumeSize: "4Gi"
     # GKE puts this taint on every arm64 node. All images are multi-arch, so
     # every pod may run there.
     tolerations:
@@ -221,7 +226,7 @@ nats:
   persistence:
     enabled: true
     storageClass: ""
-    size: "2Gi"
+    size: ""              # 2Gi, or what the provider needs (gke: 4Gi)
   resources:
     requests:
       memory: "128Mi"
