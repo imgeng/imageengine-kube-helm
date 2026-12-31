@@ -34,10 +34,10 @@ ImageEngine Kube on Azure Kubernetes Service with `provider: azure`.
 - **AKS, Kubernetes 1.35+**, which creates the Premium SSD v2 StorageClass the chart uses. AKS deprecated 1.32 in early 2026, and the chart minimum is 1.30; before 1.35, create the class yourself (see the callout above).
 - Worker nodes: **arm64 (Cobalt) is recommended where your region offers it.** It's fully supported and gives the best price/performance. The chart's images are multi-arch, so no extra configuration is needed.
   - `Standard_D4ps_v6` (Cobalt 100, 4 vCPU / 16 GiB) as the default.
-  - `Standard_D4ps_v5` (Ampere Altra) in regions without Cobalt.
   - `Standard_D2ps_v6` for PoC clusters.
-  - x86-64 is also fully supported if arm64 isn't available: `Standard_D4s_v5` (or `Standard_D4s_v6` if available in your region) as the default, `Standard_D2s_v5` for PoC.
-- At least 3 nodes across 3 AZs, so the chart's topology-spread is meaningful. Node pools in availability zones are also what Premium SSD v2 needs.
+  - x86-64 is also fully supported. Use `Standard_D4as_v6` (AMD, 4 vCPU / 16 GiB) where Cobalt isn't offered, or is offered in fewer zones than you need. For a pool that runs only the processor, consider `Standard_F4as_v6` or `Standard_F4as_v7`: each vCPU is a full core, at a higher price. `Standard_D2as_v6` is enough for a PoC.
+- **Enough vCPU quota.** A new subscription can be limited to 10 vCPUs per VM family and region, too few for three 4-vCPU nodes. Request more under **Quotas** in the Azure portal before you create the cluster.
+- At least 3 nodes across 3 AZs (`--zones 1 2 3`), so the chart's topology-spread is meaningful. Node pools in availability zones are also what Premium SSD v2 needs; [check that the zones have both the disk and your VM size](#storage).
 - Use the **Azure Disk CSI driver** (the in-tree driver was removed in k8s 1.26) and the **Azure CNI** networking plugin.
 
 See [SIZING.md](../SIZING.md) for traffic-tier specific guidance.
@@ -67,7 +67,7 @@ A Premium SSD's performance follows its size, and below 1 TiB it leans on burst 
 **Requirements:**
 
 - The `managed-csi-premium-v2` StorageClass: AKS creates it from 1.35; before that, create it (callout at the top).
-- Node pools in availability zones that offer **both** Premium SSD v2 and your VM size. The two lists can differ within a region. On a node in a zone without Premium SSD v2, an OSC or NATS pod stays `Pending`, because its disk can't be created. Compare them before you create the node pool, and pass only the zones in both lists to `--zones`:
+- Node pools in availability zones that offer **both** Premium SSD v2 and your VM size. The two lists can differ within a region. On a node in a zone without Premium SSD v2, an OSC or NATS pod stays `Pending`, because its disk can't be created. In December 2026, Premium SSD v2 was in zones 1, 2 and 3 of 18 of the 19 US and European regions we checked; Belgium Central didn't offer it. Many VM sizes are in fewer zones, and in East US 2 some are also in a zone 4 without Premium SSD v2. Compare them before you create the node pool, and pass only the zones in both lists to `--zones`:
 
   ```bash
   az vm list-skus --location <region> --resource-type disks \
