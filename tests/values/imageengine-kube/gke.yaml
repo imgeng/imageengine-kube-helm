@@ -1,0 +1,9 @@
+# provider gke: every pod tolerates the taint that GKE puts on arm64 nodes, and
+# a component's own tolerations are kept beside it.
+provider: gke
+varnish:
+  tolerations:
+    - key: dedicated
+      operator: Equal
+      value: varnish
+      effect: NoSchedule

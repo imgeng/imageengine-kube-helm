@@ -67,9 +67,9 @@ spec:
                     app: {{ include "imageengine.name" . }}
                     tier: varnish
       {{- end }}
-      {{- with .Values.varnish.tolerations }}
+      {{- with include "imageengine.tolerations" (dict "ctx" $ "own" .Values.varnish.tolerations) }}
       tolerations:
-        {{- toYaml . | nindent 8 }}
+        {{- . | nindent 8 }}
       {{- end }}
       {{- with .Values.varnish.topologySpreadConstraints }}
       topologySpreadConstraints:

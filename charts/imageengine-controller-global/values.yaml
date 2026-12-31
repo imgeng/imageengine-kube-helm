@@ -29,6 +29,13 @@ providerPresets:
     storageClass: "linode-block-storage-retain"
   gke:
     storageClass: "standard-rwo"
+    # GKE puts this taint on every arm64 node. All images are multi-arch, so
+    # every pod may run there.
+    tolerations:
+      - key: "kubernetes.io/arch"
+        operator: "Equal"
+        value: "arm64"
+        effect: "NoSchedule"
   azure:
     # Premium SSD v2. AKS 1.35+ creates this class; on earlier versions create
     # it first (imageengine-kube docs/providers/AZURE.md).

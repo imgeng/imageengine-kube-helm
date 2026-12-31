@@ -325,3 +325,16 @@ authorization {
 {{- define "imageengine.linkTlsSecret" -}}
 {{- (dig "tls" "secretName" "" .Values.link) | default (printf "%s-link-tls" (include "imageengine.fullname" .)) -}}
 {{- end -}}
+
+{{/*
+A pod's tolerations: those of the provider preset, then the component's own.
+Usage: {{- with include "imageengine.tolerations" (dict "ctx" . "own" .Values.nats.tolerations) }}
+*/}}
+{{- define "imageengine.tolerations" -}}
+{{- $v := .ctx.Values -}}
+{{- $all := .own | default list -}}
+{{- if and $v.provider (hasKey $v.providerPresets $v.provider) -}}
+{{- $all = concat ((index $v.providerPresets $v.provider).tolerations | default list) $all | uniq -}}
+{{- end -}}
+{{- if $all }}{{ toYaml $all }}{{ end -}}
+{{- end -}}

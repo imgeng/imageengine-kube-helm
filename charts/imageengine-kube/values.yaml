@@ -177,6 +177,13 @@ providerPresets:
     ingressClass: "gce"
     ingressAnnotations: {}
     serviceAnnotations: {}
+    # GKE puts this taint on every arm64 node. All images are multi-arch, so
+    # every pod may run there.
+    tolerations:
+      - key: "kubernetes.io/arch"
+        operator: "Equal"
+        value: "arm64"
+        effect: "NoSchedule"
   azure:
     # Premium SSD v2: 3,000 IOPS and 125 MB/s at any size, which OSC needs.
     # Premium SSD (managed-csi-premium) scales with size and runs small disks

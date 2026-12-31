@@ -80,9 +80,9 @@ spec:
                     app: {{ include "imageengine.name" . }}
                     tier: object-storage
       {{- end }}
-      {{- with .Values.objectStorageCache.tolerations }}
+      {{- with include "imageengine.tolerations" (dict "ctx" $ "own" .Values.objectStorageCache.tolerations) }}
       tolerations:
-        {{- toYaml . | nindent 8 }}
+        {{- . | nindent 8 }}
       {{- end }}
       {{- with .Values.objectStorageCache.topologySpreadConstraints }}
       topologySpreadConstraints:

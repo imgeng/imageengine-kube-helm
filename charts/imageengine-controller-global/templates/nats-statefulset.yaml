@@ -65,9 +65,9 @@ spec:
                   matchLabels:
                     {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "nats") | nindent 20 }}
       {{- end }}
-      {{- with .Values.nats.tolerations }}
+      {{- with include "imageengine.tolerations" (dict "ctx" $ "own" .Values.nats.tolerations) }}
       tolerations:
-        {{- toYaml . | nindent 8 }}
+        {{- . | nindent 8 }}
       {{- end }}
       {{- if eq $replicas 3 }}
       # Lame-duck mode (preStop) moves clients to the other nodes before this

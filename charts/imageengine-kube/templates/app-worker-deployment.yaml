@@ -77,9 +77,9 @@ spec:
       affinity:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with $w.tolerations }}
+      {{- with include "imageengine.tolerations" (dict "ctx" $ "own" $w.tolerations) }}
       tolerations:
-        {{- toYaml . | nindent 8 }}
+        {{- . | nindent 8 }}
       {{- end }}
       {{- with $w.topologySpreadConstraints }}
       topologySpreadConstraints:
