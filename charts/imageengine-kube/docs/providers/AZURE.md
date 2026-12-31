@@ -67,7 +67,15 @@ A Premium SSD's performance follows its size, and below 1 TiB it leans on burst 
 **Requirements:**
 
 - The `managed-csi-premium-v2` StorageClass: AKS creates it from 1.35; before that, create it (callout at the top).
-- Node pools in availability zones, in a region that offers Premium SSD v2. Check your region and zones in Microsoft's Premium SSD v2 documentation.
+- Node pools in availability zones that offer **both** Premium SSD v2 and your VM size. The two lists can differ within a region. On a node in a zone without Premium SSD v2, an OSC or NATS pod stays `Pending`, because its disk can't be created. Compare them before you create the node pool, and pass only the zones in both lists to `--zones`:
+
+  ```bash
+  az vm list-skus --location <region> --resource-type disks \
+    --query "[?name=='PremiumV2_LRS'] | [0].locationInfo[0].zones" -o tsv
+  az vm list-skus --location <region> --resource-type virtualMachines \
+    --query "[?name=='<vm-size>'] | [0].locationInfo[0].zones" -o tsv
+  ```
+
 - Premium SSD v2 is locally redundant (LRS) and has no host caching. For the object storage cache neither matters: each shard is a cache on its own disk. A single NATS node (`nats.replicas: 1`) cannot move to another zone while its own zone is down; `nats.replicas: 3` keeps working when one is lost (see [CONTROLLER.md](../CONTROLLER.md)).
 
 **Another class.** To use another one, for example on a region without Premium SSD v2, set it explicitly; size Premium SSD at 512 GiB or more:

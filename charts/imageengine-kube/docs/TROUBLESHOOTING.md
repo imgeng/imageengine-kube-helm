@@ -235,6 +235,7 @@ Common causes:
       size: "100Gi"
   ```
 - If you're on bare metal with no CSI yet, install one (local-path-provisioner is the simplest — see [providers/CUSTOM.md](providers/CUSTOM.md)).
+- On **AKS**, if only some claims are `Pending` and `kubectl describe pvc` shows `SKU 'PremiumV2_LRS' is not available in availability zone`, the pod was placed on a node in a zone without Premium SSD v2. A node pool's zones can't be changed: add a node pool in zones that have both the disk and your VM size ([how to check](providers/AZURE.md#storage)), then drain and delete the old one. If a claim is still `Pending` after that, delete the claim and its pod. The StatefulSet creates both again, and a `Pending` claim holds no data.
 
 ---
 
