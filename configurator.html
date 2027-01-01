@@ -48,7 +48,7 @@
   <div class="wrap page-header">
     <div class="eyebrow">Helm values generator</div>
     <h1 class="page-title">Size your ImageEngine Kube cluster.</h1>
-    <p class="lede page-lede">Estimate a full chart 1.13.0 deployment and generate <span class="inline-code inline-code-bright">values-override.yaml</span>. Includes one Controller, one NATS node with a 2 GiB volume and one app worker. Budget separately for your Apps, extra replicas and rollout headroom. See the <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/SIZING.md">sizing guide</a> for the full rationale.</p>
+    <p class="lede page-lede">Estimate a full chart 1.13.0 deployment and generate <span class="inline-code inline-code-bright">values-override.yaml</span>. Includes one Controller, one NATS node and one app worker. Budget separately for your Apps, extra replicas and rollout headroom. Create the <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/CONTROLLER.md#download-and-install">license Secret</a> before you install. See the <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/SIZING.md">sizing guide</a> for the full rationale.</p>
   </div>
 
   <!-- main layout -->
@@ -134,7 +134,7 @@
         <div class="range-scale">
           <span>4 GiB</span><span>64 GiB</span>
         </div>
-        <p class="hint">Assumes X GiB RAM = X/2 vCPU. Drives node-count estimates, processor pod size, and caps Varnish memory/disk to your nodes.</p>
+        <p class="hint">Assumes X GiB RAM = X/2 vCPU. Drives node-count estimates, processor pod size, and caps Varnish memory and its cache files to your nodes.</p>
       </div>
 
       <div>
@@ -285,9 +285,11 @@
     PROCESSOR_PODS_PER_NODE: 2,          // pack ~2 processor pods per node
     PROCESSOR_POD_OVERHEAD_CORES: 0.2,   // shave per pod so k8s/system overhead pods still fit
     BACKEND_VARNISH_MISS_OPS_PER_POD: 50,
-    // Varnish disk (file-backed) tiers only hold larger images — small images stay
-    // in the malloc tier — so cap disk at a multiple of the pod's RAM.
+    // Varnish creates its two cache files at their full size when it starts. Each
+    // object in them also takes up to 2 KB of the pod's memory, so cap the files
+    // at a multiple of the memory limit.
     VARNISH_DISK_RAM_MULTIPLE: 4,
+    VARNISH_DISK_HEADROOM_GI: 4,     // for logs, on top of the files, in the disk request
     VARIANTS_PER_ORIGIN: 20,
     OSC_USABLE: 0.80,
     OSC_TARGET_SHARD_GB: 500,
@@ -304,10 +306,12 @@
       backend:   { cpu: 0.25, mem: 1.0  }, // buildYaml requests 1 GiB
       fetcher:   { cpu: 0.25, mem: 500 / 1024 },
       processor: { cpu: 0.80, mem: 2400 / 1024 },
-      osc:       { cpu: 0.90, mem: 0.5  }
+      osc:       { cpu: 0.95, mem: 576 / 1024 } // the cache server and its cleaner
     },
     // Controller, NATS and app worker in a full install. Excludes the bootstrap Job.
-    FIXED: { pods: 3, cpu: 0.30, mem: 384 / 1024, natsGi: 2 },
+    FIXED: { pods: 3, cpu: 0.30, mem: 384 / 1024 },
+    NATS_GI: 2,
+    NATS_GI_GKE: 4,
     OPS_MIN: 10,
     OPS_MAX: 10000,
     ORIGIN_MIN_GB: 10,
@@ -325,10 +329,18 @@
 
   var STORAGE_CLASSES = {
     aws: 'gp3',
-    azure: 'managed-csi-premium',
+    azure: 'managed-csi-premium-v2',
     digitalocean: 'do-block-storage',
-    gke: 'standard-rwo',
-    linode: 'linode-block-storage-retain'
+    gke: 'dynamic-rwo',
+    linode: 'linode-block-storage-retain',
+    custom: 'standard'
+  };
+
+  // What the cluster needs for its storage class.
+  var STORAGE_NOTES = {
+    azure: ' AKS creates this class from Kubernetes 1.35. On an earlier version, create it first (see the Azure guide).',
+    gke: ' GKE creates this class from version 1.35. On an earlier version, see the GKE guide.',
+    custom: ' If your cluster has no class with this name, set objectStorageCache.persistence.storageClass and nats.persistence.storageClass.'
   };
 
   // Chart defaults (only emit overrides when different)
@@ -341,7 +353,11 @@
     fetcherReplicas: 2,
     processorReplicas: 2,
     oscShards: 4,
-    oscSizeGi: 10
+    oscSizeGi: 10,
+    varnishMemReqGi: 1,
+    varnishMemLimGi: 4,
+    varnishDiskGi: 24,      // tier 2 (20 GiB) + tier 3 (4 GiB)
+    varnishTier3Gi: 4
   };
 
   // ── DOM refs ─────────────────────────────────────────────────────────────
@@ -483,30 +499,35 @@
     return mode !== 'auto' && mode !== 'none';
   }
 
-  function varnishSizing(ops, variantWorkingSetGB, nodeRamGi) {
-    var memReq, memLim, ephReq, ephLim;
+  function varnishSizing(ops, variantWorkingSetGB, nodeRamGi, shards) {
+    var memReq, memLim;
     if (ops < CONST.AUTOSCALE_THRESHOLD) {
-      memReq = 1; memLim = 4;
-      ephReq = 10; ephLim = Math.max(50, Math.min(200, Math.ceil(variantWorkingSetGB * 0.03)));
+      memReq = DEFAULTS.varnishMemReqGi; memLim = DEFAULTS.varnishMemLimGi;
     } else if (ops < 200) {
       memReq = 4; memLim = 12;
-      ephReq = 10; ephLim = Math.max(100, Math.min(300, Math.ceil(variantWorkingSetGB * 0.05)));
     } else if (ops < 750) {
       memReq = 8; memLim = 16;
-      ephReq = 20; ephLim = Math.max(200, Math.min(500, Math.ceil(variantWorkingSetGB * 0.08)));
     } else {
       memReq = 16; memLim = 32;
-      ephReq = 50; ephLim = Math.min(500, Math.max(300, Math.ceil(variantWorkingSetGB * 0.1)));
     }
-    // Cap Varnish memory to what fits on the selected node size (shared-node assumption).
-    var varnishCap = Math.max(2, Math.floor(nodeRamGi * 0.55));
+    // Cap Varnish memory to what fits on the selected node size (shared-node
+    // assumption), but never below the chart's default limit.
+    var varnishCap = Math.max(DEFAULTS.varnishMemLimGi, Math.floor(nodeRamGi * 0.55));
     memLim = Math.min(memLim, varnishCap);
     memReq = Math.min(memReq, Math.max(1, Math.floor(memLim / 3)));
-    // Disk (file-backed) tiers only serve larger images; small images live in the
-    // malloc tier. Keep the disk cache within VARNISH_DISK_RAM_MULTIPLE x pod RAM.
-    ephLim = Math.min(ephLim, memLim * CONST.VARNISH_DISK_RAM_MULTIPLE);
-    ephReq = Math.min(ephReq, ephLim);
-    return { memReq: memReq, memLim: memLim, ephReq: ephReq, ephLim: ephLim };
+    // Cache files: this shard's part of the variants, capped by the memory that
+    // indexes them, and never below the chart's default.
+    var disk = Math.min(Math.ceil(variantWorkingSetGB / shards), memLim * CONST.VARNISH_DISK_RAM_MULTIPLE);
+    disk = Math.max(DEFAULTS.varnishDiskGi, disk);
+    var tier3 = Math.max(DEFAULTS.varnishTier3Gi, Math.round(disk / 6));
+    return {
+      memReq: memReq,
+      memLim: memLim,
+      disk: disk,
+      tier2: disk - tier3,
+      tier3: tier3,
+      ephReq: Math.ceil((disk + CONST.VARNISH_DISK_HEADROOM_GI) / 10) * 10
+    };
   }
 
   function estimateNodes(s, nodeRamGi) {
@@ -559,7 +580,8 @@
     var autoscale = ops > CONST.AUTOSCALE_THRESHOLD;
 
     var forTraffic = Math.max(1, Math.ceil(ops / CONST.EDGE_RPS));
-    // Never below chart defaults (reliability / rollout safety). Keep edge:varnish 1:1.
+    // Never below chart defaults (reliability / rollout safety). The chart does not
+    // need as many edges as Varnish shards; the same traffic figure sizes both here.
     var pairedReplicas = Math.max(DEFAULTS.edgeReplicas, DEFAULTS.varnishReplicas, forTraffic);
     var edgeReplicas = pairedReplicas;
     var varnishReplicas = pairedReplicas;
@@ -587,7 +609,7 @@
       Math.ceil(traffic.varnishMiss / CONST.BACKEND_VARNISH_MISS_OPS_PER_POD)
     );
 
-    var varnish = varnishSizing(ops, variantWorkingSetGB, nodeRamGi);
+    var varnish = varnishSizing(ops, variantWorkingSetGB, nodeRamGi, varnishReplicas);
 
     var processorMax = Math.max(DEFAULTS.processorReplicas * 2, 16, processorReplicas * 2);
     var fetcherMax = Math.max(DEFAULTS.fetcherReplicas * 2, 8, fetcherReplicas * 2);
@@ -612,12 +634,15 @@
       oscShards: oscShards,
       oscPerShardGi: oscPerShardGi,
       oscTotalGB: oscTotalGB,
+      natsGi: inputs.provider === 'gke' ? CONST.NATS_GI_GKE : CONST.NATS_GI,
       oscWorkingSetGB: oscWorkingSetGB,
       cachedOriginGB: cachedOriginGB,
       variantWorkingSetGB: variantWorkingSetGB
     };
     result.node = estimateNodes(result, nodeRamGi);
     result.estNodes = result.node.nodes;
+    // Varnish pods that share a node share its disk.
+    result.nodeDiskGi = Math.ceil(varnishReplicas / result.estNodes) * varnish.ephReq;
     return result;
   }
 
@@ -626,13 +651,14 @@
     var lines = [];
     lines.push('# ImageEngine Kube 1.13.0 values override (full deployment)');
     lines.push('# Includes Controller, NATS and app worker defaults. Add resources for your Apps.');
-    lines.push('# Persistent storage: ' + s.oscTotalGB + ' GiB OSC + ' + CONST.FIXED.natsGi + ' GiB NATS.');
+    lines.push('# Persistent storage: ' + s.oscTotalGB + ' GiB OSC + ' + s.natsGi + ' GiB NATS.');
+    lines.push('# Node disk: ' + s.varnishReplicas + ' Varnish pods x ' + s.varnish.ephReq + ' GiB for the cache files. Keep ' + s.nodeDiskGi + ' GiB free on each node.');
     lines.push('# Generated by https://kube.imageengine.io/configurator.html');
     lines.push('# Starting-point sizing — re-bench after deploying.');
     lines.push('#');
     lines.push('# Cluster planning (informational — not a chart value):');
     lines.push('#   Provider: ' + inputs.provider +
-      (STORAGE_CLASSES[inputs.provider] ? ' (OSC storageClass: ' + STORAGE_CLASSES[inputs.provider] + ')' : ''));
+      (STORAGE_CLASSES[inputs.provider] ? ' (storageClass: ' + STORAGE_CLASSES[inputs.provider] + ')' : ''));
     lines.push('#   Recommended worker node: ' + inputs.nodeRamGi + ' GiB RAM / ~' +
       (Math.round(s.node.nodeCpu * 10) / 10) + ' vCPU');
     lines.push('#   Estimated nodes: ~' + s.estNodes + ' (' + s.node.bound + '-bound; ' +
@@ -646,6 +672,11 @@
     lines.push('');
 
     lines.push('provider: ' + inputs.provider);
+    lines.push('');
+    lines.push('# Without a valid license, no images are delivered. Create this Secret first:');
+    lines.push('# https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/CONTROLLER.md#download-and-install');
+    lines.push('controller:');
+    lines.push('  licenseSecret: ie-offline-license');
     lines.push('');
 
     if (inputs.environment !== DEFAULTS.environment) {
@@ -674,24 +705,31 @@
       lines.push('');
     }
 
-    var varnishChanged = s.varnishReplicas !== DEFAULTS.varnishReplicas ||
-      s.varnish.memReq !== 1 || s.varnish.memLim !== 4 ||
-      s.varnish.ephLim !== 500;
-    if (varnishChanged) {
+    var varnishDiskChanged = s.varnish.disk !== DEFAULTS.varnishDiskGi;
+    var varnishResourcesChanged = varnishDiskChanged ||
+      s.varnish.memReq !== DEFAULTS.varnishMemReqGi || s.varnish.memLim !== DEFAULTS.varnishMemLimGi;
+    if (varnishResourcesChanged || s.varnishReplicas !== DEFAULTS.varnishReplicas) {
       lines.push('varnish:');
       if (s.varnishReplicas !== DEFAULTS.varnishReplicas) {
         lines.push('  replicaCount: ' + s.varnishReplicas);
       }
-      lines.push('  resources:');
-      lines.push('    requests:');
-      lines.push('      memory: "' + memGi(s.varnish.memReq) + '"');
-      lines.push('      cpu: "500m"');
-      lines.push('      ephemeral-storage: "' + s.varnish.ephReq + 'Gi"');
-      lines.push('    limits:');
-      lines.push('      memory: "' + memGi(s.varnish.memLim) + '"');
-      lines.push('      ephemeral-storage: "' + s.varnish.ephLim + 'Gi"');
-      lines.push('  env:');
-      lines.push('    VARNISH_STORAGE: tiered');
+      if (varnishResourcesChanged) {
+        lines.push('  resources:');
+        lines.push('    requests:');
+        lines.push('      memory: "' + memGi(s.varnish.memReq) + '"');
+        lines.push('      cpu: "500m"');
+        if (varnishDiskChanged) {
+          lines.push('      # Covers the two cache files below. Change them together.');
+          lines.push('      ephemeral-storage: "' + s.varnish.ephReq + 'Gi"');
+        }
+        lines.push('    limits:');
+        lines.push('      memory: "' + memGi(s.varnish.memLim) + '"');
+      }
+      if (varnishDiskChanged) {
+        lines.push('  env:');
+        lines.push('    VARNISH_STORAGE_2: "file,/u/cache/varnish-tier2.bin,' + s.varnish.tier2 + 'G,8K"');
+        lines.push('    VARNISH_STORAGE_3: "file,/u/cache/varnish-tier3.bin,' + s.varnish.tier3 + 'G,128K"');
+      }
       lines.push('');
     }
 
@@ -770,9 +808,6 @@
       }
       lines.push('  persistence:');
       lines.push('    size: "' + s.oscPerShardGi + 'Gi"');
-      if (inputs.provider !== 'custom' && STORAGE_CLASSES[inputs.provider]) {
-        lines.push('    storageClass: "' + STORAGE_CLASSES[inputs.provider] + '"');
-      }
       lines.push('');
     }
 
@@ -800,24 +835,28 @@
     var cards;
 
     if (!advanced) {
-      // Simple mode: three headline numbers, no prose. Just enough to answer
+      // Simple mode: the headline numbers, no prose. Just enough to answer
       // "how big a cluster and how much storage do I need?".
       var totalPods = CONST.FIXED.pods + s.edgeReplicas + s.varnishReplicas + s.backendReplicas +
         s.fetcherReplicas + s.processorReplicas + s.oscShards;
       cards = [
         { label: 'Worker nodes', value: '~' + s.estNodes, sub: s.nodeRamGi + ' GiB · ~' + (Math.round(s.node.nodeCpu * 10) / 10) + ' vCPU each' },
-        { label: 'Persistent storage', value: (s.oscTotalGB + CONST.FIXED.natsGi) + ' GiB', sub: s.oscShards + ' OSC shards + 2 GiB NATS' },
+        { label: 'Persistent storage', value: (s.oscTotalGB + s.natsGi) + ' GiB', sub: s.oscShards + ' OSC shards + ' + s.natsGi + ' GiB NATS' },
+        { label: 'Node disk for Varnish', value: (s.varnishReplicas * s.varnish.ephReq) + ' GiB', sub: s.varnishReplicas + ' pods × ' + s.varnish.ephReq + ' GiB · keep ' + s.nodeDiskGi + ' GiB free on each node' },
+        { label: 'CPU requests', value: (Math.round(s.node.totalCpu * 10) / 10) + ' vCPU', sub: 'all pods together' },
+        { label: 'Memory requests', value: (Math.round(s.node.totalMem * 10) / 10) + ' GiB', sub: 'all pods together' },
         { label: s.autoscale ? 'Pods (min)' : 'Total pods', value: totalPods + (s.autoscale ? '+' : ''), sub: s.autoscale ? 'autoscaling on' : 'fixed replicas' }
       ];
     } else {
       cards = [
-        { label: 'Edge + Varnish', value: s.edgeReplicas + ' + ' + s.varnishReplicas, sub: '1:1 sizing target · min ' + DEFAULTS.varnishReplicas + ' each' },
-        { label: 'Varnish RAM', value: s.varnish.memReq + '–' + s.varnish.memLim + ' GiB', sub: s.varnish.ephLim + ' GiB disk (≤' + CONST.VARNISH_DISK_RAM_MULTIPLE + '× RAM)' },
+        { label: 'Edge + Varnish', value: s.edgeReplicas + ' + ' + s.varnishReplicas, sub: 'pods · scale them independently' },
+        { label: 'Varnish RAM', value: s.varnish.memReq + '–' + s.varnish.memLim + ' GiB', sub: 'request and limit, for each pod' },
+        { label: 'Varnish disk', value: s.varnish.disk + ' GiB', sub: 'cache files in each pod · ' + s.varnish.ephReq + ' GiB requested on the node' },
         { label: 'OSC storage', value: s.oscTotalGB + ' GiB', sub: s.oscShards + ' shards × ' + s.oscPerShardGi + 'Gi (min ' + DEFAULTS.oscShards + ')' },
-        { label: 'Processor', value: s.autoscale ? 'HPA ' + s.processorReplicas + '–' + s.processorMax : s.processorReplicas + ' pods', sub: '~' + formatOps(s.traffic.processorOps) + ' resize/s · ' + Math.round(s.processorCpu * 1000) + 'm/pod (~' + Math.round(s.processorPodOps) + '/s)' },
+        { label: 'Processor', value: s.autoscale ? 'HPA ' + s.processorReplicas + '–' + s.processorMax : s.processorReplicas + ' pods', sub: '~' + formatOps(s.traffic.processorOps) + ' resizes · ' + Math.round(s.processorCpu * 1000) + 'm/pod (~' + Math.round(s.processorPodOps) + '/s)' },
         { label: 'Fetcher', value: s.autoscale ? 'HPA ' + s.fetcherReplicas + '–' + s.fetcherMax : s.fetcherReplicas + ' pods', sub: 'paired with processor on cold path' },
-        { label: 'Backend', value: s.autoscale ? 'HPA ' + s.backendReplicas + '–' + s.backendMax : s.backendReplicas + ' pods', sub: '~' + formatOps(s.traffic.varnishMiss) + ' Varnish miss/s' },
-        { label: 'Controller + NATS + worker', value: CONST.FIXED.pods + ' pods', sub: '300m CPU · 384 MiB RAM · 2 GiB NATS volume' },
+        { label: 'Backend', value: s.autoscale ? 'HPA ' + s.backendReplicas + '–' + s.backendMax : s.backendReplicas + ' pods', sub: '~' + formatOps(s.traffic.varnishMiss) + ' Varnish misses' },
+        { label: 'Controller + NATS + worker', value: CONST.FIXED.pods + ' pods', sub: '300m CPU · 384 MiB RAM · ' + s.natsGi + ' GiB NATS volume' },
         { label: 'Cluster', value: '~' + s.estNodes + ' nodes', sub: s.nodeRamGi + ' GiB / ~' + (Math.round(s.node.nodeCpu * 10) / 10) + ' vCPU · ' + s.node.bound + '-bound' }
       ];
     }
@@ -845,10 +884,10 @@
       (Math.round(s.node.totalCpu * 10) / 10) + ' vCPU + ' +
       (Math.round(s.node.totalMem * 10) / 10) + ' GiB of pod requests. ' +
       (s.autoscale ? 'Autoscaling enabled (> ' + CONST.AUTOSCALE_THRESHOLD + '/s).' : 'Fixed replicas (≤ ' + CONST.AUTOSCALE_THRESHOLD + '/s).') +
-      ' At low traffic the node count is driven by the chart-default replica floors (esp. ' + DEFAULTS.oscShards + ' OSC shards at 900m CPU and ' + DEFAULTS.varnishReplicas + ' Varnish); a minimal dev cluster can lower those. ' +
+      ' At low traffic the node count is driven by the chart-default replica floors (esp. ' + DEFAULTS.oscShards + ' OSC shards at 950m CPU and ' + DEFAULTS.varnishReplicas + ' Varnish); a minimal dev cluster can lower those. ' +
       'Cache model: ' + Math.round(CONST.VARNISH_HIT_RATE * 100) + '% Varnish hit → ' +
       Math.round(CONST.OSC_HIT_RATE * 100) + '% OSC hit of remainder → ' +
-      formatOps(s.traffic.processorOps) + ' resize/s (' +
+      formatOps(s.traffic.processorOps) + ' resizes (' +
       (Math.round(s.traffic.processorOps / s.ops * 1000) / 10) + '% of edge RPS).';
   }
 
@@ -882,8 +921,9 @@
     document.getElementById('node-ram-label').textContent = inputs.nodeRamGi + ' GiB';
     var providerText = PROVIDERS[inputs.provider] || '';
     if (STORAGE_CLASSES[inputs.provider]) {
-      providerText += ' OSC PVCs use storageClass "' + STORAGE_CLASSES[inputs.provider] + '" (via provider preset).';
+      providerText += ' The OSC and NATS volumes use the storage class "' + STORAGE_CLASSES[inputs.provider] + '".';
     }
+    providerText += STORAGE_NOTES[inputs.provider] || '';
     providerNote.textContent = providerText;
 
     // Logging controls: reveal endpoint/schema conditionally and show the

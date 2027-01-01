@@ -80,19 +80,24 @@
 
         <div class="code">
           <div class="code-head">
-            <span class="code-label">1 · Web-managed setup</span>
+            <span class="code-label">1 · Registry access and license</span>
             <button id="copy-ns" class="copy-btn"><span class="copy-label">Copy</span></button>
           </div>
           <pre class="code-body">kubectl create namespace imageengine
-
-kubectl create secret generic ie-kube-api-key -n imageengine \
-  --from-literal=KEY=<span class="ph">&lt;your-api-key&gt;</span>
 
 kubectl create secret docker-registry ie-kube-image-pull -n imageengine \
   --docker-server=https://docker.scientiamobile.com/v2/ \
   --docker-username=<span class="ph">&lt;your-email&gt;</span> \
   --docker-password=<span class="ph">&lt;your-api-key&gt;</span> \
-  --docker-email=<span class="ph">&lt;your-email&gt;</span></pre>
+  --docker-email=<span class="ph">&lt;your-email&gt;</span>
+
+# imageengine.jws: download it in the Control Panel,
+# under Subscription → License
+kubectl create secret generic ie-offline-license \
+  -n imageengine --from-file=license=./imageengine.jws \
+  --dry-run=client -o yaml |
+  kubectl -n imageengine apply --server-side \
+    --field-manager=imageengine-license -f -</pre>
         </div>
 
         <div class="code">
@@ -118,7 +123,8 @@ helm repo update</pre>
             <button class="tab" data-id="custom">Custom</button>
           </div>
           <pre class="code-body">helm install imageengine-kube imageengine/imageengine-kube \
-  -n imageengine --set provider=<span id="install-provider" class="code-value">aws</span></pre>
+  -n imageengine --set provider=<span id="install-provider" class="code-value">aws</span> \
+  --set controller.licenseSecret=ie-offline-license</pre>
         </div>
 
         <div class="callout">
@@ -230,25 +236,48 @@ helm repo update</pre>
         <p class="lede lede-sm">Every installation runs a Controller and a local NATS JetStream store. They distribute settings and purges independently of image requests.</p>
         <div class="grid-3 grid-tight">
           <div class="tile">
-            <div class="tile-title">Choose the configuration source</div>
-            <div class="tile-desc">The default <code>web-managed</code> mode follows the ImageEngine Control Panel. For local management, set <code>controller.mode</code> to <code>unmanaged</code> at first install and use a seed file, UI, REST API or MCP. The Controller saves the mode in NATS. Changing the Helm value later won’t switch it.</div>
+            <div class="tile-title">Start with your license</div>
+            <div class="tile-desc">ImageEngine delivers images only with a valid license. Put the license file into a Secret before you install. The check needs no connection to ImageEngine, and a renewal needs no restart.</div>
+          </div>
+          <div class="tile">
+            <div class="tile-title">Configure your engines</div>
+            <div class="tile-desc">An engine connects the hostname in your image URLs to the origin that has your images. Add engines in the web UI, with the REST API or MCP, or load them from a seed file. Your configuration stays in your cluster.</div>
           </div>
           <div class="tile">
             <div class="tile-title">Plan storage before installation</div>
-            <div class="tile-desc">One NATS node requests a 2 GiB volume by default. For redundancy, start with three NATS nodes and two Controller replicas. Each NATS node needs its own volume. Switching between one and three nodes in place is unsupported.</div>
+            <div class="tile-desc">One NATS node requests a 2 GiB volume by default, 4 GiB on Google Cloud. For redundancy, start with three NATS nodes and two Controller replicas. Each NATS node needs its own volume. Switching between one and three nodes in place is unsupported.</div>
+          </div>
+          <div class="tile">
+            <div class="tile-title">See what every component does</div>
+            <div class="tile-desc">Edge, Varnish, backend, fetcher, processor and origin cache report their version and health to the Controller. Its web UI shows them in one place, with the state of your purges.</div>
+          </div>
+          <div class="tile">
+            <div class="tile-title">Manage several deployments</div>
+            <div class="tile-desc">Install the separate <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-controller-global/README.md">global Controller chart</a> to configure and purge several clusters together. It also hands them the license.</div>
           </div>
           <div class="tile">
             <div class="tile-title">Add Apps when needed</div>
             <div class="tile-desc">Full and backend releases include an app worker. Deploy each App separately, register it with the Controller and enable it per engine. The Processor runs inline steps. The worker handles queued analysis and transforms.</div>
           </div>
         </div>
-        <p class="fine-print"><strong>Upgrading from 1.12?</strong> Review the <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/CONTROLLER.md#moving-from-an-earlier-chart-version">settings migration table</a> before rendering your values. Remove old image overrides, allow the Controller to reach the upstream services in web-managed mode and reserve room for one extra edge and backend pod during rollout. If you supply your own NATS auth Secret, include the <code>appworker</code> key wherever the backend runs.</p>
+        <div class="tile" style="margin-top: 20px;">
+          <div class="tile-title">Upgrading from 1.12?</div>
+          <div class="tile-desc">Read <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/CONTROLLER.md#moving-from-an-earlier-chart-version">Moving from an earlier chart version</a> first. It lists every removed setting. The main points:</div>
+          <div class="checklist" style="margin-top: 14px;">
+            <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>License first.</strong> Create its Secret before the upgrade. Without a valid license, image requests are answered with 403.</span></div>
+            <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>Engines are not carried over.</strong> Enter them in the Controller, or prepare a seed file for the upgrade.</span></div>
+            <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>About a minute of 503</strong> for images that Varnish does not have. To avoid it, install 1.13.0 as a second release in its own namespace, test it, and then move your DNS or CDN to it.</span></div>
+            <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>30 GiB of node disk for each Varnish pod.</strong> Its cache files now have a fixed size. Also leave room for one extra edge and backend pod during the rollout.</span></div>
+            <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>Originals and metadata need your permission.</strong> <code>/pass_true</code> and <code>/meta_true</code> in a URL do nothing until you allow them, for an engine or a path.</span></div>
+            <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>Your own NATS Secret</strong> needs a password for every component. Remove old image overrides: the components of this version belong together.</span></div>
+          </div>
+        </div>
         <div class="code" style="margin-top: 20px;">
           <div class="code-head"><span class="code-label">Check the example release and open the local operator UI</span></div>
           <pre class="code-body">kubectl -n imageengine exec deploy/imageengine-kube-controller -- ie-controller status
 kubectl -n imageengine port-forward deploy/imageengine-kube-controller 8080:8080</pre>
         </div>
-        <p class="fine-print">Open <code>http://localhost:8080/</code> while the port forward runs. Restrict who can exec or port-forward to this pod. The operator interfaces listen on loopback. To manage several deployments together, install the separate <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-controller-global/README.md">global Controller chart</a>.</p>
+        <p class="fine-print">Open <code>http://localhost:8080/</code> while the port forward runs. Restrict who can exec or port-forward to this pod. The operator interfaces listen on loopback only and have no login of their own.</p>
       </div>
 
       <div class="subsection">
@@ -273,7 +302,7 @@ kubectl -n imageengine port-forward deploy/imageengine-kube-controller 8080:8080
 
           <div class="tile">
             <div class="tile-title">Modern formats, automatically</div>
-            <div class="tile-desc">AVIF, HEIF and WebP served to every device that supports them.</div>
+            <div class="tile-desc">AVIF, JPEG XL and WebP for every browser that shows them. The content of the image decides which one fits best.</div>
           </div>
 
           <div class="tile">
@@ -286,6 +315,36 @@ kubectl -n imageengine port-forward deploy/imageengine-kube-controller 8080:8080
             <div class="tile-desc">Drop it in front of Cloudflare, CloudFront, Fastly, Akamai and the rest.</div>
           </div>
 
+          <div class="tile">
+            <div class="tile-title">ImageEngine Detail AI</div>
+            <div class="tile-desc">It mimics human vision: it finds the details that people would notice losing, such as text and fine texture, and gives each image the quality it needs to keep them. It runs on the CPU in your cluster.</div>
+          </div>
+
+          <div class="tile">
+            <div class="tile-title">Firewall and robots</div>
+            <div class="tile-desc">The edge checks every request with built-in WAF rules. For each kind of robot, such as AI trainers, choose what happens: allow, watch, change the image, or block.</div>
+          </div>
+
+          <div class="tile">
+            <div class="tile-title">Copyright and AI policy</div>
+            <div class="tile-desc">Write your copyright notice, creator and license link into your images. Tell AI systems whether they may use them, in the headers, in <span class="inline-code">robots.txt</span> and in the files.</div>
+          </div>
+
+          <div class="tile">
+            <div class="tile-title">Private originals</div>
+            <div class="tile-desc">Visitors get optimized images. The original file and its metadata, such as the place where a photo was taken, are available only where you allow it.</div>
+          </div>
+
+          <div class="tile">
+            <div class="tile-title">Keep your image URLs</div>
+            <div class="tile-desc">Serve the URLs of Cloudflare, Cloudinary, Adobe Scene7, ImageKit, Akamai, Fastly or imgix, and move to ImageEngine without changing your pages.</div>
+          </div>
+
+          <div class="tile">
+            <div class="tile-title">Air-gapped clusters</div>
+            <div class="tile-desc">The license check, the configuration and Detail AI work without an internet connection. Mirror the container images and load your engines from a file.</div>
+          </div>
+
         </div>
       </div>
     </div>
@@ -295,15 +354,15 @@ kubectl -n imageengine port-forward deploy/imageengine-kube-controller 8080:8080
     <div class="grid-3">
       <div class="prereq">
         <div class="prereq-title">Active trial or subscription</div>
-        <div class="prereq-desc">The web-managed Controller uses your API key. Unmanaged mode skips the configuration key. You still need access to the container images.</div>
+        <div class="prereq-desc">It gives you the two things you need: an API key, which is your password for the container registry, and the license file.</div>
       </div>
       <div class="prereq">
-        <div class="prereq-title">Secrets for the default install</div>
-        <div class="prereq-desc">Supply the API key and registry pull Secrets. The bootstrap Job creates missing NATS passwords and the origin credential key. Back up the credential key securely.</div>
+        <div class="prereq-title">Two Secrets</div>
+        <div class="prereq-desc">Create one for the registry and one for the license. The chart generates the others: the NATS passwords and the key for origin credentials. Back up that key securely.</div>
       </div>
       <div class="prereq">
         <div class="prereq-title">Helm 3 and Kubernetes 1.30+</div>
-        <div class="prereq-desc">Provide a storage class for NATS even on frontend-only installs. A default full install also needs four 10 GiB origin cache volumes.</div>
+        <div class="prereq-desc">NATS needs a storage class, even in a frontend-only install. A default full install also needs four 10 GiB origin cache volumes, and 30 GiB of node disk for each of three Varnish pods.</div>
       </div>
     </div>
   </div>
@@ -365,7 +424,7 @@ cosign verify --key cosign.pub \
       <div class="grid-3 grid-tight">
         <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/GETTING_STARTED.md" class="tile doc-card"><div class="tile-title">Getting started →</div><div class="tile-desc">The full first-deployment walkthrough, start to finish.</div></a>
         <a href="configurator.html" class="tile doc-card"><div class="tile-title">Sizing configurator →</div><div class="tile-desc">Generate a values-override.yaml sized for your traffic and catalog.</div></a>
-        <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/CONTROLLER.md" class="tile doc-card"><div class="tile-title">Controller →</div><div class="tile-desc">Modes, upgrades, NATS and credential backups.</div></a>
+        <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/CONTROLLER.md" class="tile doc-card"><div class="tile-title">Controller →</div><div class="tile-desc">License, engines, upgrades, NATS and credential backups.</div></a>
         <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/APPS.md" class="tile doc-card"><div class="tile-title">Apps →</div><div class="tile-desc">Deploy, register and enable Apps. Inspect uploads and monitor jobs.</div></a>
         <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/MONITORING.md" class="tile doc-card"><div class="tile-title">Monitoring →</div><div class="tile-desc">Scrape metrics and troubleshoot the delivery pipeline.</div></a>
         <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/TOPOLOGIES.md" class="tile doc-card"><div class="tile-title">Deployment topologies →</div><div class="tile-desc">Connect separate frontend and backend releases.</div></a>
@@ -431,13 +490,18 @@ cosign verify --key cosign.pub \
 
   function nsText() {
     return 'kubectl create namespace imageengine\n\n' +
-      'kubectl create secret generic ie-kube-api-key -n imageengine \\\n' +
-      '  --from-literal=KEY=<your-api-key>\n\n' +
       'kubectl create secret docker-registry ie-kube-image-pull -n imageengine \\\n' +
       '  --docker-server=https://docker.scientiamobile.com/v2/ \\\n' +
       '  --docker-username=<your-email> \\\n' +
       '  --docker-password=<your-api-key> \\\n' +
-      '  --docker-email=<your-email>';
+      '  --docker-email=<your-email>\n\n' +
+      '# imageengine.jws: download it in the Control Panel,\n' +
+      '# under Subscription → License\n' +
+      'kubectl create secret generic ie-offline-license \\\n' +
+      '  -n imageengine --from-file=license=./imageengine.jws \\\n' +
+      '  --dry-run=client -o yaml |\n' +
+      '  kubectl -n imageengine apply --server-side \\\n' +
+      '    --field-manager=imageengine-license -f -';
   }
 
   function repoText() {
@@ -446,7 +510,8 @@ cosign verify --key cosign.pub \
 
   function installText() {
     return 'helm install imageengine-kube imageengine/imageengine-kube \\\n' +
-      '  -n imageengine --set provider=' + current;
+      '  -n imageengine --set provider=' + current + ' \\\n' +
+      '  --set controller.licenseSecret=ie-offline-license';
   }
 
   function gpgText() {
