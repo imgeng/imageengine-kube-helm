@@ -4,7 +4,7 @@ ImageEngine Kube deploys the [ImageEngine](https://imageengine.io) image-optimiz
 
 **New in 1.10: Edge Warm Start.** A cache normally starts empty on every new server, so each deploy, scale-up or restart costs a dip in cache hit rate while it relearns. ImageEngine's edges size every image for the device asking for it, and to do that they learn each image's original dimensions. With Edge Warm Start, a new or restarted edge copies what the running edges already know before it takes traffic, so it serves the same cached variants from its first request; running edges keep sharing what they learn, so adding edges doesn't add cache misses either. In testing, a rolling deploy with Warm Start kept the cache hit rate steady where a deploy without it lost 18 points. It is opt-in in this release and planned to be on by default in a future one: see [How do I turn on Edge Warm Start?](docs/CUSTOMIZATIONS.md#how-do-i-turn-on-edge-warm-start).
 
-**New in 1.13: the ImageEngine Controller.** Every deployment now runs one Controller and its own NATS. The Controller is the only component that talks to the ImageEngine Control Panel and the only one that holds your API key; the edge, backend and cache take their configuration and purges from it, inside the cluster. It can also run **unmanaged**, configured through its own REST API, web UI or MCP endpoint, for air-gapped installs. Through the Controller you can also add **apps**: containers of your own that ImageEngine calls while it processes images, such as a watermark or a classifier (see [docs/APPS.md](docs/APPS.md)). Upgrading from an earlier version removes some component settings: see [docs/CONTROLLER.md](docs/CONTROLLER.md#moving-from-an-earlier-chart-version).
+**New in 1.13: the ImageEngine Controller.** Every deployment now runs one Controller and its own NATS. You configure your engines and their origins and purge images in its web UI, its REST API or its MCP endpoint, and the edge, backend and cache take all of that from it. Nothing leaves the cluster for it, so air-gapped installs work the same way. Through the Controller you can also add **apps**: containers of your own that ImageEngine calls while it processes images, such as a watermark or a classifier (see [docs/APPS.md](docs/APPS.md)). Upgrading from an earlier version removes some component settings, and you add your engines in the Controller: see [docs/CONTROLLER.md](docs/CONTROLLER.md#moving-from-an-earlier-chart-version).
 
 **New in 1.13: ImageEngine Detail AI.** ImageEngine Detail AI mimics human vision: it finds the details that people would notice losing, such as text and fine texture, and gives each image the quality it needs to keep them. Behind it is `ImageEngineNetCompV4-Nano-TextV2-Nano`, ImageEngine's own neural network: 1.9 million parameters in at most 8 MB, small enough to run on the CPUs of your own cluster, without a GPU or internet access. It is part of the processor and on by default. See [docs/SIZING.md](docs/SIZING.md#imageengine-detail-ai) for what it costs and how to tune it.
 
@@ -12,9 +12,9 @@ ImageEngine Kube runs on both **arm64** and **x86-64** nodes. arm64 is recommend
 
 The chart is published to the Helm repository at `https://kube.imageengine.io`. Source and issue tracking live at [`imgeng/imageengine-kube-helm`](https://github.com/imgeng/imageengine-kube-helm) on GitHub.
 
-> **Active trial or subscription required.** This web-managed quick start uses an ImageEngine API key for the Controller's access to origin configs, engine settings and purges and for pulling the chart's container images from `docker.scientiamobile.com`. See [imageengine.io](https://imageengine.io) to get your key.
+> **Active trial or subscription required.** The chart's container images are pulled from `docker.scientiamobile.com` with your ImageEngine API key. See [imageengine.io](https://imageengine.io) to get your key.
 
-The pinned images predate licensing. For enforcing images, sign in to the [Control Panel](https://control.imageengine.io/) and choose **Subscription → License → Download License**. [Install and rotate `imageengine.jws`](docs/CONTROLLER.md#offline-licensing) separately from the API key. Set `controller.licenseSecret` to the **name** of the existing Secret with key `license`, never the token itself.
+The pinned images predate licensing. For enforcing images, sign in to the [Control Panel](https://control.imageengine.io/) and choose **Subscription → License → Download License**. [Install and rotate `imageengine.jws`](docs/CONTROLLER.md#offline-licensing) separately from the registry credentials. Set `controller.licenseSecret` to the **name** of the existing Secret with key `license`, never the token itself.
 
 For anything beyond the quick-start below, see the docs linked in [Where to next](#where-to-next) at the bottom of this page.
 
@@ -26,12 +26,9 @@ For anything beyond the quick-start below, see the docs linked in [Where to next
    helm repo update
    ```
 
-2. **Create the namespace and the two required secrets** (the chart does not create the secrets for you — they must exist in the install namespace before `helm install`):
+2. **Create the namespace and the image pull secret** (the chart does not create it for you — it must exist in the install namespace before `helm install`):
    ```bash
    kubectl create namespace imageengine
-
-   kubectl create secret generic ie-kube-api-key -n imageengine \
-     --from-literal=KEY=<your-api-key>
 
    kubectl create secret docker-registry ie-kube-image-pull -n imageengine \
      --docker-server=https://docker.scientiamobile.com/v2/ \
@@ -39,7 +36,7 @@ For anything beyond the quick-start below, see the docs linked in [Where to next
      --docker-password=<your-api-key> \
      --docker-email=<your-email>
    ```
-   You need an **active** ImageEngine Kube trial or subscription to create the API key. The chart generates its own internal secrets (NATS passwords, the origin-credential key) during the install.
+   The password is your ImageEngine API key. You need an **active** ImageEngine Kube trial or subscription to create it. The chart generates its own internal secrets (NATS passwords, the origin-credential key) during the install.
 
 3. **Write a minimal `imageengine-values.yaml`** — on a cloud provider this exposes the edge via a public LoadBalancer:
    ```yaml
@@ -64,7 +61,22 @@ For anything beyond the quick-start below, see the docs linked in [Where to next
    kubectl get svc -n imageengine -l 'app=imageengine-kube,tier=edge'
    ```
 
-For the full step-by-step including a smoke-test `curl`, see [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md).
+6. **Add your first engine** — a new install has none. Open the Controller's web UI:
+   ```bash
+   kubectl port-forward -n imageengine deploy/imageengine-kube-controller 8080:8080
+   ```
+   Go to `http://localhost:8080`, choose **Engines → New engine**, and enter the hostname that your image URLs will use (such as `images.example.com`) and the URL of your origin (such as `https://origin.example.com/`).
+
+   To install with your engines already in place, use a [seed file](docs/CONTROLLER.md#seed-file-and-air-gapped-installs) instead.
+
+7. **Request an image** — use the address from step 5 and the hostname of your engine:
+   ```bash
+   curl -sS -o /dev/null -D - -H "Host: images.example.com" \
+     "http://<edge-address>/path/to/your/image.jpg?imgeng=/w_100"
+   ```
+   When it works, point the DNS of the hostname at the edge.
+
+For the full step-by-step, see [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md).
 
 ## Verifying the chart signature (optional)
 
@@ -141,7 +153,7 @@ To pin a specific chart version: `helm upgrade ... --version 1.2.3 -f imageengin
 - [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) — Kubernetes version, CPU architecture (arm64 / x86-64), storage, network, and compute minimums.
 - [docs/SIZING.md](docs/SIZING.md) — recommended footprints for low / medium / high traffic, and what Detail AI needs.
 - [docs/CUSTOMIZATIONS.md](docs/CUSTOMIZATIONS.md) — Edge Warm Start, replicas, autoscaling, ingress, Gateway API, TLS, HTTP/3, OSC sizing, Varnish tuning, OpenTelemetry tracing, and the rest.
-- [docs/CONTROLLER.md](docs/CONTROLLER.md) — the Controller and NATS: modes, reaching the REST API / web UI / MCP endpoint, unmanaged (air-gapped) installs, the generated Secrets, and upgrading from earlier versions.
+- [docs/CONTROLLER.md](docs/CONTROLLER.md) — the Controller and NATS: reaching the REST API / web UI / MCP endpoint, seed files and air-gapped installs, the license, the generated Secrets, and upgrading from earlier versions.
 - [docs/APPS.md](docs/APPS.md) — apps: your own containers that ImageEngine calls while it processes images (a watermark, a background remover, a classifier). Deploying, registering and enabling one, URL directives, uploads, time limits and network policies.
 - [docs/TOPOLOGIES.md](docs/TOPOLOGIES.md) — running the full pipeline (default) vs. splitting it into frontend-only / backend-only tiers across clusters or regions.
 - [docs/MONITORING.md](docs/MONITORING.md) — scraping the Prometheus metrics, what to watch, example dashboard and alerts.

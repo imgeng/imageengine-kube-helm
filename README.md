@@ -12,22 +12,19 @@ Pages, and a copy of the index is also reachable at
 
 The pinned images predate runtime licensing. Enforcing images require a
 [signed `imageengine.jws`](charts/imageengine-kube/docs/CONTROLLER.md#offline-licensing)
-separate from the API key below. For upgrades, verify the license on the
+separate from the registry credentials below. For upgrades, verify the license on the
 Controller before rolling out the enforcing backend and edge.
 
 ```bash
 helm repo add imageengine https://kube.imageengine.io
 helm repo update
 
-# Everything lives in its own namespace. Create it up front so the secrets
-# below land in the same place the chart installs into.
+# Everything lives in its own namespace. Create it up front so the secret
+# below lands in the same place the chart installs into.
 kubectl create namespace imageengine
 
-# Create the two required secrets — the chart does NOT create these for you,
-# and `helm install` will fail without them.
-kubectl create secret generic ie-kube-api-key -n imageengine \
-  --from-literal=KEY=<your-api-key>
-
+# Create the required secret for pulling the images — the chart does NOT create
+# it for you, and the pods can't start without it.
 kubectl create secret docker-registry ie-kube-image-pull -n imageengine \
   --docker-server=https://docker.scientiamobile.com/v2/ \
   --docker-username=<your-email> \
@@ -40,11 +37,13 @@ helm install imageengine-kube imageengine/imageengine-kube \
 ```
 
 > An active ImageEngine Kube trial or subscription is required — the chart
-> pulls images from `docker.scientiamobile.com` using your API key and
-> authenticates to the ImageEngine control plane with the same key. Sign up at
-> [imageengine.io](https://imageengine.io). See the chart's
-> [Quick start](charts/imageengine-kube/README.md#quick-start) for full details
-> on the required secrets and a minimal values file.
+> pulls images from `docker.scientiamobile.com` using your ImageEngine API key.
+> Sign up at [imageengine.io](https://imageengine.io).
+
+A new install has no engines. Add the first one in the web UI of its
+Controller; the chart's
+[Quick start](charts/imageengine-kube/README.md#quick-start) shows how, with a
+minimal values file.
 
 The repository also publishes **`imageengine/imageengine-controller-global`**, a
 global Controller that configures many ImageEngine Kube clusters from one place;

@@ -118,10 +118,9 @@ spec:
 ---
 # Source: imageengine-kube/templates/controller-networkpolicy.yaml
 # The Controller's egress: DNS, this release's NATS, the OTLP collector when
-# tracing is on, in web-managed mode the emitter and the ImageEngine API, and
-# where a backend runs its direct API (Try directives) and the apps, for their
-# manifest and logo and an operator's tests (egress.apps). In unmanaged mode it has no route out of the cluster for
-# configuration.
+# tracing is on, egress.to where set, and where a backend runs its direct API
+# (Try directives) and the apps, for their manifest and logo and an operator's
+# tests (egress.apps).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -154,12 +153,6 @@ spec:
           protocol: TCP
     - ports:
         - port: 4317
-          protocol: TCP
-    - to:
-        - ipBlock:
-            cidr: 0.0.0.0/0
-      ports:
-        - port: 443
           protocol: TCP
     # Try directives: uploads to this release's backend direct API.
     - to:
@@ -1045,9 +1038,7 @@ spec:
 # The ImageEngine Controller (docs/CONTROLLER.md): the one place this
 # deployment's configuration comes from. It holds every engine's settings,
 # origin configuration and purges in NATS, where the edge, the backend and
-# the object storage cache read them. In web-managed mode it is the only pod
-# that talks to the emitter and the ImageEngine API, and the only pod that
-# receives the API key.
+# the object storage cache read them.
 #
 # Listeners:
 #   127.0.0.1:8080  REST API, web UI, MCP endpoint and log level. Loopback
@@ -1173,8 +1164,9 @@ spec:
               value: "http://t-imageengine-kube-backend-direct.ie.svc:9190/api/v1/app-credentials"
             - name: IE_CONTROLLER_TOPOLOGY
               value: "full"
+            
             - name: IE_CONTROLLER_MODE
-              value: "web-managed"
+              value: "unmanaged"
             # Operator interfaces.
             - name: IE_CONTROLLER_REST_ENABLED
               value: "true"
@@ -1184,37 +1176,7 @@ spec:
               value: "true"
             - name: IE_CONTROLLER_MCP_READ_ONLY
               value: "false"
-            # Web-managed: the emitter and the ImageEngine API, with the
-            # installation's API key. No other pod receives these.
-            
-            - name: IE_CONTROLLER_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: ie-kube-api-key
-                  key: KEY
-            
-            - name: IE_CONTROLLER_EMITTER_KEY
-              value: "api-key:$(IE_CONTROLLER_API_KEY)"
-            
-            - name: IE_CONTROLLER_EMITTER_SERVER
-              value: "wss://emitter.eleven45.net:443"
-            
-            - name: IE_CONTROLLER_EMITTER_SETTINGS_CHANNEL
-              value: "production/imageengine/frontend/settings"
-            
-            - name: IE_CONTROLLER_EMITTER_ORIGINCONF_CHANNEL
-              value: "production/imageengine/origin-conf/changes"
-            
-            - name: IE_CONTROLLER_EMITTER_DELIVERY_PURGE_CHANNEL
-              value: "production/imageengine/frontend/purge"
-            
-            - name: IE_CONTROLLER_EMITTER_OBJECT_PURGE_CHANNEL
-              value: "production/imageengine/origin-cache/purge"
-            
-            - name: IE_CONTROLLER_API_URL
-              value: "https://control-api.imageengine.io"
-            # The full reload (web-managed), and in every mode how often the
-            # Controller re-reads the credential keys and re-encrypts.
+            # How often the Controller re-reads the credential keys and re-encrypts.
             
             - name: IE_CONTROLLER_RELOAD_INTERVAL
               value: "300s"

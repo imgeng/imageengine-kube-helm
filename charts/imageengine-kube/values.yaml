@@ -227,15 +227,6 @@ priorityClass:
   varnishClassName: "imageengine-varnish-high"
   varnishValue: 900000
 
-imageengine:
-  # Where a web-managed Controller (controller.mode) takes the configuration
-  # you manage in the ImageEngine Control Panel: the emitter broker, which
-  # pushes changes and purges, and the ImageEngine API, which the Controller
-  # reloads in full every controller.reloadInterval. Only the Controller
-  # connects to them; keep the defaults. Unused in unmanaged mode.
-  emitterServer: "wss://emitter.eleven45.net:443"
-  imageEngineApiUrl: "https://control-api.imageengine.io"
-
 # Per-component Sentry DSNs, injected as each component's *_SENTRY_DSN. Set here
 # they are inlined in the manifest; to keep a DSN out of the values instead, set
 # the component's own *_SENTRY_DSN under <component>.env as a secretKeyRef map
@@ -269,12 +260,7 @@ secrets:
 # configMapKeyRef and fieldRef work the same way. The chart references Secrets by
 # name only — create them in the install namespace yourself. See CUSTOMIZATIONS.md.
 # Defining one of these variables also suppresses the chart's own definition of it,
-# so there is no duplicate env var. Note that overriding the Controller's API key
-# (IE_CONTROLLER_API_KEY under controller.env) means you must also set
-# IE_CONTROLLER_EMITTER_KEY: the chart's default for it interpolates the API key,
-# which Kubernetes can only resolve from a variable defined earlier in the
-# container, so the chart omits it rather than emit a reference that would never
-# resolve. See CUSTOMIZATIONS.md.
+# so there is no duplicate env var. See CUSTOMIZATIONS.md.
 
 # Deployment identity — labels stamped on every structured log record and trace
 # span (mapped to ECS service.* / cloud.* / host.*). Friendly camelCase keys; the
@@ -458,25 +444,14 @@ clientIP:
 # reach them with:
 #   kubectl port-forward deploy/<release fullname>-controller 8080:8080
 controller:
-  # web-managed: configuration comes from the ImageEngine Control Panel, through
-  #              the emitter and the ImageEngine API (imageengine: above), with
-  #              the ie-kube-api-key Secret. The local interfaces show it
-  #              read-only, and can add side-loaded apps and purge.
-  # unmanaged:   you configure the deployment through the REST API, web UI or
-  #              MCP endpoint, or a seed file. No connection leaves the cluster
-  #              for configuration (air-gapped installs).
-  # This is the mode at first start; after that the Controller keeps the mode
-  # it has stored, so changing it here does not switch an existing install.
-  mode: web-managed
   # One replica with single-node NATS; 2 recommended with nats.replicas: 3.
   # Replicas share the work through a lease in NATS.
   replicaCount: 1
   minReadySeconds: 0
   image:
     repository: docker.scientiamobile.com/iekube/imageengine-controller.server
-  # The operator interfaces. Each can be turned off. With the REST API off, an
-  # unmanaged Controller cannot be changed until it is turned on again, and a
-  # web-managed one accepts no side-loaded apps.
+  # The operator interfaces. Each can be turned off. With the REST API off, the
+  # Controller cannot be changed until it is turned on again.
   interfaces:
     rest:
       enabled: true
@@ -488,18 +463,9 @@ controller:
       # something (configuration writes, app registration, purges), so an
       # agent can inspect the deployment without altering it.
       readOnly: false
-  # Web-managed: how often the Controller reloads every engine's settings and
-  # origin configuration in full, which repairs a missed push (Go duration).
-  # In every mode, also how often it re-reads the credential keys and
-  # re-encrypts the stored origin credentials under the newest one.
+  # How often the Controller re-reads the credential keys and re-encrypts the
+  # stored origin credentials under the newest one (Go duration).
   reloadInterval: 300s
-  # Web-managed: the emitter channels. Keep the defaults.
-  emitter:
-    channels:
-      settings: production/imageengine/frontend/settings
-      originConf: production/imageengine/origin-conf/changes
-      deliveryPurge: production/imageengine/frontend/purge
-      objectPurge: production/imageengine/origin-cache/purge
   # Optional seed file: an existing ConfigMap in the release namespace holding
   # an export document under `key`. The Controller reads it at first start,
   # when its store is empty, so a new cluster can be configured from a file
@@ -512,7 +478,7 @@ controller:
   # it every 60s. Empty selects no file, not unlicensed operation. Never put
   # the token in values. See docs/CONTROLLER.md, "Offline licensing".
   licenseSecret: ""
-  # Unmanaged: existing Secrets that origin credentials may reference instead
+  # Existing Secrets that origin credentials may reference instead
   # of holding a value, so a seed file holds no secrets. Each is mounted into
   # the Controller only, at /etc/imageengine/origin-credential-secrets/<name>.
   originCredentialSecrets: []
@@ -564,10 +530,10 @@ controller:
   #            listener (8081), and only the peers in metricsFrom the metrics
   #            port. kubectl port-forward is not affected.
   #   egress.enabled: the Controller may connect only to DNS, this release's
-  #            NATS, your OTLP collector (with otel.enabled), in web-managed
-  #            mode `egress.to` on `egress.ports`, and where a backend runs
-  #            its direct API (9190, for Try directives) and `egress.apps`. Use it with a default-deny egress posture; see
-  #            docs/CONTROLLER.md.
+  #            NATS, your OTLP collector (with otel.enabled), `egress.to` on
+  #            `egress.ports` where set, and where a backend runs its direct
+  #            API (9190, for Try directives) and `egress.apps`. Use it with a
+  #            default-deny egress posture; see docs/CONTROLLER.md.
   networkPolicy:
     enabled: false
     metricsFrom: []
@@ -576,10 +542,9 @@ controller:
     #       kubernetes.io/metadata.name: monitoring
     egress:
       enabled: false
-      # Where the emitter and the ImageEngine API are (web-managed only).
-      to:
-        - ipBlock:
-            cidr: 0.0.0.0/0
+      # Other destinations of the Controller (NetworkPolicy peers), on these
+      # ports. Empty: none.
+      to: []
       ports: [443]
       # Where a backend runs: the apps. The Controller fetches the manifest and
       # the logo of an app from it, and runs an operator's test
@@ -619,7 +584,7 @@ nats:
   image:
     repository: docker.scientiamobile.com/iekube/nats
   persistence:
-    # Without persistence the store is an emptyDir: an unmanaged Controller
+    # Without persistence the store is an emptyDir: the Controller
     # then loses its configuration whenever the NATS pod is replaced.
     enabled: true
     storageClass: ""             # Leave empty to use the provider preset, or specify explicitly

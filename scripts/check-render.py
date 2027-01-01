@@ -417,18 +417,18 @@ def main():
             if not want and "imagePullSecrets" in spec:
                 problem("%s: imagePullSecrets must be omitted" % name)
 
-        # Only the Controller has the API key, the emitter or the API URL.
-        if not is_controller:
-            for env_name, secret, key in secret_refs(spec):
-                if secret == "ie-kube-api-key":
-                    problem("%s gets the API key (%s)" % (name, env_name))
-            for c in containers(spec):
-                for e in env_of(c):
-                    n = e["name"]
-                    if "EMITTER" in n or n.endswith("_API_KEY") or n.endswith("_API_URL") or "COREAPI" in n:
-                        problem("%s has %s; only the Controller may" % (name, n))
-            if "ie-kube-api-key" in secret_volumes(spec):
-                problem("%s mounts the API key" % name)
+        # Configuration comes from the Controller's own store: no pod gets the
+        # API key, the emitter or the API URL.
+        for env_name, secret, key in secret_refs(spec):
+            if secret == "ie-kube-api-key":
+                problem("%s gets the API key (%s)" % (name, env_name))
+        for c in containers(spec):
+            for e in env_of(c):
+                n = e["name"]
+                if "EMITTER" in n or n.endswith("_API_KEY") or n.endswith("_API_URL") or "COREAPI" in n:
+                    problem("%s has %s" % (name, n))
+        if "ie-kube-api-key" in secret_volumes(spec):
+            problem("%s mounts the API key" % name)
 
         # The credential-key Secret, and the mounted keys of apps: the
         # Controller, the backend and the app worker only.
@@ -458,7 +458,7 @@ def main():
             if own_env.get(prefix + "_APP_CREDENTIALS_URL") != want:
                 problem("%s: %s_APP_CREDENTIALS_URL is %r, want %r" % (name, prefix, own_env.get(prefix + "_APP_CREDENTIALS_URL"), want))
             app_keys = names.get(mounts.get(own_env.get(prefix + "_APP_CREDENTIALS_DIR")))
-            if app_keys != ("my-app-keys" if args.set == "unmanaged" else None):
+            if app_keys != ("my-app-keys" if args.set == "seed-file" else None):
                 problem("%s: mounts the keys of apps from %r" % (name, app_keys))
             for v in spec.get("volumes") or []:
                 if v["name"] == "app-credentials" and v["secret"].get("optional") is not True:

@@ -311,8 +311,9 @@ spec:
               value: /etc/imageengine/credential-keys
             - name: IE_CONTROLLER_LICENSE_FILE
               value: /etc/imageengine/license/license
+            
             - name: IE_CONTROLLER_MODE
-              value: "web-managed"
+              value: "unmanaged"
             # Operator interfaces.
             - name: IE_CONTROLLER_REST_ENABLED
               value: "true"
@@ -322,37 +323,7 @@ spec:
               value: "true"
             - name: IE_CONTROLLER_MCP_READ_ONLY
               value: "false"
-            # Web-managed: the emitter and the ImageEngine API, with the
-            # installation's API key.
-            
-            - name: IE_CONTROLLER_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: ie-kube-api-key
-                  key: KEY
-            
-            - name: IE_CONTROLLER_EMITTER_KEY
-              value: "api-key:$(IE_CONTROLLER_API_KEY)"
-            
-            - name: IE_CONTROLLER_EMITTER_SERVER
-              value: "wss://emitter.eleven45.net:443"
-            
-            - name: IE_CONTROLLER_EMITTER_SETTINGS_CHANNEL
-              value: "production/imageengine/frontend/settings"
-            
-            - name: IE_CONTROLLER_EMITTER_ORIGINCONF_CHANNEL
-              value: "production/imageengine/origin-conf/changes"
-            
-            - name: IE_CONTROLLER_EMITTER_DELIVERY_PURGE_CHANNEL
-              value: "production/imageengine/frontend/purge"
-            
-            - name: IE_CONTROLLER_EMITTER_OBJECT_PURGE_CHANNEL
-              value: "production/imageengine/origin-cache/purge"
-            
-            - name: IE_CONTROLLER_API_URL
-              value: "https://control-api.imageengine.io"
-            # The full reload (web-managed), and in every mode how often the
-            # Controller re-reads the credential keys and re-encrypts.
+            # How often the Controller re-reads the credential keys and re-encrypts.
             
             - name: IE_CONTROLLER_RELOAD_INTERVAL
               value: "300s"

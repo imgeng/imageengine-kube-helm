@@ -386,12 +386,12 @@ Usage: {{ include "imageengine.identityEnv" $ | nindent 12 }}
 
 {{/*
 Emit a single env var whose value must track ONE chart-level source of truth
-(identity.environment, imageengine.emitterServer, objectStorageCache.storagePath)
+(identity.environment, controller.reloadInterval, objectStorageCache.storagePath)
 resolved at template time — the correct replacement for the values.yaml YAML
 anchors that used to freeze these. Skipped when the component's own env map
 already defines the key, so an explicit per-component override still wins with no
 duplicate key.
-Usage: {{ include "imageengine.derivedEnv" (dict "name" "IE_CONTROLLER_EMITTER_SERVER" "value" $.Values.imageengine.emitterServer "env" $.Values.controller.env) | nindent 12 }}
+Usage: {{ include "imageengine.derivedEnv" (dict "name" "IE_CONTROLLER_RELOAD_INTERVAL" "value" $.Values.controller.reloadInterval "env" $.Values.controller.env) | nindent 12 }}
 */}}
 {{- define "imageengine.derivedEnv" -}}
 {{- if not (hasKey (default (dict) .env) .name) }}
@@ -417,7 +417,7 @@ Emit a built-in env var sourced from one of the chart's own Secrets. Skipped whe
 the component's env map already defines the key, so an operator who keeps the
 value in a differently-named Secret (or supplies it some other way) gets their
 definition instead of a duplicate name.
-Usage: {{ include "imageengine.secretEnv" (dict "name" "IE_CONTROLLER_API_KEY" "secret" "ie-kube-api-key" "key" "KEY" "env" $.Values.controller.env) | nindent 12 }}
+Usage: {{ include "imageengine.secretEnv" (dict "name" "IE_ORIGINFETCHER_AWS_ACCESS_KEY_ID" "secret" "ie-kube-fetcher" "key" "AWS_KEY" "optional" true "env" $.Values.fetcher.env) | nindent 12 }}
 */}}
 {{- define "imageengine.secretEnv" -}}
 {{- if not (hasKey (default (dict) .env) .name) }}
@@ -449,55 +449,55 @@ its old default; imageengine.keptEnv leaves every one of them out of the pod.
 {{- define "imageengine.removedEnv" -}}
 keys:
   edge:
-    EDGE_UAS_SOURCE: ["api", seed]
-    EDGE_UAS_FILE_1: ["", seed]
-    EDGE_UAS_FILE_2: ["", seed]
-    EDGE_UAS_REFRESH_INTERVAL: ["300s", reload]
-    EDGE_ORIGIN_CONF_SOURCE: ["api", seed]
-    EDGE_ORIGIN_CONF_FILE_1: ["", seed]
-    EDGE_ORIGIN_CONF_FILE_2: ["", seed]
-    EDGE_ORIGIN_CONF_REFRESH_INTERVAL: ["", reload]
-    EDGE_API_KEY: ["", apikey]
-    EDGE_API_URL: ["", apiurl]
+    EDGE_UAS_SOURCE: ["api", engines]
+    EDGE_UAS_FILE_1: ["", engines]
+    EDGE_UAS_FILE_2: ["", engines]
+    EDGE_UAS_REFRESH_INTERVAL: ["300s", engines]
+    EDGE_ORIGIN_CONF_SOURCE: ["api", engines]
+    EDGE_ORIGIN_CONF_FILE_1: ["", engines]
+    EDGE_ORIGIN_CONF_FILE_2: ["", engines]
+    EDGE_ORIGIN_CONF_REFRESH_INTERVAL: ["", engines]
+    EDGE_API_KEY: ["", engines]
+    EDGE_API_URL: ["", engines]
     EDGE_API_TIMEOUT: ["", gone]
     EDGE_API_MAX_RETRIES: ["", gone]
-    EDGE_COREAPI_CLIENT_ID: ["", coreapi]
-    EDGE_COREAPI_CLIENT_SECRET: ["", coreapi]
-    EDGE_COREAPI_HOST: ["", coreapi]
+    EDGE_COREAPI_CLIENT_ID: ["", engines]
+    EDGE_COREAPI_CLIENT_SECRET: ["", engines]
+    EDGE_COREAPI_HOST: ["", engines]
     EDGE_COREAPI_SCOPE: ["", gone]
-    CORE_API_HOST: ["", coreapi]
-    EDGE_EMITTER_SERVER: ["", emitterserver]
-    EDGE_EMITTER_SERVER_KEY: ["", emitter]
-    EDGE_EMITTER_BAN_KEY: ["", emitter]
-    EDGE_EMITTER_ORIGINCONF_KEY: ["", emitter]
-    EDGE_EMITTER_CHANNEL: ["production/imageengine/frontend/settings", emitter]
-    EDGE_EMITTER_BAN_CHANNEL: ["production/imageengine/frontend/purge", emitter]
-    EDGE_EMITTER_ORIGINCONF_CHANNEL: ["production/imageengine/origin-conf/changes", emitter]
-    AWS_ACCESS_KEY_ID: ["", s3]
-    AWS_SECRET_ACCESS_KEY: ["", s3]
+    CORE_API_HOST: ["", engines]
+    EDGE_EMITTER_SERVER: ["", engines]
+    EDGE_EMITTER_SERVER_KEY: ["", engines]
+    EDGE_EMITTER_BAN_KEY: ["", engines]
+    EDGE_EMITTER_ORIGINCONF_KEY: ["", engines]
+    EDGE_EMITTER_CHANNEL: ["production/imageengine/frontend/settings", engines]
+    EDGE_EMITTER_BAN_CHANNEL: ["production/imageengine/frontend/purge", engines]
+    EDGE_EMITTER_ORIGINCONF_CHANNEL: ["production/imageengine/origin-conf/changes", engines]
+    AWS_ACCESS_KEY_ID: ["", engines]
+    AWS_SECRET_ACCESS_KEY: ["", engines]
   backend:
-    IE_BACKEND_IMAGEENGINE_API_KEY: ["", apikey]
-    IE_BACKEND_IMAGEENGINE_API_URL: ["", apiurl]
+    IE_BACKEND_IMAGEENGINE_API_KEY: ["", engines]
+    IE_BACKEND_IMAGEENGINE_API_URL: ["", engines]
     IE_BACKEND_IMAGEENGINE_API_TIMEOUT: ["10s", gone]
-    IE_BACKEND_ORIGINCONFFILE_USE_API: ["true", seed]
-    IE_BACKEND_ORIGINCONFFILE_1: ["", seed]
-    IE_BACKEND_ORIGINCONFFILE_2: ["", seed]
-    IE_BACKEND_AWS_ACCESS_KEY_ID: ["", s3]
-    IE_BACKEND_AWS_SECRET_ACCESS_KEY: ["", s3]
-    COREDATA_REFRESH_INTERVAL: ["300s", reload]
+    IE_BACKEND_ORIGINCONFFILE_USE_API: ["true", engines]
+    IE_BACKEND_ORIGINCONFFILE_1: ["", engines]
+    IE_BACKEND_ORIGINCONFFILE_2: ["", engines]
+    IE_BACKEND_AWS_ACCESS_KEY_ID: ["", engines]
+    IE_BACKEND_AWS_SECRET_ACCESS_KEY: ["", engines]
+    COREDATA_REFRESH_INTERVAL: ["300s", engines]
     COREDATA_CACHESIZE: ["", gone]
-    IE_BACKEND_COREAPI_CLIENT_ID: ["", coreapi]
-    IE_BACKEND_COREAPI_CLIENT_SECRET: ["", coreapi]
-    CORE_API_HOST: ["", coreapi]
-    ORIGINCONF_EMITTER_SERVER: ["", emitterserver]
+    IE_BACKEND_COREAPI_CLIENT_ID: ["", engines]
+    IE_BACKEND_COREAPI_CLIENT_SECRET: ["", engines]
+    CORE_API_HOST: ["", engines]
+    ORIGINCONF_EMITTER_SERVER: ["", engines]
     ORIGINCONF_EMITTER_SERVER_ENABLE: ["true", gone]
-    ORIGINCONF_EMITTER_CHANNEL: ["production/imageengine/origin-conf/changes", emitter]
-    ORIGINCONF_EMITTER_CHANNEL_KEY: ["", emitter]
+    ORIGINCONF_EMITTER_CHANNEL: ["production/imageengine/origin-conf/changes", engines]
+    ORIGINCONF_EMITTER_CHANNEL_KEY: ["", engines]
   objectStorageCache:
-    IE_KUBE_API_KEY_RAW: ["", apikey]
-    OSC_EMITTER_SERVER: ["", emitterserver]
-    OSC_EMITTER_CHANNEL: ["production/imageengine/origin-cache/purge", emitter]
-    OSC_EMITTER_CHANNEL_KEY: ["", emitter]
+    IE_KUBE_API_KEY_RAW: ["", engines]
+    OSC_EMITTER_SERVER: ["", engines]
+    OSC_EMITTER_CHANNEL: ["production/imageengine/origin-cache/purge", engines]
+    OSC_EMITTER_CHANNEL_KEY: ["", engines]
     OSC_EMITTER_RESULT_CHANNEL: ["production/imageengine/origin-cache/purge-result", gone]
     OSC_EMITTER_RESULT_CHANNEL_KEY: ["", gone]
     HOST: ["", gone]

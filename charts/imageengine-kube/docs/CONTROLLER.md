@@ -7,15 +7,15 @@ rules, origin configuration and origin credentials, and purges.
 The Controller keeps this configuration in the deployment's own **NATS**
 server, in JetStream key-value buckets on a persistent volume. The edge, the
 backend and the object storage cache read it from NATS and see each change
-within moments. No other component talks to anything outside the cluster for
-configuration, and no other component receives your API key.
+within moments. Nothing talks to anything outside the cluster for
+configuration.
 
 ```
-  ImageEngine Control Panel           your operators
-  (web-managed mode only)             (kubectl port-forward)
-          |                                   |
-          | emitter + ImageEngine API         | REST API, web UI, MCP
-          v                                   v  (127.0.0.1:8080 in the pod)
+                 your operators
+            (kubectl port-forward)
+                       |
+                       | REST API, web UI, MCP
+                       v  (127.0.0.1:8080 in the pod)
      +--------------------------------------------+
      |              Controller                    |
      +--------------------------------------------+
@@ -33,17 +33,18 @@ Both are always installed, in every topology. A frontend-only and a
 backend-only install each have their own Controller and NATS. Each reads only
 its own.
 
-## Modes
+## Configuring your engines
 
-| `controller.mode` | Where the configuration comes from |
-|---|---|
-| `web-managed` (default) | The ImageEngine Control Panel, as before this chart version. The Controller reads it through the ImageEngine API and receives changes and purges from the emitter, using the `ie-kube-api-key` Secret. Its own interfaces show the configuration read-only; they can still purge. |
-| `unmanaged` | You. Configure engines through the Controller's REST API, web UI or MCP endpoint, or load a seed file at first install. Nothing leaves the cluster for configuration, so this mode suits air-gapped installs. |
+A new deployment has no engines. Add them in one of these ways:
 
-The mode applies at **first start**. The Controller then stores its mode in
-NATS, and changing `controller.mode` later has no effect on a running
-deployment. Switching a deployment between modes is an operation of the
-Controller, not of the chart; see the Controller's documentation.
+- **Web UI:** choose **Engines → New engine**. [Getting started](GETTING_STARTED.md#step-6--add-your-first-engine)
+  shows it step by step.
+- **REST API or MCP endpoint,** for scripts and agents. See
+  [Reaching the operator interfaces](#reaching-the-operator-interfaces).
+- **Import:** load the export of another Controller in the web UI (**Export and
+  import**) or through the REST API.
+- **Seed file,** to install with your engines already in place. See
+  [Seed file and air-gapped installs](#seed-file-and-air-gapped-installs).
 
 A deployment can also be managed by a **global Controller**, which configures
 many clusters from one place. See the
@@ -51,10 +52,9 @@ many clusters from one place. See the
 
 ## Offline licensing
 
-The signed offline license is separate from the registry password and the
-web-managed API key. The chart supplies the wiring; the images pinned here
-predate runtime licensing. Use the following procedure with license-aware
-Controller, backend and edge images that trust the signer of your license.
+The signed offline license is separate from the registry password. The chart
+supplies the wiring; the images pinned here predate runtime licensing. Use the
+following procedure with license-aware Controller, backend and edge images that trust the signer of your license.
 
 ### Download and install
 
@@ -65,10 +65,9 @@ again returns the same file and does not extend its term. The panel shows
 what was issued, not what is installed. Keep the file out of Git, Helm values,
 logs and command-line arguments.
 
-For `web-managed` or `unmanaged` installations, create a dedicated, mutable
-Secret in the release namespace from the unmodified file. For an air-gapped
-installation, transfer it securely to your administration machine first.
-Use this command for both initial installation and rotation:
+Create a dedicated, mutable Secret in the release namespace from the
+unmodified file. For an air-gapped installation, transfer it securely to your
+administration machine first. Use this command for both initial installation and rotation:
 
 ```bash
 kubectl -n imageengine create secret generic ie-offline-license \
@@ -97,6 +96,26 @@ controller:
   A missing Secret or key does not block startup, authorize traffic or enable
   upload fallback.
 
+### Production engines
+
+A license limits the number of production engines. **Every engine counts as a
+production engine unless you mark it as non-production.** Non-production
+engines are unlimited. They are for development, QA and staging.
+
+To mark an engine as non-production, with a Controller that supports
+licensing:
+
+- **Web UI:** "How you use this engine", on the engine.
+- **REST API:** `"production": false` beside `params` in
+  `PUT /api/v1/engines/{engine}/params`.
+- **Import or seed file:** `engines.<engine>.params.production: false`.
+
+Over the limit, the Controller refuses the license, or the change that would
+exceed it. The License page and `problem` in `GET /api/v1/license` say why.
+
+The Controller pinned here predates licensing and refuses a document with the
+field `production`.
+
 ### Before upgrading to enforcing images
 
 1. Obtain the current file and, if using a Secret, create or update it first.
@@ -104,8 +123,10 @@ controller:
 2. Roll out the chart's NATS permissions and the **Controller first**, keeping
    the existing backend and edge images pinned for this step. The NATS config
    change rolls its StatefulSet. Wait for NATS and the Controller to finish
-   rolling. If using operator upload, install the file now. Before proceeding,
-   verify the Controller has populated `ie_license` **in every release**.
+   rolling. Mark the engines that are [not for production](#production-engines),
+   so that the others fit the license. If using operator upload, install the
+   file now. Before proceeding, verify the Controller has populated
+   `ie_license` **in every release**.
    Check the license ID, state, features and dates in the Controller UI or
    `GET /api/v1/license` on the enabled [operator REST interface](#reaching-the-operator-interfaces);
    the response omits the token.
@@ -230,7 +251,7 @@ The chart sets these. Use `controller.licenseSecret`, not a component's
 
 | Pod | Variables |
 |---|---|
-| Controller | `IE_CONTROLLER_OPERATOR_ADDR=127.0.0.1:8080`, `_INTERNAL_ADDR=:8081`, `_METRICS_ADDR=:9464`, `_NATS_URL`, `_NATS_AUTH_DIR`, `_NATS_REPLICAS`, `_PURGE_MAX_BYTES`, where a backend runs `_APP_JOBS_MAX_BYTES`, `_CREDENTIAL_KEYS_DIR`, `_TOPOLOGY`, `_MODE`, `_REST_ENABLED`, `_UI_ENABLED`, `_MCP_ENABLED`, `_MCP_READ_ONLY`; `_RELOAD_INTERVAL`; in web-managed mode `_API_KEY` (from `ie-kube-api-key`), `_EMITTER_KEY`, `_EMITTER_SERVER`, the four `_EMITTER_*_CHANNEL`s, `_API_URL`; `_MAIN_DOMAIN` from `backend.env.COREDATA_MAIN_DOMAIN`; `_SEED_FILE` and `_ORIGIN_CREDENTIAL_SECRETS_DIR` when used |
+| Controller | `IE_CONTROLLER_OPERATOR_ADDR=127.0.0.1:8080`, `_INTERNAL_ADDR=:8081`, `_METRICS_ADDR=:9464`, `_NATS_URL`, `_NATS_AUTH_DIR`, `_NATS_REPLICAS`, `_PURGE_MAX_BYTES`, where a backend runs `_APP_JOBS_MAX_BYTES`, `_CREDENTIAL_KEYS_DIR`, `_TOPOLOGY`, `_REST_ENABLED`, `_UI_ENABLED`, `_MCP_ENABLED`, `_MCP_READ_ONLY`; `_RELOAD_INTERVAL`; `_MAIN_DOMAIN` from `backend.env.COREDATA_MAIN_DOMAIN`; `_SEED_FILE` and `_ORIGIN_CREDENTIAL_SECRETS_DIR` when used |
 | Edge | `EDGE_NATS_URL`, `EDGE_NATS_USER=edge`, `EDGE_NATS_PASSWORD` (the `edge` key only), `EDGE_CONTROLLER_URL` |
 | Backend | `IE_BACKEND_NATS_URL`, `IE_BACKEND_NATS_USER=backend`, `IE_BACKEND_NATS_PASSWORD` (the `backend` key only), `IE_BACKEND_CONTROLLER_URL`, `IE_BACKEND_CREDENTIAL_KEYS_DIR` |
 | Object storage cache | `OSC_NATS_URL`, `OSC_NATS_USER=osc`, `OSC_NATS_PASSWORD` (the `osc` key only) |
@@ -242,32 +263,34 @@ The chart sets these. Use `controller.licenseSecret`, not a component's
 Every address is this release's own: `nats://<fullname>-nats:4222` and
 `http://<fullname>-controller:8081`.
 
-## Unmanaged and air-gapped installs
+## Seed file and air-gapped installs
 
-[examples/values-unmanaged.yaml](../examples/values-unmanaged.yaml) is a
+[examples/values-seed-file.yaml](../examples/values-seed-file.yaml) is a
 complete example. In short:
 
 ```yaml
 controller:
-  mode: unmanaged
   seed:
-    configMap: ie-seed        # optional: an export document, read at first start
+    configMap: ie-controller-seed   # an export document, read at first start
     key: seed.json
   originCredentialSecrets:    # optional: Secrets origin credentials may reference
     - origin-credentials-example
   appCredentialsSecret: imageengine-app-keys   # optional: keys of apps (docs/APPS.md)
 ```
 
-- An unmanaged deployment needs no `ie-kube-api-key` Secret. Enforcing images
-  still require an [offline license](#offline-licensing).
+- **Air-gapped.** The deployment needs no connection out of the cluster for its
+  configuration. Enforcing images require an
+  [offline license](#offline-licensing), which needs no connection either.
 - **Seed file.** `controller.seed.configMap` names an existing ConfigMap that
   holds a Controller export document. The Controller reads it when its store
   is empty, which is at the first install. Later changes to the ConfigMap are
-  not read. To load a seed file from S3 instead, set
+  not read. [Getting started](GETTING_STARTED.md#or-install-with-a-seed-file)
+  has a small example, and every export is a seed file. To load a seed file
+  from S3 instead, set
   `IE_CONTROLLER_SEED_FILE: s3://bucket/key` under `controller.env`.
 - **Export and import.** The REST API and the web UI export the whole
   configuration as one document and import such a document. Export regularly:
-  in unmanaged mode the NATS volume holds the only copy of your configuration.
+  the NATS volume holds the only copy of your configuration.
 - **Origin credentials** (access keys an origin needs) can be stored in the
   Controller, which encrypts them with the credential key. They can also
   reference a Kubernetes Secret listed in `controller.originCredentialSecrets`.
@@ -281,9 +304,9 @@ controller:
 
 ## The generated Secrets
 
-You supply `ie-kube-image-pull`, `ie-kube-api-key` in web-managed mode and
-any [offline license Secret](#offline-licensing). The chart generates two
-other Secrets:
+You supply `ie-kube-image-pull` and any
+[offline license Secret](#offline-licensing). The chart generates two other
+Secrets:
 
 | Secret | Keys | Mounted into |
 |---|---|---|
@@ -364,8 +387,7 @@ Keep that file as safe as the credentials themselves.
   minute. The Controller, the backend and the app worker read the folder again
   every minute, and at once when they meet a key that they don't know. The
   Controller re-encrypts every stored credential on its next
-  `controller.reloadInterval` (default 5 minutes; in web-managed mode after each
-  full reload). It may be faster than the kubelet of another pod. That pod keeps
+  `controller.reloadInterval` (default 5 minutes). It may be faster than the kubelet of another pod. That pod keeps
   the origin credentials it has, and an app can fail to get its key there, until
   the new key has arrived. So don't restart the Controller to hurry the rotation.
 - **A NATS password.** Change the key's value in `<fullname>-nats-auth`, then
@@ -438,8 +460,7 @@ them, for [the last hour](MONITORING.md#the-controllers-own-view).
 
 ### Purges
 
-Purge in the Control Panel, or with an unmanaged Controller in its web UI, its
-REST API, MCP or the CLI:
+Purge in the Controller's web UI, its REST API, MCP or the CLI:
 
 ```bash
 kubectl -n imageengine exec deploy/<release>-imageengine-kube-controller -- \
@@ -495,7 +516,7 @@ All are off by default.
 |---|---|
 | `nats.networkPolicy.enabled` | NATS accepts clients only from this release's own components and its Controller; the cluster port only from its own nodes; metrics only from `nats.networkPolicy.metricsFrom`. |
 | `controller.networkPolicy.enabled` | The Controller's internal port only from this release's edge and backend; metrics only from `controller.networkPolicy.metricsFrom`. |
-| `controller.networkPolicy.egress.enabled` | The Controller may reach DNS, this release's NATS and, with tracing on, the OTLP port. In web-managed mode it may also reach `egress.to` on `egress.ports` (default: anywhere on 443, for the emitter and the ImageEngine API; narrow it to their addresses if your policy needs that). Where a backend runs, it may reach the backend's direct API (port 9190, for Try directives) and your apps, for their manifests and logos and for tests: `egress.apps.to` on `egress.apps.ports` (default: any pod in the cluster, on any port; see [APPS.md](APPS.md#network-policies)). Add other destinations under `egress.extra`. |
+| `controller.networkPolicy.egress.enabled` | The Controller may reach DNS, this release's NATS and, with tracing on, the OTLP port. Where you set `egress.to`, it may also reach those destinations on `egress.ports` (default 443). Where a backend runs, it may reach the backend's direct API (port 9190, for Try directives) and your apps, for their manifests and logos and for tests: `egress.apps.to` on `egress.apps.ports` (default: any pod in the cluster, on any port; see [APPS.md](APPS.md#network-policies)). Add other destinations under `egress.extra`. |
 
 **With egress policies of your own,** let every component reach NATS on port 4222:
 the pods with the label `tier: nats`. The processor, the origin fetcher and Varnish
@@ -546,22 +567,28 @@ else. The pods that use the generated Secrets wait in `ContainerCreating` or
 
 Since chart 1.13.0 the edge, the backend and the object storage cache no
 longer talk to the emitter, the ImageEngine API or CoreAPI, and no longer read
-configuration files. The Controller does that for them. The chart refuses to
+configuration files. They take everything from the Controller, where you
+configure your engines. The chart refuses to
 render if your values still set one of the removed settings to something other
 than its old default, and lists each one.
 
+**Your engines are not carried over.** Enter or import them in the Controller
+before you send traffic to the new version. In an upgrade in place, the new
+pods become ready without engines, so prepare a seed file first
+(`controller.seed.configMap`): add your engines in the Controller of a test
+install and export them. Or install the new version as a second release, add
+your engines there, test it, and then move your DNS or CDN to it.
+
 | Removed | Now |
 |---|---|
-| `edge.env.EDGE_API_KEY`, `backend.env.IE_BACKEND_IMAGEENGINE_API_KEY`, `objectStorageCache.env.IE_KUBE_API_KEY_RAW` | Only the Controller reads the API key, from `ie-kube-api-key`. To read it from another Secret, set `IE_CONTROLLER_API_KEY` (and `IE_CONTROLLER_EMITTER_KEY`) under `controller.env`. |
-| `edge.env.EDGE_API_URL`, `backend.env.IE_BACKEND_IMAGEENGINE_API_URL` | `imageengine.imageEngineApiUrl`, used by the Controller. |
-| `edge.env.EDGE_EMITTER_SERVER`, `backend.env.ORIGINCONF_EMITTER_SERVER`, `objectStorageCache.env.OSC_EMITTER_SERVER` | `imageengine.emitterServer`, used by the Controller. |
-| `EDGE_EMITTER_CHANNEL`, `EDGE_EMITTER_BAN_CHANNEL`, `EDGE_EMITTER_ORIGINCONF_CHANNEL`, `ORIGINCONF_EMITTER_CHANNEL`, `OSC_EMITTER_CHANNEL` | `controller.emitter.channels` (`settings`, `deliveryPurge`, `originConf`, `objectPurge`). |
-| `EDGE_EMITTER_*_KEY`, `ORIGINCONF_EMITTER_CHANNEL_KEY`, `OSC_EMITTER_CHANNEL_KEY` | `IE_CONTROLLER_EMITTER_KEY` under `controller.env` (one key for every channel), or `IE_CONTROLLER_EMITTER_{SETTINGS,ORIGINCONF,DELIVERY_PURGE,OBJECT_PURGE}_KEY` for one key per channel. |
-| `EDGE_UAS_SOURCE`, `EDGE_UAS_FILE_1/2`, `edge.uas.source`, `edge.uas.fileConfigMap`, `EDGE_ORIGIN_CONF_SOURCE`, `EDGE_ORIGIN_CONF_FILE_1/2`, `IE_BACKEND_ORIGINCONFFILE_USE_API`, `IE_BACKEND_ORIGINCONFFILE_1/2` | Files are read by the Controller: `IE_CONTROLLER_SETTINGS_SOURCE: file` with `IE_CONTROLLER_SETTINGS_FILE_1`, and `IE_CONTROLLER_ORIGIN_CONF_SOURCE: file` with `IE_CONTROLLER_ORIGIN_CONF_FILE_1`, under `controller.env` (a local path, or `s3://bucket/key`). Or run unmanaged with a seed file. |
-| `EDGE_UAS_REFRESH_INTERVAL`, `edge.uas.refreshInterval`, `EDGE_ORIGIN_CONF_REFRESH_INTERVAL`, `COREDATA_REFRESH_INTERVAL` | `controller.reloadInterval`. |
-| `EDGE_COREAPI_CLIENT_ID`, `EDGE_COREAPI_CLIENT_SECRET`, `EDGE_COREAPI_HOST`, `IE_BACKEND_COREAPI_CLIENT_ID`, `IE_BACKEND_COREAPI_CLIENT_SECRET`, `CORE_API_HOST` | Only the Controller reads CoreAPI settings: `IE_CONTROLLER_COREAPI_HOST`, `_CLIENT_ID` and `_CLIENT_SECRET` under `controller.env`. |
-| `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` of the edge, `IE_BACKEND_AWS_ACCESS_KEY_ID`, `IE_BACKEND_AWS_SECRET_ACCESS_KEY` | They read configuration files from S3, which only the Controller does now: give it `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` under `controller.env`, or a pod role. |
-| `EDGE_API_TIMEOUT`, `EDGE_API_MAX_RETRIES`, `EDGE_COREAPI_SCOPE`, `IE_BACKEND_IMAGEENGINE_API_TIMEOUT`, `COREDATA_CACHESIZE`, `ORIGINCONF_EMITTER_SERVER_ENABLE`, `OSC_EMITTER_RESULT_CHANNEL(_KEY)`, and `HOST` of the object storage cache | Gone; remove them. |
+| API keys: `EDGE_API_KEY`, `IE_BACKEND_IMAGEENGINE_API_KEY`, `IE_KUBE_API_KEY_RAW` | Gone; remove them. |
+| API and emitter addresses, channels and keys: `EDGE_API_URL`, `IE_BACKEND_IMAGEENGINE_API_URL`, `EDGE_EMITTER_*`, `ORIGINCONF_EMITTER_*`, `OSC_EMITTER_*` | Gone; remove them. |
+| `imageengine.emitterServer` and `imageengine.imageEngineApiUrl` | Gone, and ignored; remove them. |
+| `EDGE_UAS_SOURCE`, `EDGE_UAS_FILE_1/2`, `edge.uas.source`, `edge.uas.fileConfigMap`, `EDGE_ORIGIN_CONF_SOURCE`, `EDGE_ORIGIN_CONF_FILE_1/2`, `IE_BACKEND_ORIGINCONFFILE_USE_API`, `IE_BACKEND_ORIGINCONFFILE_1/2` | Configure the engines in the Controller, or load them with a seed file. |
+| `EDGE_UAS_REFRESH_INTERVAL`, `edge.uas.refreshInterval`, `EDGE_ORIGIN_CONF_REFRESH_INTERVAL`, `COREDATA_REFRESH_INTERVAL` | Gone; remove them. A change reaches every component within moments. |
+| `EDGE_COREAPI_CLIENT_ID`, `EDGE_COREAPI_CLIENT_SECRET`, `EDGE_COREAPI_HOST`, `IE_BACKEND_COREAPI_CLIENT_ID`, `IE_BACKEND_COREAPI_CLIENT_SECRET`, `CORE_API_HOST` | Gone; remove them. |
+| `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` of the edge, `IE_BACKEND_AWS_ACCESS_KEY_ID`, `IE_BACKEND_AWS_SECRET_ACCESS_KEY` | They read configuration files from S3. Remove them. The credentials of an S3 origin belong to the engine, in the Controller. |
+| `EDGE_API_TIMEOUT`, `EDGE_API_MAX_RETRIES`, `EDGE_COREAPI_SCOPE`, `IE_BACKEND_IMAGEENGINE_API_TIMEOUT`, `COREDATA_CACHESIZE`, and `HOST` of the object storage cache | Gone; remove them. |
 | The edge's old names for all of the above: `IEE_UAS_*`, `IEE_ORIGINCONF*`, `IE_ORIGIN_CONF_*`, `IE_API_*`, `IEE_EMITTER_*` | Gone; remove them. |
 
 `COREDATA_MAIN_DOMAIN` stays on the backend; the Controller also reads it
@@ -576,9 +603,11 @@ What else changes on upgrade:
 - **Every component connects to NATS,** also the processor, the origin fetcher and
   Varnish, which send [their status](#the-status-of-the-components). If you have
   NetworkPolicies of your own, allow it.
-- **Outbound traffic.** Only the Controller connects to the emitter and the
-  ImageEngine API. Egress rules that allowed the edge, the backend or the
-  object storage cache to reach them can be narrowed to the Controller.
+- **Outbound traffic.** Nothing connects to `emitter.eleven45.net` and
+  `control-api.imageengine.io` any more. You can remove both from your egress
+  rules.
+- **The Secret `ie-kube-api-key`** is not used any more. Delete it once you no
+  longer need to roll back.
 - **Component images.** This chart version needs edge 5.4.1, Varnish 9.1.1-3,
   backend 3.4.0, origin fetcher 1.36.1, processor 3.38.1, object storage cache
   5.2.0 and Controller 1.5.0 or later. It pins them, and they belong together.
@@ -626,7 +655,7 @@ What happens during the upgrade:
 
 1. The bootstrap Job creates the two Secrets.
 2. NATS and the Controller start. The Controller creates the buckets and
-   loads the configuration from the ImageEngine API (or your seed file).
+   loads your seed file, if you gave it one.
 3. Meanwhile the edge and the backend roll out **surge-only**
    (`maxUnavailable: 0`): Kubernetes starts one new pod and removes an old
    one only when the new one is ready. The new pods stay `Running` but

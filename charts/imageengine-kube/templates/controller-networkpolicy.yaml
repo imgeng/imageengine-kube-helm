@@ -98,10 +98,9 @@ spec:
 {{- if $egress.enabled }}
 ---
 # The Controller's egress: DNS, this release's NATS, the OTLP collector when
-# tracing is on, in web-managed mode the emitter and the ImageEngine API, and
-# where a backend runs its direct API (Try directives) and the apps, for their
-# manifest and logo and an operator's tests (egress.apps). In unmanaged mode it has no route out of the cluster for
-# configuration.
+# tracing is on, egress.to where set, and where a backend runs its direct API
+# (Try directives) and the apps, for their manifest and logo and an operator's
+# tests (egress.apps).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -133,7 +132,7 @@ spec:
         - port: {{ .Values.otel.networkPolicy.otlpPort }}
           protocol: TCP
     {{- end }}
-    {{- if eq (.Values.controller.mode | default "web-managed") "web-managed" }}
+    {{- if $egress.to }}
     - to:
         {{- toYaml $egress.to | nindent 8 }}
       ports:

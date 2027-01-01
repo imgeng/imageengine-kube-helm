@@ -84,14 +84,6 @@
       "type": "object",
       "description": "The global Controller. See README.md.",
       "properties": {
-        "mode": {
-          "description": "unmanaged (default): you configure the fleet through the Controller's interfaces or a seed file. web-managed: configuration from the ImageEngine Control Panel. Applies at first start only.",
-          "type": "string",
-          "enum": [
-            "web-managed",
-            "unmanaged"
-          ]
-        },
         "replicaCount": {
           "description": "Controller replicas. 1 with single-node NATS; 2 recommended with nats.replicas: 3.",
           "type": "integer",
@@ -140,33 +132,7 @@
         },
         "reloadInterval": {
           "type": "string",
-          "description": "Web-managed: the periodic full reload (Go duration)."
-        },
-        "emitter": {
-          "type": "object",
-          "properties": {
-            "channels": {
-              "type": "object",
-              "properties": {
-                "settings": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "originConf": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "deliveryPurge": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "objectPurge": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              }
-            }
-          }
+          "description": "How often the Controller re-reads the credential keys and re-encrypts (Go duration)."
         },
         "seed": {
           "type": "object",

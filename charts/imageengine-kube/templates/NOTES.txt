@@ -17,11 +17,10 @@ tiers reach this stack via the backend Service — see below.
 Watch the components come up (about 1-2 minutes). NATS {{ if .Values.backendStack.enabled }}and the OSC tier
 bind PersistentVolumes{{ else }}binds
 a PersistentVolume{{ end }}, and the other components become ready once the
-Controller has loaded the configuration:
+Controller has started:
 
   kubectl --namespace {{ .Release.Namespace }} get pods -l app={{ include "imageengine.name" . }} -w
 
-{{- $ctrlMode := .Values.controller.mode | default "web-managed" }}
 {{- $ifaces := default (dict) .Values.controller.interfaces }}
 {{- $rest := dig "rest" "enabled" true $ifaces }}
 {{- $ui := dig "ui" "enabled" true $ifaces }}
@@ -29,13 +28,11 @@ Controller has loaded the configuration:
 
 The ImageEngine Controller is this deployment's configuration service; the
 edge, backend and object storage cache take their configuration and purges
-from it through the release's NATS.
-{{- if eq $ctrlMode "unmanaged" }} It is UNMANAGED: you configure the deployment
-through its interfaces (or controller.seed.configMap), and nothing leaves the
-cluster for configuration.
-{{- else }} It is WEB-MANAGED: it follows your ImageEngine
-Control Panel, and its own interfaces show the configuration read-only (they
-can still purge and manage side-loaded apps).
+from it through the release's NATS. Nothing leaves the cluster for
+configuration.
+{{- if dig "seed" "configMap" "" .Values.controller }} It starts with the engines of your seed file.
+{{- else }} It starts without engines: add one in the web UI, and point the
+DNS of its hostname at this deployment.
 {{- end }}
 {{- if or $rest $ui $mcp }}
 
@@ -61,11 +58,9 @@ NATS and the Controller use two Secrets: {{ include "imageengine.natsAuthSecret"
 (NATS passwords) and {{ include "imageengine.credentialKeysSecret" . }} (the
 key that encrypts the credentials of origins and apps). Those the chart generates stay in place after
 helm uninstall.
-{{- if eq $ctrlMode "unmanaged" }}
 Back up {{ include "imageengine.credentialKeysSecret" . }} and export the
 configuration regularly: without that Secret, a restored NATS volume has lost
 its origin credentials and the keys of apps.
-{{- end }}
 See {{ $docs }}/CONTROLLER.md.
 
 {{- if and .Values.backendStack.enabled (gt (int .Values.objectStorageCache.replicaCount) 1) }}
@@ -197,9 +192,9 @@ tier's varnish.ieBackends at this stack's backend Service address:
 
 Docs for the version you just installed ({{ .Chart.Name }}-{{ .Chart.Version }}):
 
-  Getting started (includes the smoke test in step 6):
+  Getting started (adding an engine in step 6, a test request in step 7):
     {{ $docs }}/GETTING_STARTED.md
-  The ImageEngine Controller (modes, interfaces, backups):
+  The ImageEngine Controller (interfaces, license, backups):
     {{ $docs }}/CONTROLLER.md
   Deployment topologies (full / frontend-only / backend-only):
     {{ $docs }}/TOPOLOGIES.md

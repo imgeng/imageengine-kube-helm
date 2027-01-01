@@ -549,14 +549,9 @@ and `IE_ORIGINFETCHER_FETCH_LOG_SCHEMA` (`ecs` | `legacy`, default `ecs`).
 From the deployment's Controller. The Controller holds every engine's settings
 (directives defaults, CORS, WAF settings and so on) and origin configuration
 in the deployment's NATS. The edge loads them all at start and applies each
-change as it happens, with no polling. In web-managed mode the Controller
-fills them from the ImageEngine API and the emitter; in unmanaged mode you set
-them through the Controller's interfaces or a seed file.
-
-For an air-gapped install, run the Controller unmanaged and load your
-configuration with a seed file, or have the web-managed Controller read files
-instead of the API (`IE_CONTROLLER_SETTINGS_SOURCE: file` under
-`controller.env`). See [CONTROLLER.md](CONTROLLER.md).
+change as it happens, with no polling. You set them in the Controller's web UI, through its REST API
+or MCP endpoint, or with a seed file. See
+[CONTROLLER.md](CONTROLLER.md#configuring-your-engines).
 
 ## How do I control the edge WAF?
 
@@ -599,7 +594,7 @@ nothing; `off` turns them all off. They run even when `EDGE_WAF_MAX_MODE` is
 
 **Long URLs.** URLs with more than 8,192 bytes, path and query together, are
 refused with `414` (rule `uri-too-long`). Each engine can have its own limit, from
-1,024 to 32,768 bytes: with an unmanaged Controller, set "Longest URL" on the
+1,024 to 32,768 bytes: set "Longest URL" on the
 engine's WAF tab, or run
 
 ```bash
@@ -613,7 +608,7 @@ Rule Set pack, enabled per engine, costs far more; see
 
 ## How do I keep the image URLs of another image CDN?
 
-An engine can serve the URLs of Cloudflare, Cloudinary, Adobe Scene7, ImageKit, Akamai, Fastly or imgix, so a site can move to ImageEngine without changing its pages. The edge converts each URL into an ImageEngine one. One provider per engine can be on, and it needs a Controller with `controller.mode: unmanaged`.
+An engine can serve the URLs of Cloudflare, Cloudinary, Adobe Scene7, ImageKit, Akamai, Fastly or imgix, so a site can move to ImageEngine without changing its pages. The edge converts each URL into an ImageEngine one. One provider per engine can be on.
 
 In the Controller's web UI, open the engine and select the provider on the **Rewrites** tab. The tab shows how the URLs are converted, lists the parameters that have no ImageEngine equivalent (they are ignored), and tests your own URLs before you save.
 
@@ -706,7 +701,7 @@ service:
     # networking.gke.io/load-balancer-type: "Internal"                 # GKE
 ```
 
-Or set `service.type: ClusterIP` and use an ingress controller or a Gateway that is internal. Nothing has to connect to the cluster from the internet: in web-managed mode the Controller opens the connections to ImageEngine itself. For a cluster without any internet access, see [Unmanaged and air-gapped installs](CONTROLLER.md#unmanaged-and-air-gapped-installs).
+Or set `service.type: ClusterIP` and use an ingress controller or a Gateway that is internal. Nothing has to connect to the cluster from the internet. For a cluster without any internet access, see [Seed file and air-gapped installs](CONTROLLER.md#seed-file-and-air-gapped-installs).
 
 ### A private origin
 
@@ -1106,7 +1101,7 @@ otel:
     otlpPort: 4317   # OTLP/gRPC default
 ```
 
-**Only enable this in a cluster that already has default-deny egress** with separate policies for the pods' other traffic (origins, OSC, NATS, and the Controller's emitter and ImageEngine API traffic). The policy does not select NATS, which sends no traces. Kubernetes egress policies are additive, but a pod flips to "deny everything else" the moment *any* egress policy selects it — so if this were the only egress policy on these pods it would break them. In a cluster with no NetworkPolicies at all, leave it disabled (the default).
+**Only enable this in a cluster that already has default-deny egress** with separate policies for the pods' other traffic (origins, OSC and NATS). The policy does not select NATS, which sends no traces. Kubernetes egress policies are additive, but a pod flips to "deny everything else" the moment *any* egress policy selects it — so if this were the only egress policy on these pods it would break them. In a cluster with no NetworkPolicies at all, leave it disabled (the default).
 
 ## How do I pin pods to specific nodes?
 
@@ -1234,13 +1229,11 @@ Defining a variable in `env` that the chart also emits would produce a duplicate
 name, which breaks `helm upgrade`. Two classes of built-in therefore step aside
 when you define them yourself, so you can redefine them freely:
 
-- Anything the chart reads out of one of **its own Secrets** — the Controller's
-  ImageEngine API key, each component's NATS password, and the fetcher's
+- Anything the chart reads out of one of **its own Secrets** — each component's NATS password, and the fetcher's
   `ie-kube-fetcher` cloud-storage credentials. Override these to keep the value
   in a Secret you name yourself.
 - Anything the chart **derives from a single values key** — `*_SENTRY_DSN`,
-  `*_SENTRY_ENV`, `*_NATS_URL`, `*_NATS_USER`, `*_CONTROLLER_URL`, the
-  Controller's `IE_CONTROLLER_EMITTER_*` and `IE_CONTROLLER_API_URL`, `APP_ENV`,
+  `*_SENTRY_ENV`, `*_NATS_URL`, `*_NATS_USER`, `*_CONTROLLER_URL`, `APP_ENV`,
   `OSC_FS_STORAGE_PATH`, the OSC server's `OSC_MAX_INFLIGHT`,
   `OSC_ADMISSION_WAIT`, `OSC_MAX_OBJECT_BYTES` and `OSC_JOURNAL_SYNC_INTERVAL`
   (under `objectStorageCache.env`), and the OSC cache cleaner's
@@ -1252,15 +1245,6 @@ Everything else the chart computes **structurally** must not be redefined: in-cl
 service URLs, bind addresses, the `OSC{N}_HOST` shard list, `COMPONENT`, the
 deployment identity vars (`ENVIRONMENT`, `PROVIDER`, `REGION`, `AZ`, `DEPLOY`,
 `PRODUCT`, `HOST_*`), and the OTel enable flags.
-
-> **Overriding the API key means owning emitter auth.** By default the Controller's
-> emitter key, `IE_CONTROLLER_EMITTER_KEY`, is derived from the API key via `$(...)`
-> interpolation, which Kubernetes only resolves against a variable defined
-> *earlier* in the container's env list. Your own definitions render after the
-> chart's, so if you set `IE_CONTROLLER_API_KEY` under `controller.env` the chart
-> omits the derived emitter key instead of emitting an unresolvable reference.
-> Set `IE_CONTROLLER_EMITTER_KEY` (usually `api-key:<your key>`) yourself in the same
-> `env` block.
 
 ## Next
 

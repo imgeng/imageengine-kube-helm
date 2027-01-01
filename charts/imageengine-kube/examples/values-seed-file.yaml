@@ -1,30 +1,30 @@
-# Example: UNMANAGED (air-gapped) install.
+# Example: install with your engines already in place, from a SEED FILE.
 #
-# The deployment's Controller is configured through its own REST API, web UI
-# or MCP endpoint, or from a seed file, instead of the ImageEngine Control
-# Panel. No component connects outside the cluster for configuration, and the
-# ie-kube-api-key Secret is not needed. Use this for air-gapped clusters
-# together with images mirrored to your own registry (docs/SECURITY.md,
-# "Mirroring the images").
+# The Controller reads the seed file once, at its first start. After that you
+# configure the deployment through its REST API, web UI or MCP endpoint. No
+# component connects outside the cluster for configuration, so this also suits
+# air-gapped clusters, together with images mirrored to your own registry
+# (docs/SECURITY.md, "Mirroring the images").
 #
-#   kubectl -n ie create configmap ie-seed --from-file=seed.json=./export.json
-#   helm install ie imageengine/imageengine-kube -n ie -f values-unmanaged.yaml
+# seed.json is an export of a Controller, or a file that you write yourself
+# (docs/GETTING_STARTED.md, "Or install with a seed file").
+#
+#   kubectl -n ie create configmap ie-controller-seed --from-file=seed.json
+#   helm install ie imageengine/imageengine-kube -n ie -f values-seed-file.yaml
 #
 # Then reach the Controller with
 #   kubectl -n ie port-forward deploy/ie-imageengine-kube-controller 8080:8080
 # and open http://localhost:8080/. See docs/CONTROLLER.md.
 
 controller:
-  mode: unmanaged
   # For enforcing images, securely transfer imageengine.jws and install it
   # under the key `license` before upgrading. Rotate in place; see
   # docs/CONTROLLER.md, "Offline licensing". Never put the file in values.
   licenseSecret: ie-offline-license
 
-  # Optional: an export document, read once at first start when the store is
-  # empty. Remove these lines to start with an empty configuration.
+  # The seed file, read once at first start when the store is empty.
   seed:
-    configMap: ie-seed
+    configMap: ie-controller-seed
     key: seed.json
 
   # Optional: existing Secrets that origin credentials may reference, so the
@@ -41,8 +41,8 @@ controller:
       enabled: true
       readOnly: true
 
-  # Optional: the Controller needs no egress beyond DNS and its NATS in
-  # unmanaged mode; this policy enforces that.
+  # Optional: the Controller needs no egress beyond DNS, its NATS, the
+  # backend and your apps; this policy enforces that.
   networkPolicy:
     enabled: true
     egress:

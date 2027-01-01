@@ -15,11 +15,6 @@ holds the object storage cache's old cleaner settings (OSC_WALKERDELAY,
 OSC_DISK_FREE_CHECK_COUNT, OSC_EXPIRER_LOOP_DELAY, OSC_CLEANUP_MAX_TTL): its
 OSC 5 cleaner has an I/O budget instead.
 */ -}}
-{{- $mode := .Values.controller.mode | default "web-managed" }}
-{{- if not (has $mode (list "web-managed" "unmanaged")) }}
-{{- fail (printf "\n\nImageEngine: controller.mode must be web-managed or unmanaged, not %q. See docs/CONTROLLER.md." $mode) }}
-{{- end }}
-
 {{- range .Values.controller.originCredentialSecrets }}
 {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,57}[a-z0-9])?$" (toString .)) }}
 {{- fail (printf "\n\nImageEngine: controller.originCredentialSecrets entry %q must be a Secret name of lowercase letters, digits and '-', at most 59 characters." (toString .)) }}
@@ -60,21 +55,12 @@ OSC 5 cleaner has an I/O budget instead.
 {{- end }}
 {{- end }}
 
-{{- $seed := "set it in the Controller instead: in web-managed mode, files are IE_CONTROLLER_SETTINGS_SOURCE / IE_CONTROLLER_ORIGIN_CONF_SOURCE=file with IE_CONTROLLER_SETTINGS_FILE_1 / IE_CONTROLLER_ORIGIN_CONF_FILE_1 under controller.env; or unmanaged mode with a seed file (controller.seed.configMap)" }}
-{{- $emitter := "the Controller is now the only emitter client: set it under controller.emitter.channels, or as the matching IE_CONTROLLER_EMITTER_* variable under controller.env" }}
-{{- $apikey := "only the Controller reads the API key now: to take it from another Secret, set IE_CONTROLLER_API_KEY (and IE_CONTROLLER_EMITTER_KEY) under controller.env" }}
-{{- $reload := "the Controller now runs the periodic full reload: set controller.reloadInterval" }}
+{{- $engines := "engines are configured in the Controller now; remove it. To bring your engines with you, load them with a seed file (controller.seed.configMap)" }}
 {{- $gone := "the component no longer reads it; remove it" }}
-{{- $coreapi := "only the Controller reads CoreAPI settings now (IE_CONTROLLER_COREAPI_HOST, _CLIENT_ID and _CLIENT_SECRET under controller.env); remove it" }}
-{{- $s3 := "only the Controller reads configuration files now: give it S3 credentials as AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY under controller.env, or a pod role" }}
 
 {{- $expirer := "the cache cleaner of OSC 5 runs in its own container and reads an expiry journal within an I/O budget instead of walking the store on a timer, and under disk pressure evicts the objects that expire soonest: set objectStorageCache.expirer.maxIOPS and maxMiBps (docs/SIZING.md)" }}
 
-{{- $hints := dict
-  "seed" $seed "emitter" $emitter "apikey" $apikey "reload" $reload "gone" $gone
-  "coreapi" $coreapi "s3" $s3 "expirer" $expirer
-  "apiurl" "set imageengine.imageEngineApiUrl, which the Controller uses"
-  "emitterserver" "set imageengine.emitterServer, which the Controller uses" }}
+{{- $hints := dict "engines" $engines "gone" $gone "expirer" $expirer }}
 {{- $removed := include "imageengine.removedEnv" . | fromYaml }}
 {{- $problems := list }}
 {{- range $component, $keys := $removed.keys }}
@@ -103,13 +89,13 @@ OSC 5 cleaner has an I/O budget instead.
 
 {{- $uas := default (dict) .Values.edge.uas }}
 {{- if $uas.fileConfigMap }}
-{{- $problems = append $problems (printf "  - edge.uas.fileConfigMap: %s." $seed) }}
+{{- $problems = append $problems (printf "  - edge.uas.fileConfigMap: %s." $engines) }}
 {{- end }}
 {{- if and $uas.source (ne (toString $uas.source) "api") }}
-{{- $problems = append $problems (printf "  - edge.uas.source: %s." $seed) }}
+{{- $problems = append $problems (printf "  - edge.uas.source: %s." $engines) }}
 {{- end }}
 {{- if and $uas.refreshInterval (ne (toString $uas.refreshInterval) "300s") }}
-{{- $problems = append $problems (printf "  - edge.uas.refreshInterval: %s." $reload) }}
+{{- $problems = append $problems (printf "  - edge.uas.refreshInterval: %s." $engines) }}
 {{- end }}
 
 {{- if $problems }}

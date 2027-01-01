@@ -1,9 +1,8 @@
-# Unmanaged (air-gapped): a seed file, origin-credential Secrets, the web UI
+# A seed file, origin-credential Secrets, the web UI
 # off, MCP read-only, a Secret with keys of apps, both generated Secrets supplied by the operator, so no
-# bootstrap Job is rendered, and Controller egress to apps narrowed to one
-# namespace and port.
+# bootstrap Job is rendered, Controller egress to apps narrowed to one
+# namespace and port, and one more destination of the Controller.
 controller:
-  mode: unmanaged
   interfaces:
     ui:
       enabled: false
@@ -23,6 +22,9 @@ controller:
     enabled: true
     egress:
       enabled: true
+      to:
+        - ipBlock:
+            cidr: 203.0.113.0/24
       apps:
         to:
           - namespaceSelector:

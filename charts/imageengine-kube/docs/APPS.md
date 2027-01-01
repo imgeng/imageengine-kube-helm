@@ -254,12 +254,11 @@ result needs `--moderation-policy` with the categories its settings select
 (`--moderation-policy explicit,violence`), and `--set key=value` gives the engine's
 settings for the app.
 
-**Which section an app goes to.** On an unmanaged Controller (`controller.mode:
-unmanaged`) you own the whole configuration, apps included. On a web-managed Controller
-(the default) the apps you register here are *side-loaded*: they belong to this
-cluster, and the ImageEngine Control Panel's own apps, if any, are shown read-only.
-When both claim the same app id or directive, the Control Panel's wins and the
-side-loaded app is disabled until the clash ends.
+**With a [global Controller](../../imageengine-controller-global/README.md),** the apps
+that you register on a cluster are *side-loaded*: they belong to that cluster, and the
+global Controller's own apps are shown read-only. When both claim the same app id or
+directive, the global Controller's wins and the side-loaded app is disabled until the
+clash ends.
 
 ## Apps with an account
 

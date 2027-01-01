@@ -187,20 +187,15 @@ Ingress is enabled, but does not rewrite your annotations for you.
 
 ## How configuration and purges reach every region
 
-Each release has its own Controller and NATS. How they stay in step depends on
-the Controller's mode:
+Each release has its own Controller and NATS, and takes its configuration and
+purges from them only. So the frontend and the backend release each need your
+engines, and a purge has to reach both.
 
-- **Web-managed** (the default): every release's Controller follows the same
-  ImageEngine Control Panel. Each reads the configuration from the ImageEngine
-  API and receives changes and purges from the shared emitter broker
-  (`imageengine.emitterServer`), then hands them to its own release's
-  components through its own NATS. A purge issued from the Control Panel reaches
-  every regional frontend and the central backend stack automatically.
-  Splitting the pipeline requires **no** invalidation rewiring.
-- **Unmanaged**: each release's Controller holds its own configuration. To
-  configure several releases from one place, register them with a global
-  Controller ([imageengine-controller-global chart](../../imageengine-controller-global/README.md)),
-  which then sends the same configuration and purges to each of them.
+To configure several releases from one place, register them with a **global
+Controller** ([imageengine-controller-global chart](../../imageengine-controller-global/README.md)).
+It sends the same configuration and purges to each of them. Without it, add each
+engine and send each purge in every release, for example with a script that
+calls each Controller's REST API.
 
 A frontend-only Controller discards origin credentials: only a release with a
 backend stack needs them.

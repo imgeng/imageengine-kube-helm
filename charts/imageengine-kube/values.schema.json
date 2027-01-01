@@ -255,11 +255,6 @@
       "type": "object",
       "description": "The ImageEngine Controller, the deployment's one configuration source. See docs/CONTROLLER.md.",
       "properties": {
-        "mode": {
-          "description": "web-managed (default): configuration from the ImageEngine Control Panel through the emitter and the ImageEngine API. unmanaged: configured through the Controller's own interfaces or a seed file; nothing leaves the cluster for configuration. Applies at first start only.",
-          "type": "string",
-          "enum": ["web-managed", "unmanaged"]
-        },
         "replicaCount": {
           "description": "Controller replicas. 1 with single-node NATS; 2 recommended with nats.replicas: 3.",
           "type": "integer",
@@ -282,21 +277,7 @@
             }
           }
         },
-        "reloadInterval": { "type": "string", "description": "Web-managed: the periodic full reload (Go duration)." },
-        "emitter": {
-          "type": "object",
-          "properties": {
-            "channels": {
-              "type": "object",
-              "properties": {
-                "settings": { "type": "string", "minLength": 1 },
-                "originConf": { "type": "string", "minLength": 1 },
-                "deliveryPurge": { "type": "string", "minLength": 1 },
-                "objectPurge": { "type": "string", "minLength": 1 }
-              }
-            }
-          }
-        },
+        "reloadInterval": { "type": "string", "description": "How often the Controller re-reads the credential keys and re-encrypts (Go duration)." },
         "seed": {
           "type": "object",
           "properties": {
@@ -311,7 +292,7 @@
           "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$"
         },
         "originCredentialSecrets": {
-          "description": "Existing Secrets that origin credentials may reference (unmanaged mode). Mounted into the Controller only.",
+          "description": "Existing Secrets that origin credentials may reference. Mounted into the Controller only.",
           "type": "array",
           "items": { "type": "string", "minLength": 1 }
         },

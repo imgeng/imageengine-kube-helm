@@ -7,8 +7,7 @@ allowed egress is the UNION of all policies that select it), but the moment ANY
 Egress policy selects a pod, everything not explicitly allowed is denied. This
 policy only allows DNS + the OTLP collector port, so enable it ONLY in a cluster
 that already runs a default-deny egress posture with separate policies allowing
-the ImageEngine pods' other egress (origins, OSC, NATS, the Controller's
-emitter and ImageEngine API, ...). If this were the only Egress policy selecting
+the ImageEngine pods' other egress (origins, OSC, NATS, ...). If this were the only Egress policy selecting
 these pods it would break them. In a cluster with no NetworkPolicies at all,
 leave this disabled (the chart default).
 

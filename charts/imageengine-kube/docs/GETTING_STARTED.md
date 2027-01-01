@@ -11,7 +11,7 @@ You need:
 - A Kubernetes cluster you can install into (**1.30+ required** by chart `kubeVersion`; 1.33+ recommended as of October 2026). See [REQUIREMENTS.md](REQUIREMENTS.md) for hard minimums.
 - `kubectl` configured for that cluster.
 - `helm` 3.x.
-- An **active** ImageEngine Kube subscription or trial. Without it you cannot create the secrets in step 2.
+- An **active** ImageEngine Kube subscription or trial. Without it you cannot create the API key for step 2.
 
 ## Step 1 — Pick your provider
 
@@ -28,30 +28,19 @@ Your provider doc will note any platform-specific prep (LB controller, storage C
 
 ## Step 2 — Create the namespace and supply credentials
 
-These examples install everything into a dedicated `imageengine` namespace. Create it first so the secrets land in the same place the chart installs into:
+These examples install everything into a dedicated `imageengine` namespace. Create it first so the secret lands in the same place the chart installs into:
 
 ```bash
 kubectl create namespace imageengine
 ```
 
-Provide the following two Secrets before a web-managed install. For
-[unmanaged installs](CONTROLLER.md#unmanaged-and-air-gapped-installs), skip
-the API key Secret. The chart generates its own [internal Secrets](CONTROLLER.md#the-generated-secrets).
-
-### `ie-kube-api-key` (your ImageEngine API key)
-
-Create the API key in the ImageEngine Control Panel and then (only the deployment's Controller receives it):
-
-```bash
-kubectl create secret generic ie-kube-api-key -n imageengine \
-  --from-literal=KEY=<your-api-key>
-```
+Create the following Secret before the install. The chart generates its own
+[internal Secrets](CONTROLLER.md#the-generated-secrets).
 
 ### `ie-kube-image-pull` (Docker registry credentials)
 
-If your cluster can already pull all images, including the bootstrap Job's
-image, you can skip this Secret by setting `secrets.imagePullSecretName` to
-`""` in your values file. This does not change the API key requirement.
+The Docker password is your ImageEngine API key. Create one in your account in
+the [Control Panel](https://control.imageengine.io/).
 
 ```bash
 kubectl create secret docker-registry ie-kube-image-pull -n imageengine \
@@ -61,17 +50,22 @@ kubectl create secret docker-registry ie-kube-image-pull -n imageengine \
   --docker-email=<your-email>
 ```
 
-The Docker password is the same value as the API key.
+If your cluster can already pull all images, including the bootstrap Job's
+image, you can skip this Secret by setting `secrets.imagePullSecretName` to
+`""` in your values file.
 
 ### Offline license (for enforcing images)
 
-The images pinned here predate licensing. With enforcing images, neither
-credential above licenses image traffic. Sign in to the [Control Panel](https://control.imageengine.io/),
+The images pinned here predate licensing. With enforcing images, the
+registry credentials above don't license image traffic. Sign in to the [Control Panel](https://control.imageengine.io/),
 choose **Subscription → License → Download License** and follow
 [Offline licensing](CONTROLLER.md#offline-licensing) to install
 `imageengine.jws` as the `license` key in `ie-offline-license`. Use the
 same procedure for renewal. If upgrading, verify the license on the
 Controller before rolling out the enforcing backend and edge.
+
+With a license, every engine counts as a production engine unless you mark it
+as non-production. See [Production engines](CONTROLLER.md#production-engines).
 
 ## Step 3 — Add the Helm repository
 
@@ -113,7 +107,7 @@ Watch the pods come up:
 kubectl get pods -n imageengine -w
 ```
 
-Before the pods start, a short `controller-bootstrap` Job generates the deployment's internal secrets; it is deleted when it succeeds. Then you should see the Controller, NATS and the six components (edge, varnish, backend, fetcher, processor, osc) settle into `Running` within a minute or two. NATS and the OSC are the slowest because they bind PersistentVolumes. The backend, fetcher, processor and app worker need the OSC to start: until its first pod is up they exit and Kubernetes restarts them, so a few restarts during the install are normal. The edge, backend and OSC become ready once they have loaded the configuration that the Controller fetched from the ImageEngine Control Panel; see [CONTROLLER.md](CONTROLLER.md).
+Before the pods start, a short `controller-bootstrap` Job generates the deployment's internal secrets; it is deleted when it succeeds. Then you should see the Controller, NATS and the six components (edge, varnish, backend, fetcher, processor, osc) settle into `Running` within a minute or two. NATS and the OSC are the slowest because they bind PersistentVolumes. The backend, fetcher, processor and app worker need the OSC to start: until its first pod is up they exit and Kubernetes restarts them, so a few restarts during the install are normal. The edge, backend and OSC become ready once the Controller has started and handed them their configuration, which is empty until you add an engine; see [CONTROLLER.md](CONTROLLER.md).
 
 > Running only part of the pipeline? If you've split the deployment into a
 > frontend-only or backend-only release (`frontend.enabled` / `backendStack.enabled`),
@@ -125,14 +119,70 @@ Get the external address of the edge load balancer:
 kubectl get svc -n imageengine -l 'app=imageengine-kube,tier=edge'
 ```
 
-This returns just the `*-edge` Service. With the default `service.type: LoadBalancer`, your cloud provider assigns it an external address in the `EXTERNAL-IP` column — that may take a minute. Depending on the provider this is either an **IP** (e.g. GKE, DigitalOcean) or a **hostname** (e.g. an AWS NLB like `k8s-...elb.amazonaws.com`). Either works for the smoke test below. If it stays `<pending>` for more than a couple minutes, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+This returns just the `*-edge` Service. With the default `service.type: LoadBalancer`, your cloud provider assigns it an external address in the `EXTERNAL-IP` column — that may take a minute. Depending on the provider this is either an **IP** (e.g. GKE, DigitalOcean) or a **hostname** (e.g. an AWS NLB like `k8s-...elb.amazonaws.com`). Either works for the test in step 7. If it stays `<pending>` for more than a couple minutes, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
-## Step 6 — Smoke test
+## Step 6 — Add your first engine
 
-The edge decides which origin to fetch from based on the **`Host`** header of the incoming request. So to test, you need two things:
+An engine connects a hostname, the one in your image URLs, to the origin that has your images. You configure engines in the Controller. Its web UI listens inside its pod only, so open a port-forward and keep it running:
+
+```bash
+kubectl port-forward -n imageengine deploy/imageengine-kube-controller 8080:8080
+```
+
+Open `http://localhost:8080` in your browser. If `kubectl` runs on another computer than the browser, see [Reaching the operator interfaces](CONTROLLER.md#reaching-the-operator-interfaces).
+
+1. Choose **Engines**, then **New engine**.
+2. **Hostname**: the hostname that your image URLs will use, such as `images.example.com`.
+3. **Origin URL**: where your images are, such as `https://origin.example.com/` or `s3://bucket/path`. If the origin needs credentials, enter them in the same form.
+4. Choose **Create engine**.
+
+The edge and the backend have the engine within seconds. The same works through the REST API and the MCP endpoint: see [CONTROLLER.md](CONTROLLER.md).
+
+### Or install with a seed file
+
+To install with your engines already in place, write them to a file, `seed.json`:
+
+```json
+{
+  "format": "imageengine-controller-export",
+  "version": 1,
+  "engines": {
+    "images.example.com": {
+      "params": {"params": []},
+      "origin": {
+        "type": "cnamed",
+        "origin_conf": {
+          "url": "https://origin.example.com/",
+          "hostname": "origin.example.com"
+        }
+      }
+    }
+  }
+}
+```
+
+Create a ConfigMap from it before step 5:
+
+```bash
+kubectl create configmap ie-controller-seed -n imageengine --from-file=seed.json
+```
+
+and name it in `imageengine-values.yaml`:
+
+```yaml
+controller:
+  seed:
+    configMap: ie-controller-seed
+```
+
+The Controller reads the file once, when it starts without any configuration. Later changes are made in the Controller. See [Seed file and air-gapped installs](CONTROLLER.md#seed-file-and-air-gapped-installs).
+
+## Step 7 — Request an image
+
+The edge decides which engine a request is for, and so which origin to fetch from, based on the **`Host`** header. So to test, you need two things:
 
 - the **edge address** from step 5 (an IP or a hostname — both work), and
-- your **ImageEngine Delivery Address** (shown in the ImageEngine Control Panel), so the edge has an origin to pull from.
+- the **hostname of your engine** from step 6.
 
 Capture both into variables. The first command takes the IP. The second takes the hostname when your provider assigns no IP, as AWS does:
 
@@ -142,14 +192,14 @@ EDGE=$(kubectl get svc -n imageengine imageengine-kube-edge \
 EDGE=${EDGE:-$(kubectl get svc -n imageengine imageengine-kube-edge \
   -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')}
 
-DELIVERY_ADDRESS=<your-imageengine-delivery-address>   # e.g. abc12345.cdn.imgeng.in
+ENGINE=images.example.com   # the hostname of your engine
 ```
 
-Then send **one** request that connects straight to the edge, tells it which Delivery Address you mean, and forces a resize so you know processing actually ran:
+Then send **one** request that connects straight to the edge, tells it which engine you mean, and forces a resize so you know processing actually ran:
 
 ```bash
 curl -sS -o /dev/null -D - \
-  -H "Host: $DELIVERY_ADDRESS" \
+  -H "Host: $ENGINE" \
   -H "accept: image/avif,image/webp" \
   -H "imgeng-audit: true" \
   "http://$EDGE/path/to/your/image.jpg?imgeng=/w_100" \
@@ -158,18 +208,20 @@ curl -sS -o /dev/null -D - \
 
 Why this shape:
 
-- `-H "Host: $DELIVERY_ADDRESS"` is the trick that makes it work regardless of whether `$EDGE` is an IP or a hostname — you connect to the edge directly and just name your Delivery Address in the header. No `--resolve` or `/etc/hosts` edits.
+- `-H "Host: $ENGINE"` is the trick that makes it work regardless of whether `$EDGE` is an IP or a hostname — you connect to the edge directly and just name your engine in the header. No `--resolve` or `/etc/hosts` edits.
 - `?imgeng=/w_100` forces a 100px-wide resize, so a success proves the image actually flowed through the processor, not just that the edge answered.
 - `imgeng-audit: true` asks the edge to emit its `imgeng-*` debug headers; `-o /dev/null -D -` throws away the image body and prints only the response headers.
 
 **A successful run prints several `imgeng-*` headers** describing the device the edge detected, the transformations it applied, and which cache layer served the response. Seeing any of them means the full chain — edge → varnish → backend → fetcher → processor → OSC — is working. Run it a second time and `imgeng-image-source` should be `frontend`: the image came from the Varnish cache. (`imgeng-origin-cache` does not change. It describes how the cached copy was made.) If you instead get a 4xx/5xx or no `imgeng-*` headers at all, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+
+When it works, point the DNS of your engine's hostname at the edge address, and request the same path on that hostname.
 
 ## Next steps
 
 - [REQUIREMENTS.md](REQUIREMENTS.md) — confirm your cluster meets the hard minimums.
 - [SIZING.md](SIZING.md) — pick a sensible footprint for your traffic volume.
 - [CUSTOMIZATIONS.md](CUSTOMIZATIONS.md) — replicas, autoscaling, ingress, Gateway API, TLS, OSC sizing, and so on.
-- [CONTROLLER.md](CONTROLLER.md) — the Controller's interfaces, unmanaged (air-gapped) installs, and backing up its key.
+- [CONTROLLER.md](CONTROLLER.md) — the Controller's interfaces, seed files, air-gapped installs, the license, and backing up its key.
 - Running two or more edges? Turn on [Edge Warm Start](CUSTOMIZATIONS.md#how-do-i-turn-on-edge-warm-start) so deploys, scale-ups and restarts don't cost you cache hits.
 - [TROUBLESHOOTING.md](TROUBLESHOOTING.md) — when something doesn't work.
 

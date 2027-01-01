@@ -295,6 +295,7 @@ spec:
               value: /etc/imageengine/credential-keys
             - name: IE_CONTROLLER_LICENSE_FILE
               value: /etc/imageengine/license/license
+            
             - name: IE_CONTROLLER_MODE
               value: "unmanaged"
             # Operator interfaces.
@@ -306,8 +307,7 @@ spec:
               value: "true"
             - name: IE_CONTROLLER_MCP_READ_ONLY
               value: "false"
-            # The full reload (web-managed), and in every mode how often the
-            # Controller re-reads the credential keys and re-encrypts.
+            # How often the Controller re-reads the credential keys and re-encrypts.
             
             - name: IE_CONTROLLER_RELOAD_INTERVAL
               value: "300s"

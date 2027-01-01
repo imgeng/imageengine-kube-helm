@@ -38,25 +38,19 @@ Worker nodes need outbound network access to:
 - `https://docker.scientiamobile.com` (image pull for all components).
 - The server(s) that ImageEngine Kube will pull your images from (the fetcher).
 
-In the default web-managed mode, the **Controller pod only** also needs:
-
-- `https://control-api.imageengine.io` (engine settings and origin configuration).
-- `wss://emitter.eleven45.net:443` (configuration changes and purges from the Control Panel).
-
-No other component connects to them. An unmanaged Controller (`controller.mode: unmanaged`, see [CONTROLLER.md](CONTROLLER.md)) needs neither, and with mirrored images the install needs no egress beyond your origins. That includes Detail AI: its model is in the processor image.
+Nothing else leaves the cluster: you configure the deployment in its own [Controller](CONTROLLER.md). With mirrored images, the install needs no egress beyond your origins. That includes Detail AI: its model is in the processor image.
 
 If your cluster sits behind an egress proxy or strict firewall, allow-list those hosts before installing.
 
 ## Pre-existing secrets
 
-By default the chart references two Kubernetes Secrets by name and **does not create them for you**. They must exist in the install namespace before `helm install` runs:
+By default the chart references one Kubernetes Secret by name and **does not create it for you**. It must exist in the install namespace before `helm install` runs:
 
-- `ie-kube-api-key` — opaque secret with key `KEY` set to your ImageEngine API key. Read by the Controller only; not needed with `controller.mode: unmanaged`.
-- `ie-kube-image-pull` — `kubernetes.io/dockerconfigjson` for `docker.scientiamobile.com`. If the cluster can pull the images without this Secret, [set `secrets.imagePullSecretName` to `""`](CUSTOMIZATIONS.md#how-do-i-use-my-own-image-pull-secret-name).
+- `ie-kube-image-pull` — `kubernetes.io/dockerconfigjson` for `docker.scientiamobile.com`, with your ImageEngine API key as the password. If the cluster can pull the images without this Secret, [set `secrets.imagePullSecretName` to `""`](CUSTOMIZATIONS.md#how-do-i-use-my-own-image-pull-secret-name).
 
-The exact `kubectl create secret` commands are in [GETTING_STARTED.md](GETTING_STARTED.md). The chart generates two further Secrets itself, the NATS passwords and the origin-credential key, with a hook Job that needs permission to create Secrets in the namespace; see [CONTROLLER.md](CONTROLLER.md#the-generated-secrets). The image-pull secret name can be overridden via `secrets.imagePullSecretName` if you'd rather use a name that fits your existing convention.
+The exact `kubectl create secret` command is in [GETTING_STARTED.md](GETTING_STARTED.md). The chart generates two further Secrets itself, the NATS passwords and the origin-credential key, with a hook Job that needs permission to create Secrets in the namespace; see [CONTROLLER.md](CONTROLLER.md#the-generated-secrets). The image-pull secret name can be overridden via `secrets.imagePullSecretName` if you'd rather use a name that fits your existing convention.
 
-A third optional secret, `ie-kube-fetcher`, is referenced in [`values.yaml`](https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/values.yaml) as a place to store cloud-storage credentials (AWS / Wasabi keys) for the fetcher when your origins live in private buckets. It's only needed if you uncomment the corresponding env vars. On EKS, private S3 origins can use an IAM role instead of keys; see [AWS](providers/AWS.md#private-s3-origins-with-irsa-or-pod-identity).
+An optional secret, `ie-kube-fetcher`, is referenced in [`values.yaml`](https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/values.yaml) as a place to store cloud-storage credentials (AWS / Wasabi keys) for the fetcher when your origins live in private buckets. It's only needed if you uncomment the corresponding env vars. On EKS, private S3 origins can use an IAM role instead of keys; see [AWS](providers/AWS.md#private-s3-origins-with-irsa-or-pod-identity).
 
 ## Compute footprint
 

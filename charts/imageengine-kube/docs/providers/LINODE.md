@@ -115,7 +115,7 @@ Most common: cert-manager with the DNS-01 solver pointed at the Linode DNS API. 
 
 ## Egress IPs
 
-The fetcher reaches your origins, and every component reaches the ImageEngine endpoints in [REQUIREMENTS.md](../REQUIREMENTS.md#network-egress), from the nodes' own public IPs. Those change whenever the autoscaler adds a node or a node is recycled. If an origin allowlists source addresses, allowlist Linode's address ranges for the region, or send origin traffic through a proxy with a fixed address, rather than listing today's node IPs.
+The fetcher reaches your origins from the nodes' own public IPs. Those change whenever the autoscaler adds a node or a node is recycled. If an origin allowlists source addresses, allowlist Linode's address ranges for the region, or send origin traffic through a proxy with a fixed address, rather than listing today's node IPs.
 
 ## Sample minimal values
 

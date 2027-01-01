@@ -1,17 +1,11 @@
 {{- $full := include "imageengine.fullname" . }}
-{{- $ctrlMode := .Values.controller.mode | default "unmanaged" }}
 {{- $ifaces := default (dict) .Values.controller.interfaces }}
 {{- $rest := dig "rest" "enabled" true $ifaces }}
 {{- $ui := dig "ui" "enabled" true $ifaces }}
 {{- $mcp := dig "mcp" "enabled" true $ifaces }}
 The global ImageEngine Controller is installed as {{ .Release.Name }} in namespace {{ .Release.Namespace }}.
-{{- if eq $ctrlMode "unmanaged" }}
-It is UNMANAGED: you configure the fleet through its interfaces (or
-controller.seed.configMap).
-{{- else }}
-It is WEB-MANAGED: it follows your ImageEngine Control Panel, and its own
-interfaces show the configuration read-only.
-{{- end }}
+You configure the fleet through its interfaces, or start it with a seed file
+(controller.seed.configMap).
 
 The Controller starts once its link certificate exists. Create the TLS Secret
 {{ include "imageengine.linkTlsSecret" . }} for the address clusters will use, if you have not

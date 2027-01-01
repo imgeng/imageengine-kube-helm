@@ -14,7 +14,6 @@
 #                   listener, on loopback).
 #   :9464           Prometheus metrics.
 {{- $ctrl := .Values.controller }}
-{{- $mode := $ctrl.mode | default "unmanaged" }}
 {{- $env := default (dict) $ctrl.env }}
 {{- $ifaces := default (dict) $ctrl.interfaces }}
 apiVersion: apps/v1
@@ -145,8 +144,7 @@ spec:
             - name: IE_CONTROLLER_LICENSE_FILE
               value: /etc/imageengine/license/license
             {{- end }}
-            - name: IE_CONTROLLER_MODE
-              value: {{ $mode | quote }}
+            {{- include "imageengine.derivedEnv" (dict "name" "IE_CONTROLLER_MODE" "value" "unmanaged" "env" $env) | nindent 12 }}
             # Operator interfaces.
             - name: IE_CONTROLLER_REST_ENABLED
               value: {{ dig "rest" "enabled" true $ifaces | quote }}
@@ -156,27 +154,7 @@ spec:
               value: {{ dig "mcp" "enabled" true $ifaces | quote }}
             - name: IE_CONTROLLER_MCP_READ_ONLY
               value: {{ dig "mcp" "readOnly" false $ifaces | quote }}
-            {{- if eq $mode "web-managed" }}
-            # Web-managed: the emitter and the ImageEngine API, with the
-            # installation's API key.
-            {{- include "imageengine.secretEnv" (dict "name" "IE_CONTROLLER_API_KEY" "secret" "ie-kube-api-key" "key" "KEY" "env" $env) | nindent 12 }}
-            {{- /* $(IE_CONTROLLER_API_KEY) resolves only against a var defined
-                   EARLIER in this list. An operator-supplied API key renders
-                   further down with controller.env, so skip the derived key
-                   then instead of emitting an unresolvable reference. */}}
-            {{- if not (hasKey $env "IE_CONTROLLER_API_KEY") }}
-            {{- include "imageengine.derivedEnv" (dict "name" "IE_CONTROLLER_EMITTER_KEY" "value" "api-key:$(IE_CONTROLLER_API_KEY)" "env" $env) | nindent 12 }}
-            {{- end }}
-            {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_CONTROLLER_EMITTER_SERVER" "value" .Values.imageengine.emitterServer "env" $env) | nindent 12 }}
-            {{- $ch := default (dict) (dig "emitter" "channels" (dict) $ctrl) }}
-            {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_CONTROLLER_EMITTER_SETTINGS_CHANNEL" "value" $ch.settings "env" $env) | nindent 12 }}
-            {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_CONTROLLER_EMITTER_ORIGINCONF_CHANNEL" "value" $ch.originConf "env" $env) | nindent 12 }}
-            {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_CONTROLLER_EMITTER_DELIVERY_PURGE_CHANNEL" "value" $ch.deliveryPurge "env" $env) | nindent 12 }}
-            {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_CONTROLLER_EMITTER_OBJECT_PURGE_CHANNEL" "value" $ch.objectPurge "env" $env) | nindent 12 }}
-            {{- include "imageengine.derivedEnvIfSet" (dict "name" "IE_CONTROLLER_API_URL" "value" .Values.imageengine.imageEngineApiUrl "env" $env) | nindent 12 }}
-            {{- end }}
-            # The full reload (web-managed), and in every mode how often the
-            # Controller re-reads the credential keys and re-encrypts.
+            # How often the Controller re-reads the credential keys and re-encrypts.
             {{- include "imageengine.derivedEnv" (dict "name" "IE_CONTROLLER_RELOAD_INTERVAL" "value" ($ctrl.reloadInterval | default "300s") "env" $env) | nindent 12 }}
             {{- if and (dig "seed" "configMap" "" $ctrl) (not (hasKey $env "IE_CONTROLLER_SEED_FILE")) }}
             # Read at first start, when the store is empty.

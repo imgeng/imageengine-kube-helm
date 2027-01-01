@@ -78,38 +78,6 @@ If you renamed the secret via `secrets.imagePullSecretName`, the secret name in 
 
 ---
 
-## The Controller cannot authenticate to the ImageEngine API
-
-In web-managed mode only the Controller uses the API key; the edge, backend and
-OSC never see it.
-
-**Symptom:** The Controller logs authentication failures, a missing API key or
-"subscription not active", or exits with code 2 and a configuration message.
-The edge, backend and OSC stay not ready on a new install, because they have no
-configuration yet.
-
-**Fix:**
-
-1. Confirm the API key secret exists and has a `KEY` field:
-  ```bash
-   kubectl get secret ie-kube-api-key -n imageengine -o jsonpath='{.data.KEY}' | base64 -d
-  ```
-2. Confirm the value matches the API key from your ImageEngine Control Panel.
-3. Confirm your ImageEngine Kube subscription or trial is active in the Control Panel — if not, the API rejects the key even if it's syntactically valid.
-
-If the secret is wrong, recreate it and restart the Controller:
-
-```bash
-kubectl delete secret ie-kube-api-key -n imageengine
-kubectl create secret generic ie-kube-api-key -n imageengine --from-literal=KEY=<your-api-key>
-kubectl rollout restart deploy -n imageengine -l app=imageengine-kube,tier=controller
-```
-
-If the deployment has already loaded its configuration, it keeps serving with
-it while the Controller cannot reach the API.
-
----
-
 ## Pods stuck in `ContainerCreating` or `CreateContainerConfigError` after install
 
 **Symptom:** NATS, the Controller, the edge, the backend or the OSC wait with
@@ -178,9 +146,8 @@ directory is empty.
    in `Pending` usually waits for its volume (see the OSC PVC section below;
    the same applies to `nats-data-*` PVCs).
 2. Is the Controller ready? `kubectl -n imageengine get pods -l tier=controller`
-   and its logs. Until it has loaded the configuration once (from the
-   ImageEngine API in web-managed mode, or your seed file), the components
-   have nothing to load.
+   and its logs. Until it has started and loaded your seed file, if you gave it
+   one, the components have nothing to load.
    The edge also waits for the bucket of width policies, `ie_width_policy`,
    which a Controller of chart 1.13.0 creates at start (an empty bucket is
    enough): an edge that stays not ready while the other components are ready
