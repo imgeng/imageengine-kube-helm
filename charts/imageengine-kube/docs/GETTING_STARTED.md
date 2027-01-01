@@ -34,6 +34,11 @@ These examples install everything into a dedicated `imageengine` namespace. Crea
 kubectl create namespace imageengine
 ```
 
+> **Use one namespace for each installation.** Two full releases in the same
+> namespace mix their traffic, because several Services select pods by component
+> and not by release. To run a second one, for example for staging, install it
+> into a namespace of its own.
+
 Create the following Secret before the install. The chart generates its own
 [internal Secrets](CONTROLLER.md#the-generated-secrets).
 

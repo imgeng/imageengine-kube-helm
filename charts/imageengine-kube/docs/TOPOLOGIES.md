@@ -43,6 +43,11 @@ the backend release's, and the other way round. The releases share no
 configuration path, so either can be upgraded or lost without the other
 losing its configuration.
 
+Don't run the same tier twice in one namespace: several Services select pods by
+component and not by release, so the two releases would mix their traffic. Give
+each installation a namespace of its own. One frontend-only and one backend-only
+release can share a namespace.
+
 With [offline licensing](CONTROLLER.md#offline-licensing), **both** releases
 need `split_topology` in the signed license. Set `controller.licenseSecret`
 in each release and install and rotate the same `imageengine.jws` in each
