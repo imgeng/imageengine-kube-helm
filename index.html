@@ -260,18 +260,6 @@ helm repo update</pre>
             <div class="tile-desc">Full and backend releases include an app worker. Deploy each App separately, register it with the Controller and enable it per engine. The Processor runs inline steps. The worker handles queued analysis and transforms.</div>
           </div>
         </div>
-        <div class="tile" style="margin-top: 20px;">
-          <div class="tile-title">Upgrading from 1.12?</div>
-          <div class="tile-desc">Read <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/CONTROLLER.md#moving-from-an-earlier-chart-version">Moving from an earlier chart version</a> first. It lists every removed setting. The main points:</div>
-          <div class="checklist" style="margin-top: 14px;">
-            <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>License first.</strong> Create its Secret before the upgrade. Without a valid license, image requests are answered with 403.</span></div>
-            <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>Engines are not carried over.</strong> Enter them in the Controller, or prepare a seed file for the upgrade.</span></div>
-            <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>About a minute of 503</strong> for images that Varnish does not have. To avoid it, install 1.13.0 as a second release in its own namespace, test it, and then move your DNS or CDN to it.</span></div>
-            <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>30 GiB of node disk for each Varnish pod.</strong> Its cache files now have a fixed size. Also leave room for one extra edge and backend pod during the rollout.</span></div>
-            <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>Originals and metadata need your permission.</strong> <code>/pass_true</code> and <code>/meta_true</code> in a URL do nothing until you allow them, for an engine or a path.</span></div>
-            <div class="check"><span class="check-mark">✓</span><span class="check-text"><strong>Your own NATS Secret</strong> needs a password for every component. Remove old image overrides: the components of this version belong together.</span></div>
-          </div>
-        </div>
         <div class="code" style="margin-top: 20px;">
           <div class="code-head"><span class="code-label">Check the example release and open the local operator UI</span></div>
           <pre class="code-body">kubectl -n imageengine exec deploy/imageengine-kube-controller -- ie-controller status
@@ -424,7 +412,7 @@ cosign verify --key cosign.pub \
       <div class="grid-3 grid-tight">
         <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/GETTING_STARTED.md" class="tile doc-card"><div class="tile-title">Getting started →</div><div class="tile-desc">The full first-deployment walkthrough, start to finish.</div></a>
         <a href="configurator.html" class="tile doc-card"><div class="tile-title">Sizing configurator →</div><div class="tile-desc">Generate a values-override.yaml sized for your traffic and catalog.</div></a>
-        <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/CONTROLLER.md" class="tile doc-card"><div class="tile-title">Controller →</div><div class="tile-desc">License, engines, upgrades, NATS and credential backups.</div></a>
+        <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/CONTROLLER.md" class="tile doc-card"><div class="tile-title">Controller →</div><div class="tile-desc">License, engines, NATS and credential backups.</div></a>
         <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/APPS.md" class="tile doc-card"><div class="tile-title">Apps →</div><div class="tile-desc">Deploy, register and enable Apps. Inspect uploads and monitor jobs.</div></a>
         <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/MONITORING.md" class="tile doc-card"><div class="tile-title">Monitoring →</div><div class="tile-desc">Scrape metrics and troubleshoot the delivery pipeline.</div></a>
         <a href="https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/TOPOLOGIES.md" class="tile doc-card"><div class="tile-title">Deployment topologies →</div><div class="tile-desc">Connect separate frontend and backend releases.</div></a>
