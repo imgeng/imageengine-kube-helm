@@ -48,7 +48,7 @@ component and not by release, so the two releases would mix their traffic. Give
 each installation a namespace of its own. One frontend-only and one backend-only
 release can share a namespace.
 
-With [offline licensing](CONTROLLER.md#offline-licensing), **both** releases
+With a [license](CONTROLLER.md#license), **both** releases
 need `split_topology` in the signed license. Set `controller.licenseSecret`
 in each release and install and rotate the same `imageengine.jws` in each
 namespace. Alternatively, if the license also allows `global_controller`,

@@ -1175,7 +1175,7 @@ spec:
             secretName: my-credential-keys
         - name: license
           secret:
-            secretName: "my-offline-license"
+            secretName: "my-license"
             # A missing license must not prevent the Controller from starting.
             optional: true
             defaultMode: 0440

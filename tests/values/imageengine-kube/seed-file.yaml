@@ -13,7 +13,7 @@ controller:
   originCredentialSecrets:
     - origin-a
     - origin-b
-  licenseSecret: my-offline-license
+  licenseSecret: my-license
   appCredentialsSecret: my-app-keys
   existingSecrets:
     natsAuth: my-nats-auth

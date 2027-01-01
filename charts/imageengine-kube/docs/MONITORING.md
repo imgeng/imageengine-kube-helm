@@ -238,7 +238,7 @@ same things. The components send them through NATS
 
 ### The license
 
-Without a valid [license](CONTROLLER.md#offline-licensing) no images are delivered, so
+Without a valid [license](CONTROLLER.md#license) no images are delivered, so
 watch its end. The Controller has these metrics:
 
 | What | Query | Look for |

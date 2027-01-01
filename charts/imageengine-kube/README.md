@@ -14,7 +14,7 @@ The chart is published to the Helm repository at `https://kube.imageengine.io`. 
 
 > **Active trial or subscription required.** The chart's container images are pulled from `docker.scientiamobile.com` with your ImageEngine API key. See [imageengine.io](https://imageengine.io) to get your key.
 
-> **A license is required, too.** Since chart 1.13.0, ImageEngine delivers images only with a valid license file. Sign in to the [Control Panel](https://control.imageengine.io/) and choose **Subscription → License → Download License**. It is checked inside your cluster, without a connection to ImageEngine. See [Offline licensing](docs/CONTROLLER.md#offline-licensing).
+> **A license is required, too.** Since chart 1.13.0, ImageEngine delivers images only with a valid license file. Sign in to the [Control Panel](https://control.imageengine.io/) and choose **Subscription → License → Download License**. It is checked inside your cluster, without a connection to ImageEngine. See [License](docs/CONTROLLER.md#license).
 
 For anything beyond the quick-start below, see the docs linked in [Where to next](#where-to-next) at the bottom of this page.
 
@@ -40,7 +40,7 @@ For anything beyond the quick-start below, see the docs linked in [Where to next
 
 3. **Create the license Secret** from the file `imageengine.jws` that you downloaded. The same command renews it:
    ```bash
-   kubectl -n imageengine create secret generic ie-offline-license \
+   kubectl -n imageengine create secret generic ie-license \
      --from-file=license=./imageengine.jws --dry-run=client -o yaml |
      kubectl -n imageengine apply --server-side --field-manager=imageengine-license -f -
    ```
@@ -49,7 +49,7 @@ For anything beyond the quick-start below, see the docs linked in [Where to next
    ```yaml
    provider: aws
    controller:
-     licenseSecret: ie-offline-license   # the name of the Secret, never the license itself
+     licenseSecret: ie-license   # the name of the Secret, never the license itself
    ```
    Prefer hostname routing through an Ingress or a Gateway API `HTTPRoute` instead? See your provider doc for the
    right `service.type` / `ingress` / `httpRoute` combination (e.g. [AWS](docs/providers/AWS.md)).
@@ -142,7 +142,7 @@ Setting `provider:` auto-configures the right storage class for that platform, t
 
 ## Upgrading
 
-**From a version before 1.13.0,** create the [license Secret](docs/CONTROLLER.md#offline-licensing) first, and read [Moving from an earlier chart version](docs/CONTROLLER.md#moving-from-an-earlier-chart-version).
+**From a version before 1.13.0,** create the [license Secret](docs/CONTROLLER.md#license) first, and read [Moving from an earlier chart version](docs/CONTROLLER.md#moving-from-an-earlier-chart-version).
 
 ```bash
 helm repo update

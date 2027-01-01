@@ -26,7 +26,7 @@ annotations:
     url: https://kube.imageengine.io/pubkey.asc
   artifacthub.io/changes: |
     - kind: added
-      description: "A license is required: ImageEngine delivers images only with a valid license file, which the edge and the backend check inside your cluster, without a connection to ImageEngine. Create a Secret from it before you install or upgrade, and set its name in controller.licenseSecret. Every engine counts as a production engine unless you mark it as one for development, QA or staging. See docs/CONTROLLER.md, Offline licensing."
+      description: "A license is required: ImageEngine delivers images only with a valid license file, which the edge and the backend check inside your cluster, without a connection to ImageEngine. Create a Secret from it before you install or upgrade, and set its name in controller.licenseSecret. Every engine counts as a production engine unless you mark it as one for development, QA or staging. See docs/CONTROLLER.md, License."
     - kind: added
       description: "Each engine has a tab Rights & Provenance in the Controller's web UI: say once what AI systems may do with your images, and ImageEngine tells them in response headers, in robots.txt and in the image files. Write your copyright into the images. Allow, watch or block robots by their kind, or give them a changed image. Without these settings nothing changes."
     - kind: changed

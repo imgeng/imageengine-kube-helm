@@ -1,4 +1,4 @@
 controller:
-  licenseSecret: ie-offline-license
+  licenseSecret: ie-license
   env:
     IE_CONTROLLER_LICENSE_FILE: /other/path

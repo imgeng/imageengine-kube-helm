@@ -17,7 +17,7 @@
 # split_topology) as key `license` in each release's namespace. Omit this
 # setting if both releases receive the license from a Global Controller.
 controller:
-  licenseSecret: ie-offline-license
+  licenseSecret: ie-license
 
 frontend:
   enabled: true

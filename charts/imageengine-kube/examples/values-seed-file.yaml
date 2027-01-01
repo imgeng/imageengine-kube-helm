@@ -19,8 +19,8 @@
 controller:
   # No images are delivered without a license. Transfer imageengine.jws
   # securely, and install it under the key `license` first. Rotate in place; see
-  # docs/CONTROLLER.md, "Offline licensing". Never put the file in values.
-  licenseSecret: ie-offline-license
+  # docs/CONTROLLER.md, "License". Never put the file in values.
+  licenseSecret: ie-license
 
   # The seed file, read once at first start when the store is empty.
   seed:

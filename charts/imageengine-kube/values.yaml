@@ -475,9 +475,9 @@ controller:
     configMap: ""
     key: seed.json
   # Optional name of an existing Secret in this namespace. Its `license` key
-  # holds the signed offline token. Only the Controller mounts it, re-reading
+  # holds the signed license. Only the Controller mounts it, re-reading
   # it every 60s. When it is empty, no images are delivered until you upload
-  # the license in the Controller. Never put the token in values. See docs/CONTROLLER.md, "Offline licensing".
+  # the license in the Controller. Never put the token in values. See docs/CONTROLLER.md, "License".
   licenseSecret: ""
   # Existing Secrets that origin credentials may reference instead
   # of holding a value, so a seed file holds no secrets. Each is mounted into

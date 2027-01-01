@@ -48,7 +48,7 @@ OSC 5 cleaner has an I/O budget instead.
 {{- $needs := include "imageengine.minimumController" . }}
 {{- if regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+$" $tag }}
 {{- if semverCompare (printf "<%s" $needs) $tag }}
-{{- fail (printf "\n\nImageEngine: images.controller is %s, and this chart needs Controller %s or later. The edge and the backend get your license from the Controller, and deliver no images with an earlier one. Remove images.controller from your values to run the version that belongs to this chart, or set a later one. See docs/CONTROLLER.md, \"Offline licensing\"." $tag $needs) }}
+{{- fail (printf "\n\nImageEngine: images.controller is %s, and this chart needs Controller %s or later. The edge and the backend get your license from the Controller, and deliver no images with an earlier one. Remove images.controller from your values to run the version that belongs to this chart, or set a later one. See docs/CONTROLLER.md, \"License\"." $tag $needs) }}
 {{- end }}
 {{- end }}
 

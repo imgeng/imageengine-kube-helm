@@ -50,7 +50,7 @@ A deployment can also be managed by a **global Controller**, which configures
 many clusters from one place. See the
 [imageengine-controller-global chart](../../imageengine-controller-global/README.md).
 
-## Offline licensing
+## License
 
 Since chart 1.13.0, ImageEngine delivers images only with a valid license. The
 license is a signed file, separate from the registry password. The Controller
@@ -72,7 +72,7 @@ unmodified file. For an air-gapped installation, transfer it securely to your
 administration machine first. Use this command for both initial installation and rotation:
 
 ```bash
-kubectl -n imageengine create secret generic ie-offline-license \
+kubectl -n imageengine create secret generic ie-license \
   --from-file=license=./imageengine.jws --dry-run=client -o yaml |
   kubectl -n imageengine apply --server-side --field-manager=imageengine-license -f -
 ```
@@ -81,12 +81,12 @@ Set only the Secret's name in the release values:
 
 ```yaml
 controller:
-  licenseSecret: ie-offline-license
+  licenseSecret: ie-license
 ```
 
 - **[Split deployment](TOPOLOGIES.md):** the license must allow `split_topology`.
   Install and rotate the same file in both release namespaces.
-- **[Fleet](../../imageengine-controller-global/README.md#offline-license):**
+- **[Fleet](../../imageengine-controller-global/README.md#license):**
   install and rotate the file on the Global Controller instead. It requires
   `global_controller` and, for split releases, `split_topology`. Leave
   `controller.licenseSecret` empty on linked clusters. Each local Controller
@@ -300,7 +300,7 @@ controller:
 ```
 
 - **Air-gapped.** The deployment needs no connection out of the cluster for its
-  configuration. The [license](#offline-licensing) needs no connection either.
+  configuration. The [license](#license) needs no connection either.
 - **Seed file.** `controller.seed.configMap` names an existing ConfigMap that
   holds a Controller export document. The Controller reads it when its store
   is empty, which is at the first install. Later changes to the ConfigMap are
@@ -325,7 +325,7 @@ controller:
 ## The generated Secrets
 
 You supply `ie-kube-image-pull` and any
-[offline license Secret](#offline-licensing). The chart generates two other
+[license Secret](#license). The chart generates two other
 Secrets:
 
 | Secret | Keys | Mounted into |
@@ -449,7 +449,7 @@ Keep that file as safe as the credentials themselves.
   other roles can read only its own replies, so the
   edge, the object storage cache and the app worker can never read origin
   credentials.
-- **Offline licensing.** Only the Controller writes `ie_license`: the unchanged
+- **License.** Only the Controller writes `ie_license`: the unchanged
   signed token in `current` and the clock floor in `time_floor`. Only the
   edge, backend and app worker have read-only access, and only where they
   run. When NATS is down at startup the edge and backend
@@ -630,7 +630,7 @@ What else changes on upgrade:
 - **The Secret `ie-kube-api-key`** is not used any more. Delete it once you no
   longer need to roll back.
 - **A license.** Without a valid one, no images are delivered. Create its Secret
-  before the upgrade; see [Offline licensing](#offline-licensing).
+  before the upgrade; see [License](#license).
 - **Originals and metadata.** Visitors can no longer get the original file with
   `/pass_true` in a URL, or the camera data and GPS position with `/meta_true`. To
   allow it, turn on "Let visitors request originals" or "Let visitors request
@@ -668,7 +668,7 @@ What else changes on upgrade:
 ### What you see during the upgrade
 
 The upgrade from 1.12 is one `helm upgrade`. Create the
-[license Secret](#offline-licensing) first.
+[license Secret](#license) first.
 
 **Plan it for a quiet time. For about a minute, images that Varnish does not
 have are answered with 503.** The old backend and the new origin fetcher do not

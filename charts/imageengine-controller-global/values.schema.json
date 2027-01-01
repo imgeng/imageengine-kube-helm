@@ -148,7 +148,7 @@
           }
         },
         "licenseSecret": {
-          "description": "Name of an existing Secret containing the signed offline token under the key license. Empty: no file mounted. Set the name, never the token.",
+          "description": "Name of an existing Secret containing the signed license under the key license. Empty: no file mounted. Set the name, never the token.",
           "type": "string",
           "maxLength": 253,
           "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$"

@@ -544,7 +544,7 @@ spec:
             secretName: t-imageengine-kube-credential-keys
         - name: license
           secret:
-            secretName: "ie-offline-license"
+            secretName: "ie-license"
             # A missing license must not prevent the Controller from starting.
             optional: true
             defaultMode: 0440

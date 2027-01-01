@@ -164,7 +164,7 @@ directory is empty.
 **Symptom:** All pods are ready, but every image gets `403`, and `/robots.txt`
 gets `503`.
 
-ImageEngine delivers images only with a valid [license](CONTROLLER.md#offline-licensing).
+ImageEngine delivers images only with a valid [license](CONTROLLER.md#license).
 Look at the reason in the edge's metric `imageengine_edge_reject_total`, or as
 `error.type` in its access log:
 

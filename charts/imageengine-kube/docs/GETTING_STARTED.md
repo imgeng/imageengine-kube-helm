@@ -59,7 +59,7 @@ If your cluster can already pull all images, including the bootstrap Job's
 image, you can skip this Secret by setting `secrets.imagePullSecretName` to
 `""` in your values file.
 
-### `ie-offline-license` (your license)
+### `ie-license` (your license)
 
 ImageEngine delivers images only with a valid license. The registry credentials
 above don't include it. Sign in to the [Control Panel](https://control.imageengine.io/),
@@ -67,13 +67,13 @@ choose **Subscription → License → Download License**, and create the Secret
 from the file:
 
 ```bash
-kubectl -n imageengine create secret generic ie-offline-license \
+kubectl -n imageengine create secret generic ie-license \
   --from-file=license=./imageengine.jws --dry-run=client -o yaml |
   kubectl -n imageengine apply --server-side --field-manager=imageengine-license -f -
 ```
 
 The same command renews it. The check needs no connection to ImageEngine. See
-[Offline licensing](CONTROLLER.md#offline-licensing).
+[License](CONTROLLER.md#license).
 
 Every engine counts as a production engine unless you mark it
 as non-production. See [Production engines](CONTROLLER.md#production-engines).
@@ -98,7 +98,7 @@ Create `imageengine-values.yaml`:
 ```yaml
 provider: aws
 controller:
-  licenseSecret: ie-offline-license
+  licenseSecret: ie-license
 ```
 
 That's it: the edge gets a public LoadBalancer from your cloud, with no Ingress controller or Gateway to install. To route hostnames through an Ingress controller or a Gateway you already run instead, see [How do I add an Ingress in front of the Service?](CUSTOMIZATIONS.md#how-do-i-add-an-ingress-in-front-of-the-service) and [How do I route through a Gateway?](CUSTOMIZATIONS.md#how-do-i-route-through-a-gateway-gateway-api). Other settings have **compact evaluation defaults**, not production capacity guarantees. The current chart starts with one edge, three Varnish shards and four OSC shards; advanced HPA, tracing, monitoring and Edge Warm Start are opt-in. Before production, use [SIZING.md](SIZING.md) and [CUSTOMIZATIONS.md](CUSTOMIZATIONS.md) to size and instrument the pipeline.

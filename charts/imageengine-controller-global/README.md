@@ -39,7 +39,7 @@ configuration. It runs no edge, backend or cache.
   pull the Controller, bootstrap Job and NATS images without it.
 - A TLS certificate for the address the clusters will use (see
   [TLS for the link](#tls-for-the-link)).
-- An [offline license](#offline-license) for the fleet, separate from the
+- A [license](#license) for the fleet, separate from the
   registry credentials.
 
 ## Install
@@ -81,7 +81,7 @@ Add engines and change the configuration through the web UI, the REST API or the
 MCP endpoint, or start with a seed file (`controller.seed.configMap`). Nothing
 leaves the cluster to fetch configuration.
 
-## Offline license
+## License
 
 The clusters deliver images only with a valid license, which they get from the
 global Controller. Sign in to the [Control Panel](https://control.imageengine.io/)
@@ -109,7 +109,7 @@ and Controller. Leave `controller.licenseSecret` empty on the linked clusters:
 they receive the license over the existing TLS link, not through shared NATS.
 Verify the ID and dates on each cluster's `GET /api/v1/license` after rotation
 and **before** you move traffic to a new or upgraded cluster. See the cluster
-chart's [offline licensing procedure](../imageengine-kube/docs/CONTROLLER.md#offline-licensing).
+chart's [license procedure](../imageengine-kube/docs/CONTROLLER.md#license).
 
 Every engine counts as a production engine unless you mark it as
 non-production: see [Production engines](../imageengine-kube/docs/CONTROLLER.md#production-engines).
@@ -247,7 +247,7 @@ See [values.yaml](values.yaml); every key is documented there. The most used:
 | `controller.interfaces.{rest,ui,mcp}.enabled` | `true` | Turn off any operator interface |
 | `controller.interfaces.mcp.readOnly` | `false` | MCP without operations that change something |
 | `controller.seed.configMap` | `""` | A seed file, read at first start |
-| `controller.licenseSecret` | `""` | Existing offline license Secret; empty omits the mount |
+| `controller.licenseSecret` | `""` | Existing license Secret; empty omits the mount |
 | `controller.existingSecrets.{natsAuth,credentialKeys}` | `""` | Your own Secrets |
 | `link.tls.secretName` | `""` | The link certificate |
 | `link.service.type` | `ClusterIP` | `LoadBalancer` to publish the link |

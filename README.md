@@ -11,7 +11,7 @@ Pages, and a copy of the index is also reachable at
 ## Install
 
 The pinned images predate runtime licensing. Enforcing images require a
-[signed `imageengine.jws`](charts/imageengine-kube/docs/CONTROLLER.md#offline-licensing)
+[signed `imageengine.jws`](charts/imageengine-kube/docs/CONTROLLER.md#license)
 separate from the registry credentials below. For upgrades, verify the license on the
 Controller before rolling out the enforcing backend and edge.
 
