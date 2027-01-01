@@ -113,6 +113,12 @@ licensing:
 Over the limit, the Controller refuses the license, or the change that would
 exceed it. The License page and `problem` in `GET /api/v1/license` say why.
 
+With a Developer license, every engine is a non-production engine.
+
+The edge sends `Imgeng-License: non-production` with every response of a
+non-production engine, and the web UI shows a notice on it. Nothing is slowed
+down or refused.
+
 The Controller pinned here predates licensing and refuses a document with the
 field `production`.
 
