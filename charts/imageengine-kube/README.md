@@ -136,7 +136,7 @@ Setting `provider:` auto-configures the right storage class for that platform, t
 | `aws` | `gp3` | 300 IOPS, 6 MiB/s | `alb` | [docs/providers/AWS.md](docs/providers/AWS.md) |
 | `azure` | `managed-csi-premium-v2` | 300 IOPS, 6 MiB/s | cluster default | [docs/providers/AZURE.md](docs/providers/AZURE.md) |
 | `digitalocean` | `do-block-storage` | 500 IOPS, 10 MiB/s | cluster default | [docs/providers/DIGITALOCEAN.md](docs/providers/DIGITALOCEAN.md) |
-| `gke` | `standard-rwo` | 300 IOPS, 7 MiB/s | `gce` | [docs/providers/GKE.md](docs/providers/GKE.md) |
+| `gke` | `dynamic-rwo` | 300 IOPS, 7 MiB/s | `gce` | [docs/providers/GKE.md](docs/providers/GKE.md) |
 | `linode` | `linode-block-storage-retain` | 600 IOPS, 15 MiB/s | cluster default | [docs/providers/LINODE.md](docs/providers/LINODE.md) |
 | `custom` | `standard` | 100 IOPS, 4 MiB/s | cluster default | [docs/providers/CUSTOM.md](docs/providers/CUSTOM.md) — bare metal, on-premise, self-managed |
 
