@@ -43,6 +43,14 @@ the backend release's, and the other way round. The releases share no
 configuration path, so either can be upgraded or lost without the other
 losing its configuration.
 
+With [offline licensing](CONTROLLER.md#offline-licensing), **both** releases
+need `split_topology` in the signed license. Set `controller.licenseSecret`
+in each release and install and rotate the same `imageengine.jws` in each
+namespace. Alternatively, if the license also allows `global_controller`,
+join both releases to the same Global Controller and manage the license
+there instead. Verify each local Controller's license before upgrading to
+an enforcing edge or backend. Neither verifier reads the other release's NATS.
+
 ## The multi-region split
 
 ```

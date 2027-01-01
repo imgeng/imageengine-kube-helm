@@ -8,6 +8,7 @@ nats:
   networkPolicy:
     enabled: true
 controller:
+  licenseSecret: ie-offline-license
   networkPolicy:
     enabled: true
 edge:

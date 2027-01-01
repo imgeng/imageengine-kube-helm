@@ -309,6 +309,8 @@ spec:
               value: "1073741824"
             - name: IE_CONTROLLER_CREDENTIAL_KEYS_DIR
               value: /etc/imageengine/credential-keys
+            - name: IE_CONTROLLER_LICENSE_FILE
+              value: /etc/imageengine/license/license
             - name: IE_CONTROLLER_MODE
               value: "web-managed"
             # Operator interfaces.
@@ -377,6 +379,10 @@ spec:
             - name: credential-keys
               mountPath: /etc/imageengine/credential-keys
               readOnly: true
+            # Mount the directory: a subPath would not receive rotations.
+            - name: license
+              mountPath: /etc/imageengine/license
+              readOnly: true
             - name: link-tls
               mountPath: /etc/imageengine/link-tls
               readOnly: true
@@ -391,6 +397,15 @@ spec:
         - name: credential-keys
           secret:
             secretName: t-imageengine-controller-global-credential-keys
+        - name: license
+          secret:
+            secretName: "ie-fleet-license"
+            # A missing license must not prevent the Controller from starting.
+            optional: true
+            defaultMode: 0440
+            items:
+              - key: license
+                path: license
         - name: link-tls
           secret:
             secretName: global-link-tls

@@ -10,6 +10,11 @@ Pages, and a copy of the index is also reachable at
 
 ## Install
 
+The pinned images predate runtime licensing. Enforcing images require a
+[signed `imageengine.jws`](charts/imageengine-kube/docs/CONTROLLER.md#offline-licensing)
+separate from the API key below. For upgrades, verify the license on the
+Controller before rolling out the enforcing backend and edge.
+
 ```bash
 helm repo add imageengine https://kube.imageengine.io
 helm repo update

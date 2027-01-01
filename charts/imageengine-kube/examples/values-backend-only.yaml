@@ -13,6 +13,12 @@
 # the frontend releases'. In the default web-managed mode every Controller
 # follows the same ImageEngine Control Panel. See docs/CONTROLLER.md.
 
+# For enforcing images, install and rotate the same imageengine.jws (with
+# split_topology) as key `license` in each release's namespace. Omit this
+# setting if both releases receive the license from a Global Controller.
+controller:
+  licenseSecret: ie-offline-license
+
 frontend:
   enabled: false
 backendStack:

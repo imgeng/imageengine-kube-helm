@@ -18,6 +18,7 @@ nats:
     exporter:
       enabled: true
 controller:
+  licenseSecret: imageengine.license
   env:
     IE_CONTROLLER_APP_JOBS_MAX_BYTES: "134217728"
   networkPolicy:

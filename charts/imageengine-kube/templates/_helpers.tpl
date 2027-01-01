@@ -614,6 +614,9 @@ Usage: {{ include "imageengine.renderEnv" .Values.edge.env | nindent 12 }}
 */}}
 {{- define "imageengine.renderEnv" -}}
 {{- range $k, $v := . }}
+{{- if eq $k "IE_CONTROLLER_LICENSE_FILE" }}
+{{- fail "\n\nImageEngine: IE_CONTROLLER_LICENSE_FILE is set only on the Controller, from controller.licenseSecret. Set the Secret name there instead of using env." }}
+{{- end }}
 - name: {{ $k }}
 {{- if kindIs "map" $v }}
   valueFrom:
@@ -777,16 +780,18 @@ has full access, because it creates and writes every bucket and stream.
 Keep this in step with imageengine-lib's ielib/configfeed/PERMISSIONS.md.
 */}}
 {{- define "imageengine.natsRoles" -}}
+# Only the Controller writes ie_license. In a split release, the absent
+# tier's NATS user still exists but cannot read the license.
 # ie_width_policy: the natural-width policy of each engine, which the
 # Controller derives from the engine's apps. Granted whatever
 # edge.naturalWidthCache says: an edge with the cache off just never reads it.
 edge:
-  kv: [ie_params, ie_waf, ie_origin, ie_width_policy]
+  kv: [ie_params, ie_waf, ie_origin, ie_width_policy{{ if .Values.frontend.enabled }}, ie_license{{ end }}]
   streams: {IE_PURGE: ie.purge.delivery}
   publish: [ie.purge.ack.delivery, "ie.status.edge.*"]
 backend:
   # ie_app_credentials: the accounts of apps, with their keys encrypted.
-  kv: [ie_origin, ie_origin_secrets, ie_apps, ie_sideapps, ie_app_credentials]
+  kv: [ie_origin, ie_origin_secrets, ie_apps, ie_sideapps, ie_app_credentials{{ if .Values.backendStack.enabled }}, ie_license{{ end }}]
   streams: {}
   # The storage events of apps (IE_APP_JOBS), the origin_stored jobs it
   # queues again for an origin missing an app's metadata (ADR 0026, decision
@@ -807,7 +812,7 @@ osc:
 # 0036) in ie_app_leases and shares the analysis budget, ie_app_budget, with
 # the backend; the Controller creates both, and neither holds configuration.
 appworker:
-  kv: [ie_apps, ie_sideapps, ie_app_credentials]
+  kv: [ie_apps, ie_sideapps, ie_app_credentials, ie_license]
   streams: {}
   consumers: {IE_APP_JOBS: [events, jobs, transforms]}
   kvWrite: [ie_app_leases, ie_app_budget]

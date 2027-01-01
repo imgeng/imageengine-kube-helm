@@ -151,6 +151,11 @@ data:
             "$JS.API.CONSUMER.DELETE.KV_ie_width_policy.*",
             "$JS.API.DIRECT.GET.KV_ie_width_policy.>",
             "$JS.FC.KV_ie_width_policy.>",
+            "$JS.API.STREAM.INFO.KV_ie_license",
+            "$JS.API.CONSUMER.CREATE.KV_ie_license.>",
+            "$JS.API.CONSUMER.DELETE.KV_ie_license.*",
+            "$JS.API.DIRECT.GET.KV_ie_license.>",
+            "$JS.FC.KV_ie_license.>",
             "$JS.API.STREAM.INFO.IE_PURGE",
             "$JS.API.CONSUMER.CREATE.IE_PURGE.*.ie.purge.delivery",
             "$JS.API.CONSUMER.MSG.NEXT.IE_PURGE.*",
@@ -477,6 +482,8 @@ spec:
               value: "1073741824"
             - name: IE_CONTROLLER_CREDENTIAL_KEYS_DIR
               value: /etc/imageengine/credential-keys
+            - name: IE_CONTROLLER_LICENSE_FILE
+              value: /etc/imageengine/license/license
             - name: IE_CONTROLLER_TOPOLOGY
               value: "frontend"
             - name: IE_CONTROLLER_MODE
@@ -551,6 +558,10 @@ spec:
             - name: credential-keys
               mountPath: /etc/imageengine/credential-keys
               readOnly: true
+            # Mount the directory: a subPath would not receive rotations.
+            - name: license
+              mountPath: /etc/imageengine/license
+              readOnly: true
             - name: tmp
               mountPath: /tmp
       volumes:
@@ -562,6 +573,15 @@ spec:
         - name: credential-keys
           secret:
             secretName: t-imageengine-kube-credential-keys
+        - name: license
+          secret:
+            secretName: "ie-offline-license"
+            # A missing license must not prevent the Controller from starting.
+            optional: true
+            defaultMode: 0440
+            items:
+              - key: license
+                path: license
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
@@ -759,7 +779,7 @@ spec:
         app.kubernetes.io/instance: "t"
       annotations:
         # Restart NATS when its configuration changes.
-        checksum/config: c2d1ad6bbe9d11eced8548398f7e4ea30707ffe830d4bb0f7e5f689c7c3e9bd3
+        checksum/config: a8b75474f4d82f675987e14daf84bc1bc5e0d2c5c79266aeccd81654942d2f8a
     spec:
       automountServiceAccountToken: false
       securityContext:

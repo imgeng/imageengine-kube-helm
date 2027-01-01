@@ -49,6 +49,94 @@ A deployment can also be managed by a **global Controller**, which configures
 many clusters from one place. See the
 [imageengine-controller-global chart](../../imageengine-controller-global/README.md).
 
+## Offline licensing
+
+The signed offline license is separate from the registry password and the
+web-managed API key. The chart supplies the wiring; the images pinned here
+predate runtime licensing. Use the following procedure with license-aware
+Controller, backend and edge images that trust the signer of your license.
+
+### Download and install
+
+Once your license is issued, sign in to the [Control Panel](https://control.imageengine.io/)
+and choose **Subscription → License → Download License**. The notification
+email links to that page, never to the file itself. Downloading `imageengine.jws`
+again returns the same file and does not extend its term. The panel shows
+what was issued, not what is installed. Keep the file out of Git, Helm values,
+logs and command-line arguments.
+
+For `web-managed` or `unmanaged` installations, create a dedicated, mutable
+Secret in the release namespace from the unmodified file. For an air-gapped
+installation, transfer it securely to your administration machine first.
+Use this command for both initial installation and rotation:
+
+```bash
+kubectl -n imageengine create secret generic ie-offline-license \
+  --from-file=license=./imageengine.jws --dry-run=client -o yaml |
+  kubectl -n imageengine apply --server-side --field-manager=imageengine-license -f -
+```
+
+Set only the Secret's name in the release values:
+
+```yaml
+controller:
+  licenseSecret: ie-offline-license
+```
+
+- **[Split deployment](TOPOLOGIES.md):** the license must allow `split_topology`.
+  Install and rotate the same file in both release namespaces.
+- **[Fleet](../../imageengine-controller-global/README.md#offline-license):**
+  install and rotate the file on the Global Controller instead. It requires
+  `global_controller` and, for split releases, `split_topology`. Leave
+  `controller.licenseSecret` empty on linked clusters. Each local Controller
+  receives the license over the TLS link and writes it to its own NATS.
+- **Operator upload:** `controller.licenseSecret: ""` (the default) omits the
+  mount and variable. A standalone Controller can then accept the file via
+  its enabled UI or `PUT /api/v1/license` with a JSON `token` field. A configured
+  Secret or global management takes precedence; uploads then return `409`.
+  A missing Secret or key does not block startup, authorize traffic or enable
+  upload fallback.
+
+### Before upgrading to enforcing images
+
+1. Obtain the current file and, if using a Secret, create or update it first.
+   For a fleet, upgrade the Global Controller before its clusters.
+2. Roll out the chart's NATS permissions and the **Controller first**, keeping
+   the existing backend and edge images pinned for this step. The NATS config
+   change rolls its StatefulSet. Wait for NATS and the Controller to finish
+   rolling. If using operator upload, install the file now. Before proceeding,
+   verify the Controller has populated `ie_license` **in every release**.
+   Check the license ID, state, features and dates in the Controller UI or
+   `GET /api/v1/license` on the enabled [operator REST interface](#reaching-the-operator-interfaces);
+   the response omits the token.
+3. Only then roll out the enforcing backend and edge and test an image request.
+   Helm does not sequence those Deployments by license status. Ready pods and
+   a successful `helm upgrade --wait` do **not** prove that traffic is authorized.
+
+### Renewal and expiry
+
+On renewal or a change of rights, download the new `imageengine.jws`. Check
+that the current configuration fits its features and limits on production
+engines and enabled Apps before switching. Repeat the command above to update
+the `license` key **in the same Secret** (or update its GitOps source).
+Kubernetes projects just that key into a read-only directory on the Controller,
+without `subPath`. Allow for projection time, then up to 60 seconds for the
+leader to re-read `IE_CONTROLLER_LICENSE_FILE` at `/etc/imageengine/license/license`,
+independent of `controller.reloadInterval`. No Helm upgrade or pod restart
+is needed. Verify the new license ID and dates on every affected Controller.
+
+The edge checks the license before Varnish, including hits; the backend also
+checks direct requests. Traffic continues through paid grace (normally 60
+days). If the license is missing, invalid or has reached `grace_until`, image
+requests return `403` with `Cache-Control: no-store`. Health probes are
+unaffected and enabled operator interfaces remain available for renewal.
+
+Trial and Developer include all released features and have no grace.
+Developer is renewable annually and for non-production use only. Above
+10 requests per second averaged over a **full minute** (more than 600
+requests), the local Controller warns only. The advisory never delays or
+rejects traffic, even if telemetry is incomplete.
+
 ## Reaching the operator interfaces
 
 The REST API, web UI and MCP endpoint listen on the pod's **loopback
@@ -137,7 +225,8 @@ endpoint, and nothing else.
 
 ## Settings per pod
 
-The chart sets these; each can be overridden in the component's `env` map.
+The chart sets these. Use `controller.licenseSecret`, not a component's
+`env` map, to set `IE_CONTROLLER_LICENSE_FILE`.
 
 | Pod | Variables |
 |---|---|
@@ -169,7 +258,8 @@ controller:
   appCredentialsSecret: imageengine-app-keys   # optional: keys of apps (docs/APPS.md)
 ```
 
-- An unmanaged deployment needs no `ie-kube-api-key` Secret.
+- An unmanaged deployment needs no `ie-kube-api-key` Secret. Enforcing images
+  still require an [offline license](#offline-licensing).
 - **Seed file.** `controller.seed.configMap` names an existing ConfigMap that
   holds a Controller export document. The Controller reads it when its store
   is empty, which is at the first install. Later changes to the ConfigMap are
@@ -191,8 +281,9 @@ controller:
 
 ## The generated Secrets
 
-An install needs no Secret beyond `ie-kube-image-pull` and, in web-managed
-mode, `ie-kube-api-key`. The chart generates two more:
+You supply `ie-kube-image-pull`, `ie-kube-api-key` in web-managed mode and
+any [offline license Secret](#offline-licensing). The chart generates two
+other Secrets:
 
 | Secret | Keys | Mounted into |
 |---|---|---|
@@ -316,6 +407,14 @@ Keep that file as safe as the credentials themselves.
   other roles can read only its own replies, so the
   edge, the object storage cache and the app worker can never read origin
   credentials.
+- **Offline licensing.** Only the Controller writes `ie_license`: the unchanged
+  signed token in `current` and the clock floor in `time_floor`. Only the
+  edge, backend and app worker have read-only access, and only where they
+  run. When NATS is down at startup the edge and backend
+  use `GET /internal/v1/snapshot/ie_license` on the same internal listener
+  (8081) and with the same role password as for other snapshots. No extra
+  Service or ingress is needed. Protect NATS storage and snapshots: they
+  contain the signed token.
 - NATS is reached only inside the cluster, through the `<fullname>-nats`
   ClusterIP Service. Traffic between the components and NATS is not
   encrypted. Where your policy requires encryption inside the cluster, use
@@ -506,7 +605,9 @@ What else changes on upgrade:
 
 ### What you see during the upgrade
 
-The upgrade from 1.12 is one `helm upgrade` and needs no step of yours.
+With the images pinned here, the upgrade from 1.12 is one `helm upgrade`.
+Before moving to images that enforce licenses, follow the separate
+[offline licensing upgrade order](#offline-licensing).
 
 **Plan it for a quiet time. For about a minute, images that Varnish does not
 have are answered with 503.** The old backend and the new origin fetcher do not

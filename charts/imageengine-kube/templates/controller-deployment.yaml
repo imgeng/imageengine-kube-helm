@@ -152,6 +152,10 @@ spec:
             {{- end }}
             - name: IE_CONTROLLER_CREDENTIAL_KEYS_DIR
               value: /etc/imageengine/credential-keys
+            {{- if $ctrl.licenseSecret }}
+            - name: IE_CONTROLLER_LICENSE_FILE
+              value: /etc/imageengine/license/license
+            {{- end }}
             {{- if .Values.backendStack.enabled }}
             # Apps with an account (docs/APPS.md): where an app trades the
             # ticket of a test for its key, and the keys you mount yourself.
@@ -220,6 +224,12 @@ spec:
             - name: credential-keys
               mountPath: /etc/imageengine/credential-keys
               readOnly: true
+            {{- if $ctrl.licenseSecret }}
+            # Mount the directory: a subPath would not receive rotations.
+            - name: license
+              mountPath: /etc/imageengine/license
+              readOnly: true
+            {{- end }}
             - name: tmp
               mountPath: /tmp
             {{- if dig "seed" "configMap" "" $ctrl }}
@@ -244,6 +254,17 @@ spec:
         - name: credential-keys
           secret:
             secretName: {{ include "imageengine.credentialKeysSecret" . }}
+        {{- with $ctrl.licenseSecret }}
+        - name: license
+          secret:
+            secretName: {{ . | quote }}
+            # A missing license must not prevent the Controller from starting.
+            optional: true
+            defaultMode: 0440
+            items:
+              - key: license
+                path: license
+        {{- end }}
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi

@@ -5,6 +5,7 @@ nats:
       enabled: true
 controller:
   replicaCount: 2
+  licenseSecret: ie-fleet-license
 link:
   service:
     type: LoadBalancer
