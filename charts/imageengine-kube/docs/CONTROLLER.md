@@ -141,8 +141,8 @@ depend on the license, so `helm upgrade --wait` also succeeds without one.
 
 **With an upload instead of a Secret, no images are delivered until you have
 uploaded the file.** For an upgrade in place, use a Secret. Or install the new
-version as a second release, upload the license there, and then move your
-traffic to it.
+version as a second release in its own namespace, upload the license there, and
+then move your traffic to it.
 
 If you upgrade the images one by one, start with the NATS permissions and the
 Controller. When the license is there, go on with the backend, and then with the
@@ -596,8 +596,9 @@ than its old default, and lists each one.
 before you send traffic to the new version. In an upgrade in place, the new
 pods become ready without engines, so prepare a seed file first
 (`controller.seed.configMap`): add your engines in the Controller of a test
-install and export them. Or install the new version as a second release, add
-your engines there, test it, and then move your DNS or CDN to it.
+install and export them. Or install the new version as a second release in its
+own namespace, add your engines there, test it, and then move your DNS or CDN to
+it.
 
 | Removed | Now |
 |---|---|

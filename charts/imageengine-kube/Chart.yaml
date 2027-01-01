@@ -88,7 +88,7 @@ annotations:
     - kind: fixed
       description: "Getting Started: the command that reads the edge's address works on providers that report an IP and a hostname, such as Linode. Before, it joined the two into an address that does not exist. New in CONTROLLER.md: how to open the Controller's web UI when kubectl runs on another computer than the browser."
     - kind: changed
-      description: "Upgrading from 1.12: for about a minute, images that Varnish does not have are answered with 503, because the old backend and the new origin fetcher do not understand each other. Plan the upgrade for a quiet time, or install the new chart as a second release and move your traffic to it. See docs/CONTROLLER.md, \"What you see during the upgrade\"."
+      description: "Upgrading from 1.12: for about a minute, images that Varnish does not have are answered with 503, because the old backend and the new origin fetcher do not understand each other. Plan the upgrade for a quiet time, or install the new chart as a second release in its own namespace and move your traffic to it. See docs/CONTROLLER.md, \"What you see during the upgrade\"."
     - kind: fixed
       description: "Replacing the Varnish pods, for example when an upgrade changes only Varnish, no longer answers 503 for some seconds. The pods were replaced faster than the edge learned their new addresses from DNS. varnish.minReadySeconds is 45 now (was 0), so a roll of three pods takes about three minutes."
     - kind: changed
