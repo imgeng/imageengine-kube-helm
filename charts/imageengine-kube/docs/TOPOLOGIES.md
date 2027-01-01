@@ -53,8 +53,8 @@ need `split_topology` in the signed license. Set `controller.licenseSecret`
 in each release and install and rotate the same `imageengine.jws` in each
 namespace. Alternatively, if the license also allows `global_controller`,
 join both releases to the same Global Controller and manage the license
-there instead. Verify each local Controller's license before upgrading to
-an enforcing edge or backend. Neither verifier reads the other release's NATS.
+there instead. Verify the license on each local Controller before you send
+traffic to its release. Neither verifier reads the other release's NATS.
 
 ## The multi-region split
 

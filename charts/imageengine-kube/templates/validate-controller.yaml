@@ -40,18 +40,15 @@ OSC 5 cleaner has an I/O budget instead.
 {{- end }}
 {{- end }}
 
-{{- /* The generated NATS auth Secret has a password for each role that the
-       Controller of images.controller knows. An earlier one than the roles need
-       would leave NATS without a password that its configuration names. A tag
-       that is not a plain version (a test build, a digest without a version) is
-       assumed to know them. A Secret of your own is checked above instead. */ -}}
-{{- if not (dig "existingSecrets" "natsAuth" "" .Values.controller) }}
+{{- /* The edge and the backend deliver images only with a license, which an
+       earlier Controller doesn't hand out. It also doesn't generate every NATS
+       password. A tag that is not a plain version (a test build, a digest
+       without a version) is assumed to be new enough. */ -}}
 {{- $tag := toString .Values.images.controller | splitList "@" | first }}
-{{- $needs := include "imageengine.natsRolesController" . }}
+{{- $needs := include "imageengine.minimumController" . }}
 {{- if regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+$" $tag }}
 {{- if semverCompare (printf "<%s" $needs) $tag }}
-{{- fail (printf "\n\nImageEngine: images.controller is %s, and this chart needs Controller %s or later. An earlier one doesn't generate the NATS password of every component, and NATS doesn't start without them. Remove images.controller from your values to run the version that belongs to this chart, or set a later one. See docs/CONTROLLER.md, \"The generated Secrets\"." $tag $needs) }}
-{{- end }}
+{{- fail (printf "\n\nImageEngine: images.controller is %s, and this chart needs Controller %s or later. The edge and the backend get your license from the Controller, and deliver no images with an earlier one. Remove images.controller from your values to run the version that belongs to this chart, or set a later one. See docs/CONTROLLER.md, \"Offline licensing\"." $tag $needs) }}
 {{- end }}
 {{- end }}
 

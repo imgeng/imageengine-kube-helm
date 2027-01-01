@@ -53,8 +53,8 @@ COMPONENT_ROLES = {
 STATUS_ONLY = {"processor": "IE_PROCESSOR", "fetcher": "IE_ORIGINFETCHER", "varnish": "VARNISH"}
 
 # The first Controller whose bootstrap command makes a NATS password for each of
-# these roles (imageengine.natsRolesController in the chart). A tag that is not a
-# plain version is not checked.
+# these roles. The chart refuses an earlier one (imageengine.minimumController).
+# A tag that is not a plain version is not checked.
 BOOTSTRAP_ROLES = (({"processor", "fetcher", "varnish"}, (1, 5, 0)),)
 
 # Required startup settings and the Controller addresses for cold-start snapshots.
@@ -786,6 +786,17 @@ def main():
                     for ref in rule.get("backendRefs") or []:
                         if ref.get("name") == direct:
                             problem("HTTPRoute %s leads to the backend's direct API" % d["metadata"]["name"])
+
+        # No Service of the release is an origin: the fetcher gets the names of all.
+        services = {d["metadata"]["name"] for d in docs if d.get("kind") == "Service"}
+        for d, spec, labels in workloads:
+            if labels.get("tier") != "fetcher":
+                continue
+            listed = next((e.get("value", "") for c in containers(spec) for e in env_of(c)
+                           if e["name"] == "IE_ORIGINFETCHER_INTERNAL_SERVICES"), "").split(",")
+            missing = sorted(services - set(listed))
+            if missing:
+                problem("%s: IE_ORIGINFETCHER_INTERNAL_SERVICES lacks %s" % (d["metadata"]["name"], ", ".join(missing)))
 
         # Every password the NATS configuration names comes from the NATS pod's
         # environment, and the pod reads no other.

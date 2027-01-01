@@ -21,6 +21,14 @@ Controller has started:
 
   kubectl --namespace {{ .Release.Namespace }} get pods -l app={{ include "imageengine.name" . }} -w
 
+{{- if not .Values.controller.licenseSecret }}
+
+No images are delivered without a license, and controller.licenseSecret is
+empty. Unless a global Controller hands it out, upload your license file on the
+License page of the web UI, or set a Secret: see {{ $docs }}/CONTROLLER.md
+("Offline licensing").
+{{- end }}
+
 {{- $ifaces := default (dict) .Values.controller.interfaces }}
 {{- $rest := dig "rest" "enabled" true $ifaces }}
 {{- $ui := dig "ui" "enabled" true $ifaces }}

@@ -101,9 +101,7 @@ kubectl -n imageengine logs job/<release>-imageengine-kube-controller-bootstrap
 - With `controller.existingSecrets`, the Job does not create that Secret: it
   must exist, with the keys listed in CONTROLLER.md. A NATS pod that reports
   `couldn't find key processor` (or `appworker`, `fetcher`, `varnish`) needs that key:
-  they are new in chart 1.13.0. With the generated Secret, the Job adds them, if
-  its Controller is 1.5.0 or later. The chart refuses an earlier `images.controller`,
-  but it can't check a tag that isn't a version, such as a test build.
+  they are new in chart 1.13.0. With the generated Secret, the Job adds them.
 - Under `helm template | kubectl apply`, the Job runs with everything else; give it
   a minute. Under Argo CD it runs before everything else, but not in a selective sync
   ([CONTROLLER.md](CONTROLLER.md#applying-without-helm-hooks)).
@@ -158,6 +156,31 @@ directory is empty.
    restart NATS and that component. A password you set yourself must start with
    a letter; NATS refuses to start with one that begins with a digit or `-`
    (its log names the variable it could not parse).
+
+---
+
+## Every image is answered with 403
+
+**Symptom:** All pods are ready, but every image gets `403`, and `/robots.txt`
+gets `503`.
+
+ImageEngine delivers images only with a valid [license](CONTROLLER.md#offline-licensing).
+Look at the reason in the edge's metric `imageengine_edge_reject_total`, or as
+`error.type` in its access log:
+
+| Reason | What to do |
+|---|---|
+| `license_missing` | The edge has no license. Check that the Secret exists in the release's namespace with the key `license`, and that `controller.licenseSecret` has its name. Then open the **License** page of the Controller's web UI |
+| `license_invalid` | The file isn't a license that this version accepts. Download it again and don't change it |
+| `license_expired` | The license and its grace period have ended. [Install the new file](CONTROLLER.md#renewal-and-expiry) |
+| `license_feature_disabled` | Only this engine is affected: it uses a feature that the license doesn't include, such as custom WAF rules. Turn the feature off for the engine, or ask for a license that has it |
+
+An edge that can't reach NATS keeps the license it has. A new one needs NATS or
+the Controller to get it.
+
+A `403` for some images only has other reasons, such as a WAF rule or hotlink
+protection. The access log names them
+([failures](CUSTOMIZATIONS.md#how-do-i-control-the-edge-access-logs)).
 
 ---
 
@@ -287,7 +310,7 @@ curl -s -o /dev/null -D - "https://<your-host>/<path-that-fails>" | grep -i '^x-
 | `1` | Couldn't connect to the origin: refused, reset, TLS failure, too many redirects | Origin reachability from the cluster's egress, firewall allowlists |
 | `3` | The origin didn't answer in time | Origin response time |
 | `5` | The origin resolves or redirects to a private IP address, which is blocked | Origin DNS, or `IE_ORIGINFETCHER_ALLOWED_PRIVATE_NETWORKS` if that's intended: see [private origins](CUSTOMIZATIONS.md#how-do-i-serve-private-sites-and-private-origins) |
-| `6` | The origin's hostname didn't resolve | Origin DNS. If the reason says `server misbehaving` or `i/o timeout`, check the cluster's DNS instead |
+| `6` | The origin's hostname didn't resolve, or the image URL names an origin with a private address that the engine doesn't allow | Origin DNS, or the engine's [allowed hosts](CUSTOMIZATIONS.md#a-private-origin). If the reason says `server misbehaving` or `i/o timeout`, check the cluster's DNS instead |
 | `0` | The origin connection failed part-way through the response | Origin, then fetcher logs |
 
 **Failures of the install are not 502s.** With edge image 4.10.5 and later, a 502 that the install produced for its own failure is answered by the edge as 503 or 504, so it lands in your 5xx alert rather than your origin alert. The `x-origin-*` headers stay on the response, and `imageengine_edge_upstream_502_total{to,reason}` counts every 502 the edge received from the install, by the status it answered (`to`) and why (`reason`):

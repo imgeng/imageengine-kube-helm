@@ -17,8 +17,8 @@
 # and open http://localhost:8080/. See docs/CONTROLLER.md.
 
 controller:
-  # For enforcing images, securely transfer imageengine.jws and install it
-  # under the key `license` before upgrading. Rotate in place; see
+  # No images are delivered without a license. Transfer imageengine.jws
+  # securely, and install it under the key `license` first. Rotate in place; see
   # docs/CONTROLLER.md, "Offline licensing". Never put the file in values.
   licenseSecret: ie-offline-license
 

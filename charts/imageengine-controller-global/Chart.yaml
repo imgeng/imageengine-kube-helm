@@ -3,7 +3,7 @@ name: imageengine-controller-global
 description: ImageEngine global Controller - one place to configure many ImageEngine Kube clusters
 type: application
 version: 0.1.0
-appVersion: "1.5.0"
+appVersion: "1.7.0"
 kubeVersion: ">=1.30.0-0"
 home: https://imageengine.io
 sources:
@@ -25,6 +25,6 @@ annotations:
     url: https://kube.imageengine.io/pubkey.asc
   artifacthub.io/changes: |
     - kind: added
-      description: "Optional controller.licenseSecret mounts an existing Secret's license key for a license-aware global Controller. Upgrade the global Controller before its clusters. This change does not update the images."
+      description: "The fleet's license: controller.licenseSecret names a Secret with your license file, and the global Controller hands it to its clusters, which deliver images only with a valid one. Install or upgrade the global Controller before its clusters."
     - kind: added
-      description: "First release: the ImageEngine global Controller (Controller 1.5.0) with its own NATS. ImageEngine Kube clusters register with it and take their configuration from it; operators configure it through its REST API, web UI or MCP endpoint (reached by kubectl port-forward), or start it with a seed file. Clusters reach it on its TLS link listener, published by a Service, a LoadBalancer or an Ingress."
+      description: "First release: the ImageEngine global Controller (Controller 1.7.0) with its own NATS. ImageEngine Kube clusters register with it and take their configuration from it; operators configure it through its REST API, web UI or MCP endpoint (reached by kubectl port-forward), or start it with a seed file. Clusters reach it on its TLS link listener, published by a Service, a LoadBalancer or an Ingress."

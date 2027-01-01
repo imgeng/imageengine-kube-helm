@@ -13,7 +13,7 @@
 # the backend release's. Configure the same engines in both, or register
 # both with a global Controller. See docs/TOPOLOGIES.md.
 
-# For enforcing images, install and rotate the same imageengine.jws (with
+# No images are delivered without a license. Install and rotate the same imageengine.jws (with
 # split_topology) as key `license` in each release's namespace. Omit this
 # setting if both releases receive the license from a Global Controller.
 controller:

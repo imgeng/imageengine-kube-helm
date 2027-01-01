@@ -401,7 +401,8 @@ combined with the others:
   `imgeng-warning: ignored "wm": a directive is written name_value`.
 - An unknown setting, a value outside the setting's type or range, an odd number of
   parts, and `false` are refused with 412.
-- `pass_true` (passthrough) skips apps triggered by a directive. An app that the engine
+- `pass_true` (passthrough), where the engine
+  [allows it](CUSTOMIZATIONS.md#how-do-i-let-visitors-get-originals-or-metadata), skips apps triggered by a directive. An app that the engine
   runs on every image (a `mime` or `always` trigger) runs whatever the URL says.
 
 **When an app fails.** Each app's manifest says what happens when it cannot answer in
@@ -652,7 +653,7 @@ The app worker is scraped like every other pod (`tier="app-worker"`; see
 | `imageengine_appworker_job_age_seconds` | `app_id`, `stage` | From when a job was queued to its end |
 | `imageengine_appworker_leases_held` | | Out-of-band jobs a pod is running |
 | `imageengine_appworker_events_total` | `result` | Storage events read: `published`, `retried`, `dropped`, `invalid` |
-| `imageengine_processor_hook_calls_total` | `app_id`, `stage`, `outcome` | The Processor's calls of apps: `ok`, `cached`, `not_applicable`, `skipped`, `pending` (an out-of-band step not made yet) |
+| `imageengine_processor_hook_calls_total` | `app_id`, `stage`, `outcome` | The Processor's calls of apps: `ok`, `cached`, `not_applicable`, `skipped`, `refused` (the app can't handle the file), `pending` (an out-of-band step not made yet) |
 | `imageengine_processor_hook_duration_seconds` | `app_id`, `stage` | |
 | `imageengine_backend_app_events_total` | `engine`, `result` | Stored images announced to the app worker: `published`, `refused`, `error` |
 | `imageengine_backend_app_transform_jobs_total` | `engine`, `app_id`, `result` | Out-of-band jobs queued: `published`, `refused`, `error`, `suppressed` |

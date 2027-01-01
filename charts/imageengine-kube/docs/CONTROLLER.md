@@ -52,9 +52,11 @@ many clusters from one place. See the
 
 ## Offline licensing
 
-The signed offline license is separate from the registry password. The chart
-supplies the wiring; the images pinned here predate runtime licensing. Use the
-following procedure with license-aware Controller, backend and edge images that trust the signer of your license.
+Since chart 1.13.0, ImageEngine delivers images only with a valid license. The
+license is a signed file, separate from the registry password. The Controller
+hands it to the edge and the backend, which check it themselves. Nothing
+connects to ImageEngine for it. **Install the license before you install or
+upgrade the chart.**
 
 ### Download and install
 
@@ -102,8 +104,7 @@ A license limits the number of production engines. **Every engine counts as a
 production engine unless you mark it as non-production.** Non-production
 engines are unlimited. They are for development, QA and staging.
 
-To mark an engine as non-production, with a Controller that supports
-licensing:
+To mark an engine as non-production:
 
 - **Web UI:** "How you use this engine", on the engine.
 - **REST API:** `"production": false` beside `params` in
@@ -119,26 +120,33 @@ The edge sends `Imgeng-License: non-production` with every response of a
 non-production engine, and the web UI shows a notice on it. Nothing is slowed
 down or refused.
 
-The Controller pinned here predates licensing and refuses a document with the
-field `production`.
+### Installing and upgrading with a license
 
-### Before upgrading to enforcing images
+1. Create the Secret, and set its name in `controller.licenseSecret`. For a
+   fleet, upgrade the Global Controller first, with the license, and then its
+   clusters.
+2. If you load engines from a seed file, mark those that are
+   [not for production](#production-engines) in it, so that the others fit the
+   license.
+3. Install or upgrade the chart. The Controller reads the Secret when it starts
+   and hands the license to the edge and the backend.
+4. Check the license ID, state, features and dates on the **License** page of
+   the web UI, or with `GET /api/v1/license` on the
+   [operator REST interface](#reaching-the-operator-interfaces). The response
+   omits the token. In a split deployment or a fleet, check it in every release.
+   Then request an image.
 
-1. Obtain the current file and, if using a Secret, create or update it first.
-   For a fleet, upgrade the Global Controller before its clusters.
-2. Roll out the chart's NATS permissions and the **Controller first**, keeping
-   the existing backend and edge images pinned for this step. The NATS config
-   change rolls its StatefulSet. Wait for NATS and the Controller to finish
-   rolling. Mark the engines that are [not for production](#production-engines),
-   so that the others fit the license. If using operator upload, install the
-   file now. Before proceeding, verify the Controller has populated
-   `ie_license` **in every release**.
-   Check the license ID, state, features and dates in the Controller UI or
-   `GET /api/v1/license` on the enabled [operator REST interface](#reaching-the-operator-interfaces);
-   the response omits the token.
-3. Only then roll out the enforcing backend and edge and test an image request.
-   Helm does not sequence those Deployments by license status. Ready pods and
-   a successful `helm upgrade --wait` do **not** prove that traffic is authorized.
+**Ready pods don't prove that images are delivered.** The health checks don't
+depend on the license, so `helm upgrade --wait` also succeeds without one.
+
+**With an upload instead of a Secret, no images are delivered until you have
+uploaded the file.** For an upgrade in place, use a Secret. Or install the new
+version as a second release, upload the license there, and then move your
+traffic to it.
+
+If you upgrade the images one by one, start with the NATS permissions and the
+Controller. When the license is there, go on with the backend, and then with the
+origin fetcher, the processor and the edge.
 
 ### Renewal and expiry
 
@@ -152,11 +160,18 @@ leader to re-read `IE_CONTROLLER_LICENSE_FILE` at `/etc/imageengine/license/lice
 independent of `controller.reloadInterval`. No Helm upgrade or pod restart
 is needed. Verify the new license ID and dates on every affected Controller.
 
+If the new file is damaged or doesn't fit your configuration, the license
+before it stays in effect, and the License page says why the new one was
+refused. **Deleting the Secret or its `license` key removes the license, and
+delivery stops.**
+
 The edge checks the license before Varnish, including hits; the backend also
 checks direct requests. Traffic continues through paid grace (normally 60
 days). If the license is missing, invalid or has reached `grace_until`, image
-requests return `403` with `Cache-Control: no-store`. Health probes are
+requests return `403` with `Cache-Control: no-store`, and `/robots.txt` returns
+`503`. Health probes are
 unaffected and enabled operator interfaces remain available for renewal.
+[MONITORING.md](MONITORING.md#the-license) has the metrics to alert on.
 
 Trial and Developer include all released features and have no grace.
 Developer is renewable annually and for non-production use only. Above
@@ -285,8 +300,7 @@ controller:
 ```
 
 - **Air-gapped.** The deployment needs no connection out of the cluster for its
-  configuration. Enforcing images require an
-  [offline license](#offline-licensing), which needs no connection either.
+  configuration. The [license](#offline-licensing) needs no connection either.
 - **Seed file.** `controller.seed.configMap` names an existing ConfigMap that
   holds a Controller export document. The Controller reads it when its store
   is empty, which is at the first install. Later changes to the ConfigMap are
@@ -614,10 +628,22 @@ What else changes on upgrade:
   rules.
 - **The Secret `ie-kube-api-key`** is not used any more. Delete it once you no
   longer need to roll back.
-- **Component images.** This chart version needs edge 5.4.1, Varnish 9.1.1-3,
-  backend 3.4.0, origin fetcher 1.36.1, processor 3.38.1, object storage cache
-  5.2.0 and Controller 1.5.0 or later. It pins them, and they belong together.
-  With an earlier Controller, NATS doesn't start, so the chart refuses it. With an
+- **A license.** Without a valid one, no images are delivered. Create its Secret
+  before the upgrade; see [Offline licensing](#offline-licensing).
+- **Originals and metadata.** Visitors can no longer get the original file with
+  `/pass_true` in a URL, or the camera data and GPS position with `/meta_true`. To
+  allow it, turn on "Let visitors request originals" or "Let visitors request
+  metadata" for the engine or for a path. See
+  [CUSTOMIZATIONS.md](CUSTOMIZATIONS.md#how-do-i-let-visitors-get-originals-or-metadata).
+- **Origins in the URL.** In an engine that lets a URL name another origin, a
+  host in the list of allowed hosts stands for the usual port only. Add the port if
+  it's another one, such as `images.example.com:8443`. An origin with a private
+  address has to be in that list, also with
+  `IE_ORIGINFETCHER_ALLOWED_PRIVATE_NETWORKS`.
+- **Component images.** This chart version needs edge 5.6.0, Varnish 9.1.1-3,
+  backend 3.6.0, origin fetcher 1.37.0, processor 3.39.0, object storage cache
+  5.2.0 and Controller 1.7.0 or later. It pins them, and they belong together.
+  An earlier Controller can't hand out the license, so the chart refuses it. With an
   earlier version of another component, its status is missing in the Controller,
   and depending on the version it gets no configuration and no purges. The edge,
   the backend and the object storage cache exit at start without their NATS
@@ -640,9 +666,8 @@ What else changes on upgrade:
 
 ### What you see during the upgrade
 
-With the images pinned here, the upgrade from 1.12 is one `helm upgrade`.
-Before moving to images that enforce licenses, follow the separate
-[offline licensing upgrade order](#offline-licensing).
+The upgrade from 1.12 is one `helm upgrade`. Create the
+[license Secret](#offline-licensing) first.
 
 **Plan it for a quiet time. For about a minute, images that Varnish does not
 have are answered with 503.** The old backend and the new origin fetcher do not
@@ -660,8 +685,8 @@ own namespace, test it, and then move your DNS or CDN to it.
 What happens during the upgrade:
 
 1. The bootstrap Job creates the two Secrets.
-2. NATS and the Controller start. The Controller creates the buckets and
-   loads your seed file, if you gave it one.
+2. NATS and the Controller start. The Controller creates the buckets, reads
+   the license and loads your seed file, if you gave it one.
 3. Meanwhile the edge and the backend roll out **surge-only**
    (`maxUnavailable: 0`): Kubernetes starts one new pod and removes an old
    one only when the new one is ready. The new pods stay `Running` but

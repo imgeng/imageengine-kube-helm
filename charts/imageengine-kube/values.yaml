@@ -14,20 +14,21 @@ imagePullPolicy: Always
 # plain tags.
 images:
   # Pin new tags with scripts/pin-digests.py. This chart needs these versions or
-  # later: edge 5.4.1, varnish 9.1.1-3, backend 3.4.0, fetcher 1.36.1,
-  # processor 3.38.1, osc 5.2.0 and controller 1.5.0. They belong together, so
-  # change them together. An earlier controller doesn't generate the NATS
-  # password of every component, and NATS doesn't start (the chart refuses it).
+  # later: edge 5.6.0, varnish 9.1.1-3, backend 3.6.0, fetcher 1.37.0,
+  # processor 3.39.0, osc 5.2.0 and controller 1.7.0. They belong together, so
+  # change them together. An earlier controller can't hand the license to the
+  # edge and the backend, and they deliver no images (the chart refuses it).
   # With an earlier version of another one, its status is missing in the
   # Controller, and depending on the version it gets no configuration, a purge
-  # misses images, or images don't get the right quality.
-  edge: "5.4.1@sha256:de4b5ca692e1ff8ac5207fba416826a0fb9069d1f932b57b81c4fa2c58fe9cfa"
+  # misses images, private origins don't work, or images don't get the right
+  # quality or your copyright.
+  edge: "5.6.0@sha256:3aba76459637594fde68e25bba46ee509392226e61af4f82fee5fbef0021a0fe"
   varnish: "9.1.1-3@sha256:26972edefc58e086768007855fe9c0b0e8119c1fca6ef03181ce888317632b83"
-  backend: "3.4.0@sha256:9a194882a833b283e16af0ef886b95aae765b15f3ec9bc050da9db9692978f34"
-  fetcher: "1.36.1@sha256:6f8db45c78c23bbd3148f0251ab0e4c5ded97e79701273ae56eb4d942f0adcf0"
-  processor: "3.38.1@sha256:6e3b5690e3a19fc8509690ba6179f0946b33544b441074e61ec7702f11753eae"
+  backend: "3.6.0@sha256:917aeec6fcde508d2383a5544a3462fb57e3129cbab115daa3016bb804ffec21"
+  fetcher: "1.37.0@sha256:c58acec3517f405d2ce93caaa111f162e889a093fe84b95790d04d6865698b10"
+  processor: "3.39.0@sha256:dc70fcb7a35f4869f7ade31327fe89f994347c9dd4506dcb10bfd0aaf2d27117"
   osc: "5.2.0@sha256:78444e5c753315df793547e50650429ccf2651cb899813ed8f5174f11b0dfe0e"
-  controller: "1.5.0@sha256:63b8955b1c93fb747de2d7505cdd6b6ebc7f57295e9ecf987881515bdc2c7a6e"
+  controller: "1.7.0@sha256:bef455d0027745826309e466dcd900fb61cf70dcbaf543f10a3e0f6925864aa5"
   # The official NATS server image, mirrored and signed.
   nats: "2.15.4@sha256:a12897667ebef56d372cf2d3cc18bdea3491c1af362e641e28668f71e83fe23d"
   # Optional NATS metrics exporter (nats.metrics.exporter.enabled), mirrored
@@ -475,8 +476,8 @@ controller:
     key: seed.json
   # Optional name of an existing Secret in this namespace. Its `license` key
   # holds the signed offline token. Only the Controller mounts it, re-reading
-  # it every 60s. Empty selects no file, not unlicensed operation. Never put
-  # the token in values. See docs/CONTROLLER.md, "Offline licensing".
+  # it every 60s. When it is empty, no images are delivered until you upload
+  # the license in the Controller. Never put the token in values. See docs/CONTROLLER.md, "Offline licensing".
   licenseSecret: ""
   # Existing Secrets that origin credentials may reference instead
   # of holding a value, so a seed file holds no secrets. Each is mounted into
@@ -1192,6 +1193,10 @@ fetcher:
     # commas, for example "10.20.0.15/32,10.30.8.0/24". See
     # docs/CUSTOMIZATIONS.md, "How do I serve private sites and private origins?".
     # IE_ORIGINFETCHER_ALLOWED_PRIVATE_NETWORKS
+    # Services that are never an origin. The chart sets those of this release;
+    # a value here is added to them: "host", "host:port", an IP or a CIDR range,
+    # separated by commas, for example "my-app.apps.svc,10.20.0.9:8080".
+    # IE_ORIGINFETCHER_INTERNAL_SERVICES
     # Object Storage Cache
     # default:60s
     # IE_OSC_TIMEOUT

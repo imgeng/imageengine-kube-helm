@@ -236,6 +236,25 @@ The numbers come from the same counters as the metrics on this page, so both cou
 same things. The components send them through NATS
 ([CONTROLLER.md](CONTROLLER.md#the-status-of-the-components)).
 
+### The license
+
+Without a valid [license](CONTROLLER.md#offline-licensing) no images are delivered, so
+watch its end. The Controller has these metrics:
+
+| What | Query | Look for |
+|---|---|---|
+| Days until the license expires | `min(imageengine_license_expires_in_seconds) / 86400` | Below 30. Below 0 is the grace period |
+| Days until delivery stops | `min(imageengine_license_grace_ends_in_seconds) / 86400` | Below 14 |
+| A new license was refused | `max(imageengine_license_refused)` | `1`: the one before it is still used. The **License** page says why |
+| Requests refused for the license | `sum by (reason) (rate(imageengine_edge_reject_total{reason=~"license_.*"}[5m]))` | Any |
+
+### Robots
+
+| What | Query |
+|---|---|
+| Requests from robots, by kind | `sum by (robot_family) (rate(imageengine_edge_robot_requests_total[5m]))` |
+| Images that were changed for some robots | `sum by (result) (rate(imageengine_edge_waf_profiles_total[5m]))` |
+
 ### Apps
 
 The app worker (`tier="app-worker"`) runs apps' work on stored images, and the
@@ -277,6 +296,9 @@ Starting points; tune the thresholds and durations to your traffic.
 | OSC disk filling | `min(imageengine_osc_disk_free_ratio) < 0.1` | 15m |
 | OSC refusing requests | `sum(rate(imageengine_osc_admission_rejected_total[5m])) > 0` | 10m |
 | Target missing | `up{namespace="imageengine"} == 0` | 5m |
+| License expires soon | `min(imageengine_license_expires_in_seconds) < 30 * 86400` | 1h |
+| A new license was refused | `max(imageengine_license_refused) == 1` | 5m |
+| Requests refused for the license | `sum(rate(imageengine_edge_reject_total{reason=~"license_.*"}[5m])) > 0` | 5m |
 | Controller down | `absent(up{namespace="imageengine",tier="controller"} == 1)` | 10m |
 | App jobs dropped | `sum by (app_id) (increase(imageengine_appworker_jobs_total{outcome="dropped"}[1h])) > 0` | 0m |
 
@@ -308,7 +330,10 @@ Some counters only appear after their first event (for example `imageengine_edge
 | `edge_proxy_errors_total` | counter | `type` | Errors talking to Varnish: `upstream`, `timeout`, `no_shards`, `client_closed` |
 | `edge_upstream_502_total` | counter | `to`, `reason` | 502s from behind the edge: `customer_origin` or `imageengine_failure` |
 | `edge_admit_total` | counter | `class` | Requests admitted |
-| `edge_reject_total` | counter | `class`, `reason`, `status` | Requests the edge refused: admission control, and WAF blocks (`reason="waf"`, edge 4.14.0+) |
+| `edge_reject_total` | counter | `class`, `reason`, `status` | Requests the edge refused: admission control, WAF blocks (`reason="waf"`, edge 4.14.0+), the license (`license_missing`, `license_invalid`, `license_expired`, `license_feature_disabled`) and URLs that name another engine (`other_engine`) |
+| `edge_robot_requests_total` | counter | `robot_family` | Requests from robots, by kind: `AI Trainer`, `Spider` and others, `none` for a robot without a family |
+| `edge_waf_profiles_total` | counter | `result` | Requests to which a profile of forced directives applied, for example for a robot |
+| `edge_directives_ignored_total` | counter | `reason` | Directives in a URL that were ignored, such as `pass_not_allowed` and `meta_not_allowed` |
 | `edge_inflight_requests` | gauge | | Admitted requests in flight |
 | `edge_inflight_protected_requests` | gauge | | In-flight requests using reserved capacity |
 | `edge_concurrency_limit` | gauge | | Configured admission limit |
@@ -357,7 +382,7 @@ Exported from `varnishstat` by an exporter inside the Varnish container.
 | `backend_cache_fetch_duration_seconds` | histogram | `cache` | OSC read time (`origin` or `processed`) |
 | `backend_origin_fetch_duration_seconds` | histogram | | Round trip to the fetcher |
 | `backend_processing_duration_seconds` | histogram | | Round trip to the processor |
-| `backend_imgproc_results_total` | counter | `result` | Processor call outcomes: `ok`, `timeout`, `queue_full`, `client_queue_full`, `err` |
+| `backend_imgproc_results_total` | counter | `result` | Processor call outcomes: `ok`, `timeout`, `queue_full`, `client_queue_full`, `app_refused` (an app can't handle the file, answered with `422`), `err` |
 | `backend_fetch_errors_total` | counter | `reason` | Fetcher call errors: `timeout`, `other` |
 | `backend_parse_errors_total` | counter | `reason` | Requests with invalid URLs or directives |
 | `backend_{imgproc,osc,fetcher}_client_queue_depth` | gauge | | Outgoing queue depth to each service |
@@ -386,7 +411,7 @@ Exported from `varnishstat` by an exporter inside the Varnish container.
 
 | Metric | Type | Labels | Description |
 |---|---|---|---|
-| `processor_images_total` | counter | `result` | Images processed: `success`, `error`, `fallback` |
+| `processor_images_total` | counter | `result` | Images processed: `success`, `error`, `fallback`, `refused` (an app refused the image, as it is set to). An original that is delivered because the result was larger is a `success` |
 | `processor_processing_duration_seconds` | histogram | | Time to process one image |
 | `processor_time_in_queue_seconds` | histogram | | Time waiting before processing started |
 | `processor_queue_depth` | gauge | | Images waiting |
@@ -416,7 +441,7 @@ Exported from `varnishstat` by an exporter inside the Varnish container.
 | `appworker_jobs_total` | counter | `engine`, `app_id`, `outcome` | Deliveries of app jobs: `done`, `stale`, `refused`, `invalid_response`, `retried`, `dropped` (out of deliveries), `cancelled` (the app is no longer enabled), `not_applicable` |
 | `appworker_job_duration_seconds` | histogram | `app_id` | Time of one delivery of a job, from reading the image to its outcome |
 | `appworker_events_total` | counter | `result` | Storage events the worker read: `published`, `retried`, `dropped`, `invalid` |
-| `processor_hook_calls_total` | counter | `app_id`, `stage`, `outcome` | The Processor's calls of apps: `ok`, `cached`, `not_applicable`, `skipped` |
+| `processor_hook_calls_total` | counter | `app_id`, `stage`, `outcome` | The Processor's calls of apps: `ok`, `cached`, `not_applicable`, `skipped`, `refused` |
 | `processor_hook_duration_seconds` | histogram | `app_id`, `stage` | Time of one call of an app by the Processor |
 | `backend_app_events_total` | counter | `engine`, `result` | Stored images announced to the app worker: `published`, `refused`, `error` |
 

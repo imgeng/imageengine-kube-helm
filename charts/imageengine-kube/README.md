@@ -14,7 +14,7 @@ The chart is published to the Helm repository at `https://kube.imageengine.io`. 
 
 > **Active trial or subscription required.** The chart's container images are pulled from `docker.scientiamobile.com` with your ImageEngine API key. See [imageengine.io](https://imageengine.io) to get your key.
 
-The pinned images predate licensing. For enforcing images, sign in to the [Control Panel](https://control.imageengine.io/) and choose **Subscription → License → Download License**. [Install and rotate `imageengine.jws`](docs/CONTROLLER.md#offline-licensing) separately from the registry credentials. Set `controller.licenseSecret` to the **name** of the existing Secret with key `license`, never the token itself.
+> **A license is required, too.** Since chart 1.13.0, ImageEngine delivers images only with a valid license file. Sign in to the [Control Panel](https://control.imageengine.io/) and choose **Subscription → License → Download License**. It is checked inside your cluster, without a connection to ImageEngine. See [Offline licensing](docs/CONTROLLER.md#offline-licensing).
 
 For anything beyond the quick-start below, see the docs linked in [Where to next](#where-to-next) at the bottom of this page.
 
@@ -38,24 +38,30 @@ For anything beyond the quick-start below, see the docs linked in [Where to next
    ```
    The password is your ImageEngine API key. You need an **active** ImageEngine Kube trial or subscription to create it. The chart generates its own internal secrets (NATS passwords, the origin-credential key) during the install.
 
-3. **Write a minimal `imageengine-values.yaml`** — on a cloud provider this exposes the edge via a public LoadBalancer:
+3. **Create the license Secret** from the file `imageengine.jws` that you downloaded. The same command renews it:
+   ```bash
+   kubectl -n imageengine create secret generic ie-offline-license \
+     --from-file=license=./imageengine.jws --dry-run=client -o yaml |
+     kubectl -n imageengine apply --server-side --field-manager=imageengine-license -f -
+   ```
+
+4. **Write a minimal `imageengine-values.yaml`** — on a cloud provider this exposes the edge via a public LoadBalancer:
    ```yaml
    provider: aws
-   # For a Secret-managed license, uncomment these lines:
-   # controller:
-   #   licenseSecret: ie-offline-license
+   controller:
+     licenseSecret: ie-offline-license   # the name of the Secret, never the license itself
    ```
    Prefer hostname routing through an Ingress or a Gateway API `HTTPRoute` instead? See your provider doc for the
    right `service.type` / `ingress` / `httpRoute` combination (e.g. [AWS](docs/providers/AWS.md)).
 
-4. **Install**
+5. **Install**
    ```bash
    helm install imageengine-kube imageengine/imageengine-kube \
      --namespace imageengine \
      -f imageengine-values.yaml
    ```
 
-5. **Verify** — pods should settle within a minute or two, and the LoadBalancer service gets an external IP from your cloud provider:
+6. **Verify** — pods should settle within a minute or two, and the LoadBalancer service gets an external IP from your cloud provider:
    ```bash
    kubectl get pods -n imageengine
    kubectl get svc -n imageengine -l 'app=imageengine-kube,tier=edge'
@@ -136,7 +142,7 @@ Setting `provider:` auto-configures the right storage class for that platform, t
 
 ## Upgrading
 
-Before switching to enforcing images, [install the license and upgrade the Controller first](docs/CONTROLLER.md#offline-licensing). The normal upgrade below does not check license status.
+**From a version before 1.13.0,** create the [license Secret](docs/CONTROLLER.md#offline-licensing) first, and read [Moving from an earlier chart version](docs/CONTROLLER.md#moving-from-an-earlier-chart-version).
 
 ```bash
 helm repo update

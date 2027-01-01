@@ -838,12 +838,35 @@ controller edge backend osc{{ if .Values.backendStack.enabled }} appworker proce
 {{- end -}}
 
 {{/*
-The first Controller whose bootstrap command makes a password for every role in
-natsRoleNames. Raise it with a role that is new there. An earlier one leaves a
-key out of the generated Secret, and NATS does not start.
+The first Controller that works with this chart. Raise it when the edge or the
+backend needs something from the Controller that an earlier one doesn't give, or
+when natsRoleNames has a new role. Before 1.7.0 there is no license, so the edge
+and the backend deliver no images. Before 1.5.0 the generated Secret has no
+password for every role, and NATS does not start.
 */}}
-{{- define "imageengine.natsRolesController" -}}
-1.5.0
+{{- define "imageengine.minimumController" -}}
+1.7.0
+{{- end -}}
+
+{{/*
+The Services of this release, which the origin fetcher never takes for an origin
+(IE_ORIGINFETCHER_INTERNAL_SERVICES), on every port. A list in fetcher.env is
+added. A Service that is new in the chart belongs here, too;
+scripts/check-render.py compares them.
+Usage: {{ include "imageengine.internalServices" . }}
+*/}}
+{{- define "imageengine.internalServices" -}}
+{{- $full := include "imageengine.fullname" . -}}
+{{- $tiers := list "backend" "backend-direct" "processor" "fetcher" "osc" "osc-headless" "nats" "nats-headless" "controller" -}}
+{{- if .Values.frontend.enabled -}}
+{{- $tiers = concat $tiers (list "edge" "varnish" "varnish-headless") -}}
+{{- end -}}
+{{- $services := list -}}
+{{- range $tiers }}{{ $services = append $services (printf "%s-%s" $full .) }}{{ end -}}
+{{- with get (default (dict) .Values.fetcher.env) "IE_ORIGINFETCHER_INTERNAL_SERVICES" -}}
+{{- $services = append $services (toString .) -}}
+{{- end -}}
+{{- join "," $services -}}
 {{- end -}}
 
 {{/*

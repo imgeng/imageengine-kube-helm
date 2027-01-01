@@ -59,17 +59,23 @@ If your cluster can already pull all images, including the bootstrap Job's
 image, you can skip this Secret by setting `secrets.imagePullSecretName` to
 `""` in your values file.
 
-### Offline license (for enforcing images)
+### `ie-offline-license` (your license)
 
-The images pinned here predate licensing. With enforcing images, the
-registry credentials above don't license image traffic. Sign in to the [Control Panel](https://control.imageengine.io/),
-choose **Subscription → License → Download License** and follow
-[Offline licensing](CONTROLLER.md#offline-licensing) to install
-`imageengine.jws` as the `license` key in `ie-offline-license`. Use the
-same procedure for renewal. If upgrading, verify the license on the
-Controller before rolling out the enforcing backend and edge.
+ImageEngine delivers images only with a valid license. The registry credentials
+above don't include it. Sign in to the [Control Panel](https://control.imageengine.io/),
+choose **Subscription → License → Download License**, and create the Secret
+from the file:
 
-With a license, every engine counts as a production engine unless you mark it
+```bash
+kubectl -n imageengine create secret generic ie-offline-license \
+  --from-file=license=./imageengine.jws --dry-run=client -o yaml |
+  kubectl -n imageengine apply --server-side --field-manager=imageengine-license -f -
+```
+
+The same command renews it. The check needs no connection to ImageEngine. See
+[Offline licensing](CONTROLLER.md#offline-licensing).
+
+Every engine counts as a production engine unless you mark it
 as non-production. See [Production engines](CONTROLLER.md#production-engines).
 
 ## Step 3 — Add the Helm repository
@@ -91,9 +97,8 @@ Create `imageengine-values.yaml`:
 
 ```yaml
 provider: aws
-# For a Secret-managed license, uncomment these lines:
-# controller:
-#   licenseSecret: ie-offline-license
+controller:
+  licenseSecret: ie-offline-license
 ```
 
 That's it: the edge gets a public LoadBalancer from your cloud, with no Ingress controller or Gateway to install. To route hostnames through an Ingress controller or a Gateway you already run instead, see [How do I add an Ingress in front of the Service?](CUSTOMIZATIONS.md#how-do-i-add-an-ingress-in-front-of-the-service) and [How do I route through a Gateway?](CUSTOMIZATIONS.md#how-do-i-route-through-a-gateway-gateway-api). Other settings have **compact evaluation defaults**, not production capacity guarantees. The current chart starts with one edge, three Varnish shards and four OSC shards; advanced HPA, tracing, monitoring and Edge Warm Start are opt-in. Before production, use [SIZING.md](SIZING.md) and [CUSTOMIZATIONS.md](CUSTOMIZATIONS.md) to size and instrument the pipeline.

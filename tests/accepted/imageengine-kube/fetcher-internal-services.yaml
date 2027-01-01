@@ -1,0 +1,4 @@
+# Services of your own that are never an origin are added to those of the release.
+fetcher:
+  env:
+    IE_ORIGINFETCHER_INTERNAL_SERVICES: "my-app.apps.svc,10.20.0.9:8080"

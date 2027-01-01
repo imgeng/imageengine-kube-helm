@@ -117,6 +117,14 @@ spec:
             # The status it sends to the Controller through this release's NATS,
             # as the fetcher role (its own key of the NATS auth Secret only).
             {{- include "imageengine.natsEnv" (dict "ctx" $ "prefix" "IE_ORIGINFETCHER" "role" "fetcher" "optional" true "env" $fetcherEnv) | nindent 12 }}
+            {{- /* Added to the chart's list, not in place of it. A valueFrom
+                   can't be added, so it replaces the list. */}}
+            {{- if not (kindIs "map" (get $fetcherEnv "IE_ORIGINFETCHER_INTERNAL_SERVICES")) }}
+            # This release's own Services are never an origin.
+            - name: IE_ORIGINFETCHER_INTERNAL_SERVICES
+              value: {{ include "imageengine.internalServices" . | quote }}
+            {{- $fetcherEnv = omit $fetcherEnv "IE_ORIGINFETCHER_INTERNAL_SERVICES" }}
+            {{- end }}
             # Env vars for statistics
             {{- include "imageengine.identityEnv" $ | nindent 12 }}
             {{- include "imageengine.derivedEnv" (dict "name" "IE_ORIGINFETCHER_SENTRY_ENV" "value" (include "imageengine.appEnv" $) "env" $fetcherEnv) | nindent 12 }}

@@ -8,7 +8,7 @@ imagePullPolicy: Always
 # version, set a plain tag.
 images:
   # Pin new tags with scripts/pin-digests.py.
-  controller: "1.5.0@sha256:63b8955b1c93fb747de2d7505cdd6b6ebc7f57295e9ecf987881515bdc2c7a6e"
+  controller: "1.7.0@sha256:bef455d0027745826309e466dcd900fb61cf70dcbaf543f10a3e0f6925864aa5"
   # The official NATS server image, mirrored and signed.
   nats: "2.15.4@sha256:a12897667ebef56d372cf2d3cc18bdea3491c1af362e641e28668f71e83fe23d"
   # Optional NATS metrics exporter (nats.metrics.exporter.enabled).

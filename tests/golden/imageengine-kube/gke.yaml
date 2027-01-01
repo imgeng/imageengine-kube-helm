@@ -546,7 +546,7 @@ spec:
               app.kubernetes.io/instance: "t"
       containers:
         - name: app-worker
-          image: "docker.scientiamobile.com/iekube/imageengine-backend.server:3.4.0@sha256:9a194882a833b283e16af0ef886b95aae765b15f3ec9bc050da9db9692978f34"
+          image: "docker.scientiamobile.com/iekube/imageengine-backend.server:3.6.0@sha256:917aeec6fcde508d2383a5544a3462fb57e3129cbab115daa3016bb804ffec21"
           imagePullPolicy: Always
           command:
             - /u/apps/site/bin/ie-app-worker
@@ -715,7 +715,7 @@ spec:
       terminationGracePeriodSeconds: 40
       containers:
         - name: backend
-          image: "docker.scientiamobile.com/iekube/imageengine-backend.server:3.4.0@sha256:9a194882a833b283e16af0ef886b95aae765b15f3ec9bc050da9db9692978f34"
+          image: "docker.scientiamobile.com/iekube/imageengine-backend.server:3.6.0@sha256:917aeec6fcde508d2383a5544a3462fb57e3129cbab115daa3016bb804ffec21"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -926,7 +926,7 @@ spec:
               app.kubernetes.io/instance: "t"
       containers:
         - name: controller
-          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.5.0@sha256:63b8955b1c93fb747de2d7505cdd6b6ebc7f57295e9ecf987881515bdc2c7a6e"
+          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.7.0@sha256:bef455d0027745826309e466dcd900fb61cf70dcbaf543f10a3e0f6925864aa5"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -1105,7 +1105,7 @@ spec:
               tier: edge
       containers:
         - name: edge
-          image: "docker.scientiamobile.com/iekube/imageengine-frontend.edge:5.4.1@sha256:de4b5ca692e1ff8ac5207fba416826a0fb9069d1f932b57b81c4fa2c58fe9cfa"
+          image: "docker.scientiamobile.com/iekube/imageengine-frontend.edge:5.6.0@sha256:3aba76459637594fde68e25bba46ee509392226e61af4f82fee5fbef0021a0fe"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -1269,7 +1269,7 @@ spec:
       terminationGracePeriodSeconds: 30
       containers:
         - name: fetcher
-          image: "docker.scientiamobile.com/iekube/imageengine-origin-fetcher.server:1.36.1@sha256:6f8db45c78c23bbd3148f0251ab0e4c5ded97e79701273ae56eb4d942f0adcf0"
+          image: "docker.scientiamobile.com/iekube/imageengine-origin-fetcher.server:1.37.0@sha256:c58acec3517f405d2ce93caaa111f162e889a093fe84b95790d04d6865698b10"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -1353,6 +1353,9 @@ spec:
                   name: t-imageengine-kube-nats-auth
                   key: fetcher
                   optional: true
+            # This release's own Services are never an origin.
+            - name: IE_ORIGINFETCHER_INTERNAL_SERVICES
+              value: "t-imageengine-kube-backend,t-imageengine-kube-backend-direct,t-imageengine-kube-processor,t-imageengine-kube-fetcher,t-imageengine-kube-osc,t-imageengine-kube-osc-headless,t-imageengine-kube-nats,t-imageengine-kube-nats-headless,t-imageengine-kube-controller,t-imageengine-kube-edge,t-imageengine-kube-varnish,t-imageengine-kube-varnish-headless"
             # Env vars for statistics
             
             - name: ENVIRONMENT
@@ -1439,7 +1442,7 @@ spec:
       terminationGracePeriodSeconds: 35
       containers:
         - name: processor
-          image: "docker.scientiamobile.com/iekube/imageengine-processor.server:3.38.1@sha256:6e3b5690e3a19fc8509690ba6179f0946b33544b441074e61ec7702f11753eae"
+          image: "docker.scientiamobile.com/iekube/imageengine-processor.server:3.39.0@sha256:dc70fcb7a35f4869f7ade31327fe89f994347c9dd4506dcb10bfd0aaf2d27117"
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
@@ -2322,7 +2325,7 @@ spec:
           value: arm64
       containers:
         - name: bootstrap
-          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.5.0@sha256:63b8955b1c93fb747de2d7505cdd6b6ebc7f57295e9ecf987881515bdc2c7a6e"
+          image: "docker.scientiamobile.com/iekube/imageengine-controller.server:1.7.0@sha256:bef455d0027745826309e466dcd900fb61cf70dcbaf543f10a3e0f6925864aa5"
           imagePullPolicy: Always
           args:
             - bootstrap

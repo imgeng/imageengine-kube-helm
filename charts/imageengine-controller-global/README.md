@@ -39,8 +39,8 @@ configuration. It runs no edge, backend or cache.
   pull the Controller, bootstrap Job and NATS images without it.
 - A TLS certificate for the address the clusters will use (see
   [TLS for the link](#tls-for-the-link)).
-- For license-aware images, an [offline license](#offline-license) for the
-  fleet, separate from the registry credentials.
+- An [offline license](#offline-license) for the fleet, separate from the
+  registry credentials.
 
 ## Install
 
@@ -83,9 +83,9 @@ leaves the cluster to fetch configuration.
 
 ## Offline license
 
-The pinned images predate licensing. For license-aware images, sign in to
-the [Control Panel](https://control.imageengine.io/) and choose **Subscription
-→ License → Download License**. The license must allow `global_controller`
+The clusters deliver images only with a valid license, which they get from the
+global Controller. Sign in to the [Control Panel](https://control.imageengine.io/)
+and choose **Subscription → License → Download License**. The license must allow `global_controller`
 and, for split releases, `split_topology`.
 
 Before installing or upgrading the global Controller, create a dedicated
@@ -108,7 +108,7 @@ Upgrade the global Controller first, then each cluster's NATS permissions
 and Controller. Leave `controller.licenseSecret` empty on the linked clusters:
 they receive the license over the existing TLS link, not through shared NATS.
 Verify the ID and dates on each cluster's `GET /api/v1/license` after rotation
-and **before** rolling out enforcing backends and edges. See the cluster
+and **before** you move traffic to a new or upgraded cluster. See the cluster
 chart's [offline licensing procedure](../imageengine-kube/docs/CONTROLLER.md#offline-licensing).
 
 Every engine counts as a production engine unless you mark it as

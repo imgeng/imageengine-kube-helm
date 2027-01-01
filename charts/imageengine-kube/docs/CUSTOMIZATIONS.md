@@ -510,6 +510,8 @@ Leave the default `ecs` for new deployments; set `legacy` only if you already ha
 | `imageengine.uas.matched` | The engine settings applied to the request. |
 | `imageengine.cdn.*` | The CDN in front of ImageEngine (`input`), and `discovered: "true"` when the edge detected it from the request rather than from an `Imgeng-Inputcdn` header. |
 | `imageengine.waf` | The edge WAF's decision, when a rule matched. |
+| `imageengine.waf.profile.*` | The profile of forced directives that applied, for example to change the image for a robot: `id`, `mode` and `applied` (`false` in detect mode). |
+| `imageengine.robot_family` | The kind of robot, such as `AI Trainer`, `AI Assistant` or `Spider`. Empty for a person and for a robot without a family. It is what the client says about itself: a robot that pretends to be a browser isn't found. |
 | `imageengine.backend_status` | An error name from the backend, when it reports one. |
 | `imageengine.request_headers` | The other request headers, without `Cookie`, `Authorization`, `Host`, `Cache-Control`, `Pragma`, conditional and forwarding headers. |
 | `error.type`, `error.code`, `error.message` | Why a response of 400 or more failed (see below). |
@@ -527,6 +529,8 @@ Leave the default `ecs` for new deployments; set `legacy` only if you already ha
 | `origin` | `origin_http_error` | Your origin answered with an error; `error.code` is its status and `error.message` its reason. |
 | `origin` | `origin_timeout`, `origin_dns_error`, `client_error`, `origin_ip_not_valid`, `generic_error` | The fetch from your origin failed: timed out, its name did not resolve, the connection failed, it resolved to an address ImageEngine may not fetch from, or another fetch error. |
 | `edge` | `method_not_allowed`, `root_url`, `invalid_host`, `loop_detected`, `invalid_request`, `referrer_denied`, `over_quota`, `waf` | The edge refused the request: a method other than GET, HEAD or OPTIONS; `/`; an IP address as the host; a request from ImageEngine itself; a request it could not parse; hotlink protection; quota; a WAF rule (`error.code` is the rule). |
+| `edge` | `other_engine` | The URL names another engine than its own host. |
+| `edge` | `license_missing`, `license_invalid`, `license_expired`, `license_feature_disabled` | There is no valid [license](CONTROLLER.md#offline-licensing), or the engine uses a feature that it doesn't include. |
 | `edge` | `fair_share`, `global_overload` | Admission control shed the request (one client's share, or the edge as a whole). |
 | `varnish` | `upstream_timeout`, `upstream_unavailable`, `no_shards`, `backend_fetch_failed` | The edge did not get an answer from Varnish in time, could not reach it, had no Varnish shard up, or Varnish could not reach the backend. |
 | `backend`, `fetch`, `process` | `backend_http_error`, `backend_timeout`, `no_origin_status`, `origin_queue_full`, `processor_error`, … | ImageEngine's backend tier failed; `error.code` is the status or fetcher code. |
@@ -589,7 +593,9 @@ edge:
 ```
 
 `detect` reports what each rewrite or conversion would have done and changes
-nothing; `off` turns them all off. They run even when `EDGE_WAF_MAX_MODE` is
+nothing; `off` turns them all off. It also caps the profiles that change the
+image for some robots
+([below](#how-do-i-decide-what-robots-and-ai-may-do-with-my-images)). They run even when `EDGE_WAF_MAX_MODE` is
 `off`.
 
 **Long URLs.** URLs with more than 8,192 bytes, path and query together, are
@@ -624,6 +630,34 @@ curl -s -X PUT $ENGINE/waf -H 'Content-Type: application/json' -H 'If-Match: *' 
 ```
 
 `EDGE_WAF_REWRITE_MAX_MODE` (above) caps it together with the URL rewrites.
+
+## How do I decide what robots and AI may do with my images?
+
+In the Controller's web UI, open the engine and its tab **Rights & Provenance**. Without these settings nothing changes.
+
+| Part | What it does | Stops a robot? |
+|---|---|---|
+| AI policy | Says whether AI systems may use your images, in the response headers, in `robots.txt` and in the image files | No, it asks them |
+| Copyright | Writes your notice, the creator and a link to your license into the images | No |
+| robots.txt | The file for your image host, with your AI policy and your own lines | No, it asks them |
+| Robots | For each kind of robot, such as AI trainers: allow, watch, change the image, or block | **Yes** |
+
+- Robots are found by what they say about themselves. One that pretends to be a browser isn't found.
+- A change of the AI policy or the copyright makes new images by itself. You don't need a purge, but the processor has more work until they are made.
+- With REST, the settings are `usage_policy` and `image_rights` of the engine. `GET /api/v1/engines/{engine}/rights` shows everything that robots are told.
+
+## How do I let visitors get originals or metadata?
+
+Anybody can write `/pass_true` into an image URL to ask for the original file, or `/meta_true` for the image with its metadata. ImageEngine ignores both unless you allow them, because an original can have the full size, no watermark, and the place where a photo was taken.
+
+In the Controller's web UI, each has a setting for the engine or for a path:
+
+- **Let visitors request originals** (`allow_pass`). The original has all of its metadata.
+- **Let visitors request metadata** (`allow_meta`).
+
+If you only want ImageEngine to deliver originals or keep the metadata for everybody, you need neither. Use **Deliver originals** (`pass`) or the setting for camera data and GPS positions (`meta`), with a path if it isn't for all images.
+
+When `/pass_true` or `/meta_true` is ignored, the visitor gets the normal image, and the response header `imgeng-warning` says so.
 
 ## How do I add a sidecar to the edge pod?
 
@@ -715,13 +749,16 @@ fetcher:
 
 - The value is a list of IP addresses and CIDR ranges, IPv4 or IPv6, separated by commas. For a single address, `10.20.0.15/32` and `10.20.0.15` mean the same. For IPv6 it is `/128`. Hostnames aren't accepted, and the fetcher doesn't start with an invalid entry.
 - **Allow as little as possible.** The list applies to every engine of the installation. Prefer single addresses to a whole network.
+- **An origin that the image URL names needs more.** When an engine lets a URL name another origin (`https://<engine>/https://media.internal/photo.jpg`), a private one must also be in the engine's list of allowed hosts, in the Controller under **Other origins**. A host there stands for the usual port: 80 for `http`, 443 for `https`. Add any other port, such as `media.internal:8443`. An empty list allows public origins only.
+- After you remove a host from that list, [purge](CONTROLLER.md#purges) its images. Those that are in a cache are delivered until they expire.
 - When the origin's hostname has several addresses, allow all of them. The fetcher refuses the origin if one is not allowed.
 - **For an origin in the same cluster, allow the ClusterIP of its Service,** not the addresses of its pods. The hostname resolves to the ClusterIP. For a headless Service, it resolves to the pods, so allow their range.
 - Public origins work as before, whatever the list says.
 - Some addresses are never an origin, also when the list has them: loopback and link-local addresses, and those of the cloud providers' metadata services, such as `169.254.169.254`.
+- The Services of this release are never an origin either. The chart gives the fetcher their names. To add others, such as your own apps, list them in `fetcher.env.IE_ORIGINFETCHER_INTERNAL_SERVICES`: `host`, `host:port`, an IP address or a CIDR range, separated by commas. Your list is added to the chart's.
 - Leave `IE_ORIGINFETCHER_IP_VALIDATION_ENABLED` on. Without it, the fetcher can reach nearly everything that its pod can reach.
 
-A refused origin is answered with `502` and `x-origin-status: 5`, and `x-origin-reason` names the address.
+A refused origin is answered with `502` and `x-origin-status: 5`, and `x-origin-reason` names the address. For an origin that the URL names and the list of allowed hosts doesn't, the status is `6`, as for a hostname that doesn't exist. The fetcher's log has a line `origin refused` with the reason.
 
 ### Restricting the fetcher with a NetworkPolicy
 

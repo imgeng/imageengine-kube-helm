@@ -13,8 +13,8 @@ is absent and adds keys that are missing, such as the password of a role that a
 chart version adds; it never changes a key that exists, so a second upgrade
 leaves both Secrets as they are. The roles are the ones that the Controller image
 knows, and NATS does not start without the password of a role that its
-configuration names: imageengine.natsRolesController is the first Controller that
-knows them all, and validate-controller.yaml refuses an earlier one. The Secrets are not part of the release: helm uninstall leaves them,
+configuration names: imageengine.minimumController knows them all, and
+validate-controller.yaml refuses an earlier one. The Secrets are not part of the release: helm uninstall leaves them,
 so a reinstall over a kept NATS volume can still decrypt it.
 
 A Secret named in controller.existingSecrets is the operator's; the Job skips

@@ -1,3 +1,3 @@
-# A Controller that doesn't generate the NATS password of every component.
+# A Controller that has no license for the edge and the backend.
 images:
-  controller: "1.4.1"
+  controller: "1.6.0"
