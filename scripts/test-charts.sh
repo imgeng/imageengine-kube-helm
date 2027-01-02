@@ -13,6 +13,8 @@
 # Each value set in tests/negative/<chart>/ must make helm template fail. Each one
 # in tests/accepted/<chart>/ must render and pass check-render.py; it has no golden
 # render, because only the fact that the chart accepts it matters.
+# Each file in the chart's examples/ must pass helm lint and render, and with
+# examples/images.yaml no image may come from our registry any more.
 #
 #   scripts/test-charts.sh            run the tests
 #   scripts/test-charts.sh --update   rewrite the golden renders (make golden);
@@ -88,6 +90,26 @@ for chart_dir in charts/*/; do
     else
       echo "ok    $label"
     fi
+  done
+
+  for values in "$chart_dir/examples"/*.yaml; do
+    [ -e "$values" ] || continue
+    name=$(basename "$values" .yaml)
+    label="$chart/examples/$name"
+    out="$tmp/$chart-examples-$name.yaml"
+    if ! helm lint "$chart_dir" -f "$values" --quiet >"$tmp/lint.log" 2>&1; then
+      fail "$label: helm lint"; cat "$tmp/lint.log" >&2; continue
+    fi
+    # The ci values turn on every optional image, as verify-images.sh does.
+    ci_values=()
+    if [ "$name" = images ]; then ci_values=(-f "$chart_dir/ci/all-images-values.yaml"); fi
+    if ! helm template t "$chart_dir" --namespace ie --kube-version "$kube_version" ${ci_values[@]+"${ci_values[@]}"} -f "$values" >"$out" 2>"$tmp/render.log"; then
+      fail "$label: helm template"; cat "$tmp/render.log" >&2; continue
+    fi
+    if [ "$name" = images ] && grep -E '^[[:space:]-]*image:' "$out" | grep -v 'registry\.example\.com/' >&2; then
+      fail "$label: these images don't come from registry.example.com: add their repository"; continue
+    fi
+    echo "ok    $label"
   done
 
   for values in "tests/negative/$chart"/*.yaml; do

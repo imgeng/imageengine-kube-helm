@@ -1,0 +1,36 @@
+# Example: run ImageEngine from your own registry.
+#
+# Replace registry.example.com/imageengine with your registry, and add this file
+# to the install and to every upgrade: helm install ... -f images.yaml
+#
+# It changes only where the images come from. The chart still pulls each one by
+# its digest, so copy them with their digests. docs/AIR_GAPPED.md shows how.
+
+controller:
+  image:
+    repository: registry.example.com/imageengine/imageengine-controller.server
+nats:
+  image:
+    repository: registry.example.com/imageengine/nats
+  metrics:
+    exporter:
+      image:
+        repository: registry.example.com/imageengine/prometheus-nats-exporter
+edge:
+  image:
+    repository: registry.example.com/imageengine/imageengine-frontend.edge
+varnish:
+  image:
+    repository: registry.example.com/imageengine/imageengine-frontend.varnish
+backend:   # the app worker uses this image, too
+  image:
+    repository: registry.example.com/imageengine/imageengine-backend.server
+fetcher:
+  image:
+    repository: registry.example.com/imageengine/imageengine-origin-fetcher.server
+processor:
+  image:
+    repository: registry.example.com/imageengine/imageengine-processor.server
+objectStorageCache:
+  image:
+    repository: registry.example.com/imageengine/object-storage-cache.server
