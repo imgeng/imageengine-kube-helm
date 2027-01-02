@@ -6,7 +6,7 @@ LKE is Akamai's managed Kubernetes offering. The product name is still "Linode K
 
 ## Recommended cluster
 
-- **LKE on the newest Kubernetes version it offers** (1.35 and 1.36 as of October 2026; the chart minimum is 1.30). LKE upgrades clusters off the versions it retires, so keep up with minor releases.
+- **LKE on the newest Kubernetes version it offers** (1.35 and 1.36 as of October 2026). LKE upgrades clusters off the versions it retires, so keep up with minor releases.
 - **x86-64 worker nodes.** Linode has no arm64 plans, so the chart's arm64 images don't apply here.
 - **Dedicated CPU plans.** They are strongly preferred over Shared because the processor is CPU-bound during cache misses. Linode sells several generations side by side (`g6-dedicated-*`, `g7-dedicated-*`, `g8-dedicated-*`), with prices and availability that vary by region. Check `linode-cli linodes types` for your region. Start with 4 to 8 vCPU per node (for example `g6-dedicated-8`, 8 vCPU / 16 GiB), and see [SIZING.md](../SIZING.md) for traffic-tier guidance.
 - At least 3 nodes for the chart's topology-spread to be meaningful.
@@ -18,6 +18,7 @@ LKE is Akamai's managed Kubernetes offering. The product name is still "Linode K
 - **Ingress class:** none. LKE ships no Ingress controller, so the cluster's default IngressClass serves the Ingress unless you set `ingress.className`.
 - **External DNS provider:** `linode` (used by metric tagging only — the chart doesn't deploy ExternalDNS itself).
 - **PROXY protocol** on the edge Service when `service.type: LoadBalancer` (see [Client IP](#client-ip)).
+- **OSC cache cleaner I/O budget:** 600 IOPS and 15 MiB/s per shard, under a tenth of a Block Storage volume's 8,000 IOPS and 350 MB/s, so expiry and eviction never compete with cache reads; see [SIZING.md](../SIZING.md#object-storage-cache-osc).
 
 You can override any of these explicitly — see [CUSTOMIZATIONS.md](../CUSTOMIZATIONS.md).
 
@@ -114,7 +115,7 @@ Most common: cert-manager with the DNS-01 solver pointed at the Linode DNS API. 
 
 ## Egress IPs
 
-The fetcher reaches your origins, and every component reaches the ImageEngine endpoints in [REQUIREMENTS.md](../REQUIREMENTS.md#network-egress), from the nodes' own public IPs. Those change whenever the autoscaler adds a node or a node is recycled. If an origin allowlists source addresses, allowlist Linode's address ranges for the region, or send origin traffic through a proxy with a fixed address, rather than listing today's node IPs.
+The fetcher reaches your origins from the nodes' own public IPs. Those change whenever the autoscaler adds a node or a node is recycled. If an origin allowlists source addresses, allowlist Linode's address ranges for the region, or send origin traffic through a proxy with a fixed address, rather than listing today's node IPs.
 
 ## Sample minimal values
 

@@ -1,0 +1,82 @@
+{{- /*
+Optional NetworkPolicies (README.md, "Network policies"). Each selects only
+this release's pods of its tier. Kubelet probes and kubectl port-forward keep
+working: the kubelet's traffic to a pod on its own node is always allowed,
+and port-forward reaches the pod's loopback address from inside the pod.
+*/ -}}
+{{- $full := include "imageengine.fullname" . }}
+{{- if .Values.nats.networkPolicy.enabled }}
+# NATS: clients only from this release's Controller, the cluster port only
+# from its own nodes, metrics only from metricsFrom.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $full }}-nats
+  labels:
+    app: {{ include "imageengine.name" . }}
+    tier: nats
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "nats") | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "controller") | nindent 14 }}
+      ports:
+        - port: 4222
+          protocol: TCP
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "nats") | nindent 14 }}
+      ports:
+        - port: 6222
+          protocol: TCP
+    {{- with .Values.nats.networkPolicy.metricsFrom }}
+    - from:
+        {{- toYaml . | nindent 8 }}
+      ports:
+        - port: 9464
+          protocol: TCP
+    {{- end }}
+{{- end }}
+{{- $np := .Values.controller.networkPolicy }}
+{{- if $np.enabled }}
+---
+# The Controller: the link port from linkFrom (from anywhere when it is
+# empty: the clusters dial in from outside), metrics only from metricsFrom.
+# The internal listener needs no peer: the kubelet's probes are always
+# allowed. The operator listener is on the pod's loopback address.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $full }}-controller
+  labels:
+    app: {{ include "imageengine.name" . }}
+    tier: controller
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "controller") | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - {{- with $np.linkFrom }}
+      from:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      ports:
+        - port: 8443
+          protocol: TCP
+    {{- with $np.metricsFrom }}
+    - from:
+        {{- toYaml . | nindent 8 }}
+      ports:
+        - port: 9464
+          protocol: TCP
+    {{- end }}
+{{- end }}

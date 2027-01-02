@@ -1,0 +1,4 @@
+# 1 GiB of app jobs beside the 1 GiB purge stream overflows a 2Gi volume.
+controller:
+  env:
+    IE_CONTROLLER_APP_JOBS_MAX_BYTES: 1073741824

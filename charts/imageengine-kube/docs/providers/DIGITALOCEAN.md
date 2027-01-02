@@ -4,7 +4,7 @@ ImageEngine Kube on DigitalOcean Kubernetes with `provider: digitalocean`.
 
 ## Recommended cluster
 
-- **DOKS, Kubernetes 1.33+** (chart minimum is 1.30).
+- **DOKS, Kubernetes 1.33+.**
 - Worker nodes: arm64 and x86-64 are both fully supported, and the chart's images are multi-arch. **Where DO offers arm64 droplet plans, prefer them** because arm64 gives the best price/performance. Otherwise use these x86-64 plans:
   - `s-4vcpu-8gb-amd` (4 vCPU / 8 GiB AMD EPYC) as the default — AMD nodes give better price/performance for image processing than Intel on DO.
   - `s-2vcpu-4gb` for PoC clusters.
@@ -18,6 +18,7 @@ See [SIZING.md](../SIZING.md) for traffic-tier sizing — OSC wants a fast, larg
 - **Storage class:** `do-block-storage` (DigitalOcean Block Storage CSI). The CSI driver is bundled with every DOKS cluster.
 - **Ingress class:** none. DOKS ships no Ingress controller, so the cluster's default IngressClass serves the Ingress unless you set `ingress.className`.
 - **External DNS provider:** `digitalocean` (used by metric tagging only — the chart doesn't deploy ExternalDNS itself).
+- **OSC cache cleaner I/O budget:** 500 IOPS and 10 MiB/s per shard. A Droplet's Block Storage volumes share up to 7,500 IOPS and 300 MB/s, so the budget leaves room for more than one OSC shard, or another volume, on the same node. If each OSC shard has its own node, you can raise `objectStorageCache.expirer.maxIOPS` / `maxMiBps`; see [SIZING.md](../SIZING.md#object-storage-cache-osc).
 
 You can override any of these explicitly — see [CUSTOMIZATIONS.md](../CUSTOMIZATIONS.md).
 

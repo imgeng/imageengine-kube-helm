@@ -28,6 +28,9 @@ spec:
       labels:
         app: {{ include "imageengine.name" . }}
         tier: varnish
+        # Not in the (immutable) StatefulSet selector; the optional NATS
+        # NetworkPolicy selects on it.
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
       {{- with .Values.varnish.podAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
@@ -41,8 +44,7 @@ spec:
       {{- with .Values.varnish.priorityClassName }}
       priorityClassName: {{ . }}
       {{- end }}
-      imagePullSecrets:
-        - name: {{ .Values.secrets.imagePullSecretName }}
+      {{- include "imageengine.imagePullSecrets" (dict "ctx" .) | nindent 6 }}
       {{- with .Values.varnish.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
@@ -65,9 +67,9 @@ spec:
                     app: {{ include "imageengine.name" . }}
                     tier: varnish
       {{- end }}
-      {{- with .Values.varnish.tolerations }}
+      {{- with include "imageengine.tolerations" (dict "ctx" $ "own" .Values.varnish.tolerations) }}
       tolerations:
-        {{- toYaml . | nindent 8 }}
+        {{- . | nindent 8 }}
       {{- end }}
       {{- with .Values.varnish.topologySpreadConstraints }}
       topologySpreadConstraints:
@@ -143,6 +145,11 @@ spec:
               port: 8080
             initialDelaySeconds: 10
             periodSeconds: 10
+          volumeMounts:
+            - name: cache
+              mountPath: /u/cache
+            - name: log
+              mountPath: /var/lib/varnish
           env:
             - name: IE_BACKENDS
               value: {{ default (printf "%s-backend" (include "imageengine.fullname" .)) .Values.varnish.ieBackends | quote }}
@@ -171,7 +178,25 @@ spec:
                   resource: requests.cpu
                   divisor: 1m
             {{- end }}
+            # The status that ie-varnish-exporter sends to the Controller through
+            # this release's NATS, as the varnish role (its own key of the NATS
+            # auth Secret only).
+            {{- include "imageengine.natsEnv" (dict "ctx" $ "prefix" "VARNISH" "role" "varnish" "optional" true "env" $varnishEnv) | nindent 12 }}
             {{- include "imageengine.identityEnv" $ | nindent 12 }}
             {{- include "imageengine.derivedEnv" (dict "name" "APP_ENV" "value" (include "imageengine.appEnv" $) "env" $.Values.varnish.env) | nindent 12 }}
             {{- include "imageengine.renderEnv" .Values.varnish.env | nindent 12 }}
+      volumes:
+        # The cache files of the disk tiers. An explicit emptyDir, because
+        # Kubernetes does not count the space of a folder that only the image
+        # declares as a volume: the pod's ephemeral-storage limit would have no
+        # effect, and on a full node other pods would be evicted in its place.
+        - name: cache
+          emptyDir: {}
+        # Varnish's shared-memory log, a ring buffer that every request writes
+        # to. On the node's disk, the write-back of its pages slows down cache
+        # hits. It counts toward the container's memory.
+        - name: log
+          emptyDir:
+            medium: Memory
+            sizeLimit: {{ .Values.varnish.logSizeLimit }}
 {{- end }}

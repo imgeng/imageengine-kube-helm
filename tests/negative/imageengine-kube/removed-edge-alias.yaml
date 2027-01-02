@@ -1,0 +1,3 @@
+edge:
+  env:
+    IEE_EMITTER_SERVER: wss://example.com:443

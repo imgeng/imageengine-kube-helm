@@ -78,26 +78,109 @@ If you renamed the secret via `secrets.imagePullSecretName`, the secret name in 
 
 ---
 
-## Edge or backend in `CrashLoopBackOff` mentioning auth / API key
+## Pods stuck in `ContainerCreating` or `CreateContainerConfigError` after install
 
-**Symptom:** Pod restarts repeatedly. `kubectl logs` shows messages about authentication failures, missing API key, or "subscription not active."
+**Symptom:** NATS, the Controller, the edge, the backend or the OSC wait with
+`secret "<release>-imageengine-kube-nats-auth" not found` (or `-credential-keys`)
+in `kubectl describe pod`.
 
-**Fix:**
-
-1. Confirm the API key secret exists and has a `KEY` field:
-  ```bash
-   kubectl get secret ie-kube-api-key -n imageengine -o jsonpath='{.data.KEY}' | base64 -d
-  ```
-2. Confirm the value matches the API key from your ImageEngine Control Panel.
-3. Confirm your ImageEngine Kube subscription or trial is active in the Control Panel — if not, the API rejects the key even if it's syntactically valid.
-
-If the secret is wrong, recreate it:
+These Secrets are created by the `controller-bootstrap` hook Job
+([CONTROLLER.md](CONTROLLER.md#the-generated-secrets)). The pods start as soon
+as it has run. If they keep waiting:
 
 ```bash
-kubectl delete secret ie-kube-api-key -n imageengine
-kubectl create secret generic ie-kube-api-key -n imageengine --from-literal=KEY=<your-api-key>
-kubectl rollout restart deploy -n imageengine -l app=imageengine-kube
+kubectl -n imageengine get jobs,pods -l app.kubernetes.io/component=controller-bootstrap
+kubectl -n imageengine logs job/<release>-imageengine-kube-controller-bootstrap
 ```
+
+- Exit code 3 means the Kubernetes API refused it: something (an admission
+  policy, a namespace quota on Secrets) stops its ServiceAccount from creating
+  or updating Secrets. Its Role allows `create`, and `get`/`update` on the two
+  Secrets.
+- `ImagePullBackOff` on the Job pod is the image-pull problem above.
+- With `controller.existingSecrets`, the Job does not create that Secret: it
+  must exist, with the keys listed in CONTROLLER.md. A NATS pod that reports
+  `couldn't find key processor` (or `appworker`, `fetcher`, `varnish`) needs that key:
+  they are new in chart 1.13.0. With the generated Secret, the Job adds them.
+- Under `helm template | kubectl apply`, the Job runs with everything else; give it
+  a minute. Under Argo CD it runs before everything else, but not in a selective sync
+  ([CONTROLLER.md](CONTROLLER.md#applying-without-helm-hooks)).
+
+---
+
+## A component is missing in the Controller's web UI
+
+**Symptom:** The processor, the origin fetcher or Varnish serves images, but the
+Controller's web UI doesn't show it, or shows it without numbers.
+
+Images don't depend on this. Look for `nats` in the log of the pod:
+
+- `Authorization Violation`, or a message that the NATS settings can't be used: the pod
+  started before its password was in the Secret, or the password was changed. Restart
+  the component.
+- No connection: an egress policy of yours doesn't let the pod reach NATS on port 4222.
+- Nothing at all, and no numbers: the image is older than this chart
+  (`images.processor`, `images.fetcher`, `images.varnish`).
+
+---
+
+## Edge, backend or OSC not ready: no configuration
+
+**Symptom:** The edge, backend or OSC stay `Running` but not ready, and log
+that they cannot connect to NATS or are waiting for configuration.
+
+Waiting is not a failure: their liveness probes never depend on NATS, so
+Kubernetes does not restart them meanwhile, and during an upgrade the old pods
+keep serving (see [CONTROLLER.md](CONTROLLER.md#what-you-see-during-the-upgrade)).
+A pod that **restarts** instead has another problem; read
+`kubectl logs --previous`. One case is normal: during an install, the backend,
+fetcher, processor and app worker exit with `no OSC shards discovered at
+startup` until the first OSC pod is up. The edge, backend and OSC exit at start without
+their NATS address or password (a `*_NATS_URL` or `*_NATS_PASSWORD` you
+overrode with an empty value), and the backend also when its credential-key
+directory is empty.
+
+1. Is NATS ready? `kubectl -n imageengine get pods -l tier=nats`. A NATS pod
+   in `Pending` usually waits for its volume (see the OSC PVC section below;
+   the same applies to `nats-data-*` PVCs).
+2. Is the Controller ready? `kubectl -n imageengine get pods -l tier=controller`
+   and its logs. Until it has started and loaded your seed file, if you gave it
+   one, the components have nothing to load.
+   The edge also waits for the bucket of width policies, `ie_width_policy`,
+   which a Controller of chart 1.13.0 creates at start (an empty bucket is
+   enough): an edge that stays not ready while the other components are ready
+   usually runs next to an older Controller. Let the Controller's roll finish.
+   With `edge.naturalWidthCache.enabled: false` the edge does not wait for it.
+3. `Authorization Violation` in a component's log means its NATS password does
+   not match the NATS server's. If you changed `<release>-imageengine-kube-nats-auth`,
+   restart NATS and that component. A password you set yourself must start with
+   a letter; NATS refuses to start with one that begins with a digit or `-`
+   (its log names the variable it could not parse).
+
+---
+
+## Every image is answered with 403
+
+**Symptom:** All pods are ready, but every image gets `403`, and `/robots.txt`
+gets `503`.
+
+ImageEngine delivers images only with a valid [license](LICENSING.md).
+Look at the reason in the edge's metric `imageengine_edge_reject_total`, or as
+`error.type` in its access log:
+
+| Reason | What to do |
+|---|---|
+| `license_missing` | The edge has no license. Check that the Secret exists in the release's namespace with the key `license`, and that `controller.licenseSecret` has its name. Then open the **License** page of the Controller's web UI |
+| `license_invalid` | The file isn't a license that this version accepts. Download it again and don't change it |
+| `license_expired` | The license and its grace period have ended. [Update the license](LICENSING.md#update-the-license) |
+| `license_feature_disabled` | Only this engine is affected: it uses a feature that the license doesn't include, such as custom WAF rules. Turn the feature off for the engine, or ask for a license that has it |
+
+An edge that can't reach NATS keeps the license it has. A new one needs NATS or
+the Controller to get it.
+
+A `403` for some images only has other reasons, such as a WAF rule or hotlink
+protection. The access log names them
+([failures](CUSTOMIZATIONS.md#how-do-i-control-the-edge-access-logs)).
 
 ---
 
@@ -133,6 +216,7 @@ Common causes:
   kubectl get storageclass
   ```
   On **EKS** this is the usual culprit: `provider: aws` requests `gp3`, but EKS doesn't create a `gp3` StorageClass by default (you typically only get a legacy `gp2`). Create one — see [providers/AWS.md → Storage](providers/AWS.md#storage) for the exact manifest (the provisioner differs between Auto Mode and standard EKS) — or override to the class you already have.
+  On **AKS** before 1.35, `provider: azure` requests `managed-csi-premium-v2` (Premium SSD v2), which AKS creates only from 1.35. Create it — see [providers/AZURE.md → Storage](providers/AZURE.md#storage) — or override to the class you already have.
 - Otherwise set it explicitly:
   ```yaml
   objectStorageCache:
@@ -141,6 +225,7 @@ Common causes:
       size: "100Gi"
   ```
 - If you're on bare metal with no CSI yet, install one (local-path-provisioner is the simplest — see [providers/CUSTOM.md](providers/CUSTOM.md)).
+- On **AKS**, if only some claims are `Pending` and `kubectl describe pvc` shows `SKU 'PremiumV2_LRS' is not available in availability zone`, the pod was placed on a node in a zone without Premium SSD v2. A node pool's zones can't be changed: add a node pool in zones that have both the disk and your VM size ([how to check](providers/AZURE.md#storage)), then drain and delete the old one. If a claim is still `Pending` after that, delete the claim and its pod. The StatefulSet creates both again, and a `Pending` claim holds no data.
 
 ---
 
@@ -149,17 +234,60 @@ Common causes:
 **This is expected and self-healing — usually no action needed.** OSC shards are
 designed to be movable. When a shard pod is rescheduled it reattaches the same
 volume (in its AZ), and during the brief gap the clients consistent-hash that
-shard's keys onto the survivors. The only effect is that ~`1 / replicaCount` of
-*cache-miss* traffic recomputes from origin for a few seconds; end users still
-get their images (the backend re-routes through the fetcher/processor, and the
+shard's keys onto the survivors. ~`1 / replicaCount` of
+*cache-miss* traffic recomputes from origin, and for up to about a minute some
+of those requests take up to 10 seconds longer, because the backend waits for
+the missing shard first. Images that Varnish has are not affected. End users
+still get their images (the backend re-routes through the fetcher/processor, and the
 write-back to OSC is async). No client restart is required — the stable headless
 DNS name plus the OSC client's reconnect/retry pick up the new pod IP
-automatically.
+automatically. Purges are not lost either: the shard's ban rules and its
+position in the purge stream are in `osc_ban_rules.json` on the same volume,
+and it replays the purges it missed from NATS (see
+[CONTROLLER.md](CONTROLLER.md#purges)).
 
 You only need to investigate if a shard is stuck not-`Ready` (check its PVC
 binding above, node capacity, and `kubectl describe pod`), or if many shards
 churn at once (check node health and that `objectStorageCache.pdb.enabled` is
 true so voluntary disruptions cycle one shard at a time).
+
+---
+
+## OSC disk keeps filling, or cache reads slow while the cleaner runs
+
+Each OSC pod's cache cleaner (the `osc-expirer` container) deletes expired
+objects and evicts under disk pressure within an I/O budget,
+`objectStorageCache.expirer.maxIOPS` and `maxMiBps`, which the provider preset
+sets to about a tenth of the disk's baseline (see
+[SIZING.md](SIZING.md#object-storage-cache-osc)).
+
+- **The volume fills although the cleaner runs:** check its logs
+  (`kubectl logs -n imageengine imageengine-kube-osc-0 -c osc-expirer`). On a
+  disk faster than the preset's (more provisioned IOPS, Hyperdisk, `io2`), or on
+  a `custom` cluster, where the budget is a conservative 100 IOPS and 4 MiB/s,
+  raise the budget to about a tenth of what the disk sustains. If the cleaner
+  evicts all the time, the volume is too small for the working set: give it more
+  room ([CUSTOMIZATIONS.md](CUSTOMIZATIONS.md#how-do-i-trade-osc-disk-usage-against-hit-ratio)).
+- **Cache reads slow down while the cleaner works:** its budget is too large
+  for the disk; lower it.
+- **The cleaner restarts (`OOMKilled` or a failed liveness probe):** the server
+  keeps serving meanwhile, and the cleaner resumes from the journal. Raise
+  `objectStorageCache.expirer.resources.limits.memory` if it is `OOMKilled`
+  repeatedly.
+- **Objects read often are evicted under disk pressure as readily as cold
+  ones:** the volume is probably mounted with `noatime`, which hides reads from
+  the cleaner's second chance. Remove it from the StorageClass (or the
+  PersistentVolume's `spec.mountOptions`); use `lazytime` instead.
+- **A shard is not Ready although its pod runs:** the server's health check
+  creates a file on the volume, so a full or read-only volume takes the shard
+  out of its Service (the server has no liveness probe: a restart wouldn't
+  help). Free space with a larger volume or a larger cleaner budget; check the
+  node's kernel log for a read-only remount.
+- **`503 overloaded` from the cache:** a shard served
+  `objectStorageCache.maxInflight` object requests (default 256) for longer
+  than `admissionWait` (1s). It is usually a slow volume; check
+  `imageengine_osc_admission_wait_seconds` and the disk before raising the cap
+  ([CUSTOMIZATIONS.md](CUSTOMIZATIONS.md#how-do-i-tune-the-osc-servers-limits)).
 
 ---
 
@@ -181,8 +309,8 @@ curl -s -o /dev/null -D - "https://<your-host>/<path-that-fails>" | grep -i '^x-
 | `300`-`399` | The origin sent a redirect that can't be followed (no `Location`, `304`, …) | Your origin |
 | `1` | Couldn't connect to the origin: refused, reset, TLS failure, too many redirects | Origin reachability from the cluster's egress, firewall allowlists |
 | `3` | The origin didn't answer in time | Origin response time |
-| `5` | The origin resolves or redirects to a private IP address, which is blocked | Origin DNS, or `IE_ORIGINFETCHER_ALLOWED_PRIVATE_NETWORKS` if that's intended |
-| `6` | The origin's hostname didn't resolve | Origin DNS. If the reason says `server misbehaving` or `i/o timeout`, check the cluster's DNS instead |
+| `5` | The origin resolves or redirects to a private IP address, which is blocked | Origin DNS, or `IE_ORIGINFETCHER_ALLOWED_PRIVATE_NETWORKS` if that's intended: see [private origins](CUSTOMIZATIONS.md#how-do-i-serve-private-sites-and-private-origins) |
+| `6` | The origin's hostname didn't resolve, or the image URL names an origin with a private address that the engine doesn't allow | Origin DNS, or the engine's [allowed hosts](CUSTOMIZATIONS.md#a-private-origin). If the reason says `server misbehaving` or `i/o timeout`, check the cluster's DNS instead |
 | `0` | The origin connection failed part-way through the response | Origin, then fetcher logs |
 
 **Failures of the install are not 502s.** With edge image 4.10.5 and later, a 502 that the install produced for its own failure is answered by the edge as 503 or 504, so it lands in your 5xx alert rather than your origin alert. The `x-origin-*` headers stay on the response, and `imageengine_edge_upstream_502_total{to,reason}` counts every 502 the edge received from the install, by the status it answered (`to`) and why (`reason`):
@@ -303,15 +431,13 @@ processor:
     targetCPUUtilizationPercentage: 80
 ```
 
-…or give each pod more CPU headroom:
+…or reserve more CPU for each pod. Leave out a CPU limit: it would lower the number of images that a pod processes at once ([SIZING.md](SIZING.md)):
 
 ```yaml
 processor:
   resources:
     requests:
       cpu: "2"
-    limits:
-      cpu: "4"
 ```
 
 If you have spare CPU per pod but throughput is still low, raise the per-core thread count:
@@ -323,6 +449,21 @@ processor:
 ```
 
 See [SIZING.md](SIZING.md) for why processor saturation is the most common bottleneck.
+
+---
+
+## Many images get the default quality
+
+**Symptom:** `imageengine_processor_detail_ai_images_total` has a high share of `late`, `busy`, `failed` or `paused`. These images are delivered and cached as usual, but without the results of [ImageEngine Detail AI](SIZING.md#imageengine-detail-ai).
+
+**Fix**, by `result`:
+
+- **`late` and `busy`** while the caches fill (after an install, an upgrade or a purge of everything) are normal, and go down as the originals become known. When they stay high for hours, the processor needs more CPU: raise `processor.autoscaling.maxReplicas` or add replicas.
+- **`failed` and `paused`:** Detail AI could not run. The processor's log says why. With `IE_PROCESSOR_DETAIL_AI` set to a URL, check that the processor there is up.
+- **The metric is missing:** Detail AI is `off`, or its files could not be read, for example after a change of `IE_PROCESSOR_DETAIL_AI_MODEL_DIR`. When it starts, the processor logs the name and version of the model:
+  ```bash
+  kubectl logs -n imageengine deploy/imageengine-kube-processor | grep ImageEngineNet
+  ```
 
 ---
 
@@ -415,7 +556,7 @@ kubectl get gateway -A                                                   # the G
 
 ## An edge roll stalls with one new pod missing
 
-With Edge Warm Start (`edge.warmStart.enabled`) the edge rolls out surge-only: Kubernetes creates the new pod before it removes an old one. If a ResourceQuota on the namespace has no room for that extra pod, the ReplicaSet can't create it, no old pod is removed, and the roll waits forever.
+The edge and the backend roll out surge-only (`maxUnavailable: 0`): Kubernetes creates the new pod before it removes an old one, so a new pod that is still waiting for its configuration never costs serving capacity. If a ResourceQuota on the namespace has no room for that extra pod, the ReplicaSet can't create it, no old pod is removed, and the roll waits forever. (A new pod that exists but stays not ready is a different problem: see "Edge, backend or OSC not ready: no configuration".)
 
 **Diagnose:**
 
@@ -426,7 +567,7 @@ kubectl describe resourcequota -n imageengine
 
 A `FailedCreate` event says `exceeded quota`.
 
-**Fix:** give the quota room for one more edge pod (its requests and limits, for example 250m CPU, 768Mi requested and 1Gi limit), or lower `edge.replicaCount` by one.
+**Fix:** give the quota room for one more edge pod and one more backend pod (their requests and limits; for the edge, for example, 250m CPU, 768Mi requested and 1Gi limit), or lower `edge.replicaCount` (or `backend.replicaCount`) by one.
 
 ## Edge Warm Start didn't warm a new edge
 
@@ -439,7 +580,7 @@ With Edge Warm Start (`edge.warmStart.enabled`), a new edge should copy its peer
 | `local_only` | No peer answered, but it loaded its own snapshot (a restarted container). |
 | `no_peer` | No other edge was Ready. Normal for the first edge of a release, and when every edge restarts at once. |
 | `error` | Its peers didn't answer. Expected on the first roll after enabling sync, when the old edges don't share their caches yet. |
-| `incompatible` | The peers run an edge version with another cache format. Normal during a roll that changes it. |
+| `incompatible` | The peers run an edge version with another cache format. Normal during a roll that changes it, such as the first roll to chart 1.13.0's edge: its width cache uses a new key format, so the first new edge has no compatible peer and starts cold, and the next ones copy from it. |
 
 If every new edge reports `error` or `no_peer` outside those cases, check that the peers Service lists the edges and that the edges can reach each other on port 9464 (a NetworkPolicy):
 
@@ -516,7 +657,8 @@ kubectl logs -f -n imageengine deploy/imageengine-kube-edge
 kubectl logs -f -n imageengine deploy/imageengine-kube-backend
 kubectl logs -f -n imageengine deploy/imageengine-kube-fetcher
 kubectl logs -f -n imageengine deploy/imageengine-kube-processor
-kubectl logs -f -n imageengine deploy/imageengine-kube-osc
+kubectl logs -f -n imageengine statefulset/imageengine-kube-osc -c object-storage-cache
+kubectl logs -f -n imageengine statefulset/imageengine-kube-osc -c osc-expirer   # the cache cleaner
 
 # What helm thinks the release looks like
 helm list -n imageengine

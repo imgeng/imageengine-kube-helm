@@ -7,6 +7,10 @@
 #
 #   scripts/verify-images.sh [chart dir]   (default: charts/imageengine-kube)
 #
+# The chart is rendered with its defaults and once with each
+# <chart>/ci/*-values.yaml, which turn on the optional components (such as the
+# NATS metrics exporter), so that every image the chart can deploy is checked.
+#
 # COSIGN_PUB: public key file (default: downloaded from
 # https://kube.imageengine.io/cosign.pub). Needs helm and cosign, and read
 # access to the image registry (docker login).
@@ -24,8 +28,16 @@ if [ -z "$key" ]; then
   curl -fsSL https://kube.imageengine.io/cosign.pub -o "$key"
 fi
 
-# The default render deploys every component, so it lists every image.
-images=$(helm template verify "$chart" | sed -n 's/^[[:space:]]*image:[[:space:]]*"\{0,1\}\([^"[:space:]]*\)"\{0,1\}[[:space:]]*$/\1/p' | sort -u)
+render() {
+  helm template verify "$chart" || return 1
+  local f
+  for f in "$chart"/ci/*-values.yaml; do
+    [ -e "$f" ] || continue
+    helm template verify "$chart" -f "$f" || return 1
+  done
+}
+rendered=$(render)
+images=$(printf '%s\n' "$rendered" | sed -n 's/^[[:space:]]*image:[[:space:]]*"\{0,1\}\([^"[:space:]]*\)"\{0,1\}[[:space:]]*$/\1/p' | sort -u)
 [ -n "$images" ] || { echo "error: no images rendered from $chart" >&2; exit 2; }
 
 failed=0

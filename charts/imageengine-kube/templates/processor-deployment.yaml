@@ -21,6 +21,11 @@ spec:
       labels:
         app: {{ include "imageengine.name" . }}
         tier: processor
+        # Not in the (immutable) Deployment selector. With app and tier it
+        # selects only this release's processors, so an app's NetworkPolicy
+        # can let exactly them call the app (docs/APPS.md), and NATS's can let
+        # them send their status.
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
       {{- with .Values.processor.podAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
@@ -28,8 +33,7 @@ spec:
     spec:
       securityContext:
         fsGroup: 1000
-      imagePullSecrets:
-        - name: {{ .Values.secrets.imagePullSecretName }}
+      {{- include "imageengine.imagePullSecrets" (dict "ctx" .) | nindent 6 }}
       {{- with .Values.processor.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
@@ -38,9 +42,9 @@ spec:
       affinity:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .Values.processor.tolerations }}
+      {{- with include "imageengine.tolerations" (dict "ctx" $ "own" .Values.processor.tolerations) }}
       tolerations:
-        {{- toYaml . | nindent 8 }}
+        {{- . | nindent 8 }}
       {{- end }}
       {{- with .Values.processor.topologySpreadConstraints }}
       topologySpreadConstraints:
@@ -55,6 +59,11 @@ spec:
               app: {{ include "imageengine.name" . }}
               tier: processor
       {{- end }}
+      # On SIGTERM the processor goes on for 3 s, until Kubernetes has taken the
+      # pod out of its Service, and then has 25 s to finish its requests
+      # (IE_PROCESSOR_SHUTDOWN_DELAY, IE_PROCESSOR_SHUTDOWN_TIMEOUT).
+      # drainSeconds is a preStop sleep before that.
+      terminationGracePeriodSeconds: {{ add (int .Values.processor.drainSeconds) 30 }}
       containers:
         - name: processor
           image: "{{ .Values.processor.image.repository }}:{{ .Values.images.processor }}"
@@ -75,8 +84,18 @@ spec:
             httpGet:
               path: /api/v1/health
               port: 8000
-            initialDelaySeconds: 5
-            periodSeconds: 10
+            # Every second from the start, so that a new pod gets requests as soon
+            # as it is up. It may fail for 30 s before the pod gets no more requests,
+            # as with a period of 10 s.
+            periodSeconds: 1
+            timeoutSeconds: 1
+            failureThreshold: 30
+          {{- if gt (int .Values.processor.drainSeconds) 0 }}
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ int .Values.processor.drainSeconds }}
+          {{- end }}
           env:
             - name: IE_PROCESSOR_BIND_HOSTPORT
               value: "0.0.0.0:8000"
@@ -84,6 +103,9 @@ spec:
             {{- include "imageengine.oscShardEnv" . | nindent 12 }}
             # Secrets
             {{- include "imageengine.derivedEnv" (dict "name" "IE_PROCESSOR_SENTRY_DSN" "value" .Values.sentry.PROCESSOR_DSN "env" $.Values.processor.env) | nindent 12 }}
+            # The status it sends to the Controller through this release's NATS,
+            # as the processor role (its own key of the NATS auth Secret only).
+            {{- include "imageengine.natsEnv" (dict "ctx" $ "prefix" "IE_PROCESSOR" "role" "processor" "optional" true "env" .Values.processor.env) | nindent 12 }}
             # Env vars for statistics
             {{- include "imageengine.identityEnv" $ | nindent 12 }}
             {{- include "imageengine.derivedEnv" (dict "name" "IE_PROCESSOR_SENTRY_ENV" "value" (include "imageengine.appEnv" $) "env" $.Values.processor.env) | nindent 12 }}

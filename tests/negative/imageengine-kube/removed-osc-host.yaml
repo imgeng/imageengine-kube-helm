@@ -1,0 +1,3 @@
+objectStorageCache:
+  env:
+    HOST: osc.example.com

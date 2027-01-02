@@ -10,6 +10,8 @@ This is separate from, and complementary to, the **chart** signature: the Helm `
 GPG-signed (see [Verifying the chart signature](../README.md#verifying-the-chart-signature-optional)).
 Charts are signed with GPG; images are signed with cosign — two independent keys.
 
+How the installation protects the keys you give it is in [Keys of origins and apps](#5-keys-of-origins-and-apps).
+
 ## The images
 
 All customer-facing images are published to `docker.scientiamobile.com/iekube`:
@@ -18,10 +20,19 @@ All customer-facing images are published to `docker.scientiamobile.com/iekube`:
 |---|---|
 | Edge | `docker.scientiamobile.com/iekube/imageengine-frontend.edge` |
 | Varnish | `docker.scientiamobile.com/iekube/imageengine-frontend.varnish` |
-| Backend | `docker.scientiamobile.com/iekube/imageengine-backend.server` |
+| Backend (and the app worker, a second program in the same image) | `docker.scientiamobile.com/iekube/imageengine-backend.server` |
 | Origin Fetcher | `docker.scientiamobile.com/iekube/imageengine-origin-fetcher.server` |
 | Processor | `docker.scientiamobile.com/iekube/imageengine-processor.server` |
 | Origin Cache (OSC) | `docker.scientiamobile.com/iekube/object-storage-cache.server` |
+| Controller | `docker.scientiamobile.com/iekube/imageengine-controller.server` |
+| NATS | `docker.scientiamobile.com/iekube/nats` |
+| NATS metrics exporter (optional) | `docker.scientiamobile.com/iekube/prometheus-nats-exporter` |
+
+The NATS server and its metrics exporter are the official upstream images
+(`nats` and `natsio/prometheus-nats-exporter`), mirrored unchanged into
+`iekube` and signed with the same key, so the gate and the policies below cover
+them too. Their SBOM and build provenance are upstream's; the ImageEngine
+attestations described below are for the images ImageEngine builds.
 
 The exact images deployed are pinned in the chart's `images:` map in `values.yaml`, **by
 digest**: each value is `<tag>@sha256:<digest>`, so the image is pulled by its digest and the tag
@@ -30,21 +41,22 @@ below), so verifying the chart's GPG signature also tells you exactly which imag
 
 ### Mirroring the images
 
-To run the images from your own registry, copy them in a way that keeps their digests and
-their signatures, then point each component's `image.repository` at your registry:
+To run the images from your own registry, copy them with their digests and their signatures,
+and point each component's `image.repository` at your registry. The commands are in
+[Air-gapped install](AIR_GAPPED.md#1-download), and they also work for a cluster with internet
+access. [examples/images.yaml](../examples/images.yaml) has the repository of every image.
 
-```bash
-cosign copy docker.scientiamobile.com/iekube/imageengine-frontend.edge:<tag> \
-  registry.example.com/imageengine/imageengine-frontend.edge:<tag>
-```
+- **The digest has to stay the same,** because the chart pulls each image by its digest. Copy the
+  multi-arch index as it is, with `crane` or `skopeo copy --all`. Tools that rebuild it, such as
+  `docker pull` and `docker push`, change its digest: then set plain tags in `images:` instead,
+  or your own digests.
+- **The signature is a second object** in the same repository, with the tag `sha256-<digest>`. Copy
+  that tag, too. `cosign copy` and `cosign save` of cosign 3.1 don't copy it in a way that
+  `cosign verify` accepts.
 
-`cosign copy` copies the multi-arch index as it is, so the chart's pinned digests match your
-copy, and it copies the signature with it, so `cosign verify` with our key still works there.
-`crane copy` and `skopeo copy --all` keep the digest but not the signature: cosign stores it
-under a separate tag, `sha256-<digest>`, in the same repository, so copy that tag too (or
-run `scripts/verify-images.sh` against the mirror to see what is missing). Tools that rebuild
-the index, such as `docker pull` and `docker push` per platform, change its digest: then set
-plain tags in `images:` instead, or your own digests.
+The layers of the processor image are compressed with zstd, which makes it faster to pull. Every
+container runtime of a supported Kubernetes version reads them. To copy or run the image with Docker,
+use Docker 23 or newer.
 
 ## 1. Verify image signatures (cosign)
 
@@ -118,6 +130,25 @@ grype sbom:processor-libs.cdx.json
 
 Libraries that are vendored inside another project (for example libjxl's copy of highway)
 show the upstream commit as their version.
+
+### The model of ImageEngine Detail AI
+
+The processor image also has the model that
+[ImageEngine Detail AI](SIZING.md#imageengine-detail-ai) uses, in `/app/models/picture`,
+with its license (Apache License 2.0), a `NOTICE` and the checksums of its files. The image
+signature covers it, the SPDX SBOM lists it, and the processor downloads nothing at runtime.
+Annotations of the image name the model and its digest, which is that of `SHA256SUMS`:
+
+```bash
+REF=docker.scientiamobile.com/iekube/imageengine-processor.server:<tag>
+
+# Name, digest and date (io.imageengine.model.*)
+docker buildx imagetools inspect "$REF" --format '{{ json .Manifest.Annotations }}'
+
+# The NOTICE, and the check of the files. Files for the other CPU architecture aren't there
+docker run --rm --entrypoint sh "$REF" -c 'cd /app/models/picture && cat NOTICE &&
+  sha256sum -c --ignore-missing SHA256SUMS && sha256sum SHA256SUMS'
+```
 
 ## 3. Vulnerability scanning
 
@@ -197,3 +228,67 @@ publish, or admission will block them.
 
 If you hit a signature or SBOM problem, or suspect an image is not what it claims to be, open
 an issue on this repository.
+
+## 5. Keys of origins and apps
+
+Two kinds of keys may be stored in an installation: what an origin asks for, and the API
+keys of [apps with an account](APPS.md#apps-with-an-account).
+
+- **Stored encrypted.** The Controller encrypts them with AES-256-GCM before it writes them
+  to NATS. Only the Controller, the backend and the app worker have the key
+  (`<fullname>-credential-keys`), and the NATS permissions keep the edge and the object
+  storage cache from reading even the encrypted values.
+- **Never shown again.** No page, API answer, export, log, trace or metric has a key. An
+  empty field to replace it is all that the web UI offers.
+- **An app gets a key for a ticket.** The ticket names one app, one engine and the account. It
+  is valid for as long as the work it belongs to may take: at least a minute, with the default
+  time limits at most about 16 minutes, or 30 for an out-of-band step. An account that you
+  delete or block gives no key any more, whatever ticket an app still has. An app asks for
+  the key of every call and is meant to keep none.
+- **An app that moves has to be approved again.** An approval is for the account and for the
+  app's address. When a registration gets another host or port, no call for an image, a status
+  or an action takes the key there before each engine has a new approval. The one exception is
+  a test, which a person starts in the Controller: it may run before the approval.
+
+What this does not protect from:
+
+- **An app that you give a key can keep it or pass it on.** Give a key only to an app that
+  you trust, and use a key with as few permissions as its service allows.
+- **An app that may fetch a key may also upload.** The keys are on the same port as the
+  [uploads](APPS.md#uploads) (9190), which have no authentication. So such an app can send
+  images for any engine, and run the apps of other engines on their accounts. It doesn't get
+  their keys. Allow the port only to apps that need a key and that you trust with this.
+- **Traffic inside the cluster is not encrypted by the chart.** A pod that can read the
+  traffic between ImageEngine and an app can use a ticket until it expires. Use
+  NetworkPolicies ([APPS.md](APPS.md#network-policies)) and, where your policy requires
+  encryption inside the cluster, your service mesh.
+- **Whoever may use the Controller can send a key to an address of their choice:** they can
+  change the address of an app, and then start a test or approve the new address. So give access to the
+  Controller only to people who may have the keys: control it with Kubernetes RBAC on
+  `pods/portforward` and `pods/exec`. An agent that uses the MCP endpoint can change an
+  address, too, but it can't start a test or approve. Look at the address before you do either.
+
+## 6. What each component may do in NATS
+
+Each component has a NATS user and a password of its own. Its pod gets that password
+and no other, and NATS allows it only what it needs
+([CONTROLLER.md](CONTROLLER.md#nats) has the list).
+
+**The processor, the origin fetcher and Varnish only send their status**, which the
+Controller's web UI shows. They get no configuration and no purges from NATS, so their
+roles allow nothing beyond that:
+
+| Each of these roles may | It may not |
+|---|---|
+| Send the status of its own component (`ie.status.<role>.*`) | Read anything: no configuration, no credentials, no purges, no messages of others |
+| | Purge, change the configuration or start work for apps |
+| | Send the status of another component |
+| | Use JetStream, so it stores nothing on the NATS volume |
+
+**That is enough, because a status is only shown.** No image request and no purge depends
+on what these three send, and they start and work without NATS. The Controller takes the
+component from the address of a message, which NATS checks, and not from its content.
+
+Passwords and messages cross the cluster's network unencrypted, like the other traffic
+between the components. Where your policy requires encryption inside the cluster, use
+your service mesh.

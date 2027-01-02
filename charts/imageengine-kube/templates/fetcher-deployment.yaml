@@ -20,9 +20,12 @@ spec:
       labels:
         app: {{ include "imageengine.name" . }}
         tier: fetcher
+        # Not in the (immutable) Deployment selector; the optional NATS
+        # NetworkPolicy selects on it.
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
         {{- with .Values.fetcher.podLabels }}
-        {{- if or (hasKey . "app") (hasKey . "tier") }}
-        {{- fail "fetcher.podLabels must not set app or tier: the chart sets them and the Deployment selector depends on them" }}
+        {{- if or (hasKey . "app") (hasKey . "tier") (hasKey . "app.kubernetes.io/instance") }}
+        {{- fail "fetcher.podLabels must not set app, tier or app.kubernetes.io/instance: the chart sets them, and the Deployment selector and the NATS NetworkPolicy depend on them" }}
         {{- end }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -38,8 +41,7 @@ spec:
         runAsUser: 65532
         runAsGroup: 65532
         fsGroup: 65532
-      imagePullSecrets:
-        - name: {{ .Values.secrets.imagePullSecretName }}
+      {{- include "imageengine.imagePullSecrets" (dict "ctx" .) | nindent 6 }}
       {{- with .Values.fetcher.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
@@ -48,9 +50,9 @@ spec:
       affinity:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .Values.fetcher.tolerations }}
+      {{- with include "imageengine.tolerations" (dict "ctx" $ "own" .Values.fetcher.tolerations) }}
       tolerations:
-        {{- toYaml . | nindent 8 }}
+        {{- . | nindent 8 }}
       {{- end }}
       {{- with .Values.fetcher.topologySpreadConstraints }}
       topologySpreadConstraints:
@@ -65,6 +67,10 @@ spec:
               app: {{ include "imageengine.name" . }}
               tier: fetcher
       {{- end }}
+      # On SIGTERM the fetcher exits at once, also with requests in process.
+      # The preStop sleep (below) gives Kubernetes time to take the pod out of
+      # its Service, and the running requests time to finish.
+      terminationGracePeriodSeconds: {{ add (int .Values.fetcher.drainSeconds) 10 }}
       containers:
         - name: fetcher
           image: "{{ .Values.fetcher.image.repository }}:{{ .Values.images.fetcher }}"
@@ -88,6 +94,12 @@ spec:
               port: 8000
             initialDelaySeconds: 5
             periodSeconds: 10
+          {{- if gt (int .Values.fetcher.drainSeconds) 0 }}
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ int .Values.fetcher.drainSeconds }}
+          {{- end }}
           env:
             - name: IE_ORIGINFETCHER_BIND_HOSTPORT
               value: "0.0.0.0:8000"
@@ -102,6 +114,17 @@ spec:
             {{- include "imageengine.secretEnv" (dict "name" "IE_ORIGINFETCHER_AWS_SECRET_ACCESS_KEY" "secret" "ie-kube-fetcher" "key" "AWS_SECRET" "optional" true "env" $fetcherEnv) | nindent 12 }}
             {{- include "imageengine.secretEnv" (dict "name" "IE_ORIGINFETCHER_WASABI_ACCESS_KEY_ID" "secret" "ie-kube-fetcher" "key" "WASABI_KEY" "optional" true "env" $fetcherEnv) | nindent 12 }}
             {{- include "imageengine.secretEnv" (dict "name" "IE_ORIGINFETCHER_WASABI_SECRET_ACCESS_KEY" "secret" "ie-kube-fetcher" "key" "WASABI_SECRET" "optional" true "env" $fetcherEnv) | nindent 12 }}
+            # The status it sends to the Controller through this release's NATS,
+            # as the fetcher role (its own key of the NATS auth Secret only).
+            {{- include "imageengine.natsEnv" (dict "ctx" $ "prefix" "IE_ORIGINFETCHER" "role" "fetcher" "optional" true "env" $fetcherEnv) | nindent 12 }}
+            {{- /* Added to the chart's list, not in place of it. A valueFrom
+                   can't be added, so it replaces the list. */}}
+            {{- if not (kindIs "map" (get $fetcherEnv "IE_ORIGINFETCHER_INTERNAL_SERVICES")) }}
+            # This release's own Services are never an origin.
+            - name: IE_ORIGINFETCHER_INTERNAL_SERVICES
+              value: {{ include "imageengine.internalServices" . | quote }}
+            {{- $fetcherEnv = omit $fetcherEnv "IE_ORIGINFETCHER_INTERNAL_SERVICES" }}
+            {{- end }}
             # Env vars for statistics
             {{- include "imageengine.identityEnv" $ | nindent 12 }}
             {{- include "imageengine.derivedEnv" (dict "name" "IE_ORIGINFETCHER_SENTRY_ENV" "value" (include "imageengine.appEnv" $) "env" $fetcherEnv) | nindent 12 }}

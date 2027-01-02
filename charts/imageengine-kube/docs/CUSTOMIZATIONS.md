@@ -73,6 +73,10 @@ backend:
 
 Note: **none of the chart's components set a CPU limit** by default — only CPU requests. This is a chart-wide policy. The Go-based components (edge, backend, fetcher, processor, OSC) would otherwise hit the Go GOMAXPROCS / CFS-throttling pitfall (Go caps concurrency from the cgroup CFS quota); Varnish (C-based) skips CPU limits because bursty workloads are better served by scheduler fair-share than by hard kernel throttling. Don't add a CPU limit to any component unless you have a specific reason — see the "Component Resources" comment block at the top of the components section in [`values.yaml`](https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/values.yaml) for the full rationale.
 
+## How do I tune ImageEngine Detail AI, or turn it off?
+
+Detail AI is on by default and needs no setup. `processor.env.IE_PROCESSOR_DETAIL_AI: "off"` turns it off; every image then gets the default quality for its width. [SIZING.md](SIZING.md#imageengine-detail-ai) explains what it does, what it costs and how to give it more CPU and memory.
+
 ## How do I make the OSC bigger or use a specific storage class?
 
 `persistence.size` is the size of **each shard's** volume. Total cache capacity is roughly `size * replicaCount`.
@@ -102,13 +106,13 @@ objectStorageCache:
   replicaCount: 6              # was 4
 ```
 
-Scaling **up** adds higher ordinals (`osc-4`, `osc-5`) with fresh volumes; existing shards keep their data. Consistent hashing means only ~`added / total` of keys remap to the new shards (the rest stay warm); remapped keys take a one-time miss and refill, and orphaned copies on the old shards age out via the expirer. The client picks up the new topology when the backend/fetcher/processor pods roll during the upgrade. A reschedule or restart of a single shard needs no client restart — the stable headless DNS name plus the client's reconnect/retry handle it.
+Scaling **up** adds higher ordinals (`osc-4`, `osc-5`) with fresh volumes; existing shards keep their data. Consistent hashing means only ~`added / total` of keys remap to the new shards (the rest stay warm); remapped keys take a one-time miss and refill, and orphaned copies on the old shards age out via the cache cleaner. The client picks up the new topology when the backend/fetcher/processor pods roll during the upgrade. A reschedule or restart of a single shard needs no client restart — the stable headless DNS name plus the client's reconnect/retry handle it.
 
 For tiny or dev installs you can drop to `replicaCount: 1` (single node, equivalent to the legacy layout) or `2`. See [SIZING.md](SIZING.md) for per-tier guidance.
 
 ## How do I trade OSC disk usage against hit ratio?
 
-The main lever is `OSC_MAX_TTL` — how long an item is allowed to live in OSC before the background expirer evicts it.
+The main lever is `OSC_MAX_TTL` — how long an item is allowed to live in OSC before the cache cleaner deletes it.
 
 ```yaml
 objectStorageCache:
@@ -133,6 +137,62 @@ objectStorageCache:
 `TARGET` must be **greater** than `LIMIT` — both are free-space percentages, and the cleaner raises free space from below `LIMIT` up to `TARGET`. If you set `TARGET <= LIMIT`, the application silently bumps `TARGET` to `LIMIT + 2` and logs a warning at startup.
 
 If the disk-pressure cleaner runs continuously in your metrics, you're undersized — give the PVC more room rather than relying on the cleaner as a steady-state mechanism. See the OSC section in [SIZING.md](SIZING.md) for the full eviction story.
+
+## How do I tune the OSC cache cleaner?
+
+Each OSC pod runs its cache cleaner, `osc-expirer`, as a second container: it deletes expired objects and evicts under disk pressure, reading the expiry journal the server writes ([SIZING.md](SIZING.md#object-storage-cache-osc) explains how). Its settings are under `objectStorageCache.expirer`:
+
+```yaml
+objectStorageCache:
+  expirer:
+    # I/O budget: disk operations per second and MiB/s of reads. Empty takes
+    # the provider preset's (aws 300 / 6, gke 300 / 7, azure 300 / 6,
+    # linode 600 / 15, digitalocean 500 / 10, custom 100 / 4).
+    maxIOPS: 1000               # e.g. a gp3 volume provisioned with 10,000 IOPS
+    maxMiBps: 25
+    resources:
+      requests:
+        memory: "64Mi"
+        cpu: "50m"
+      limits:
+        memory: "128Mi"
+    env:
+      OSC_EXPIRER_GRACE: 1h                  # how long after its expiry hour an object is deleted
+      OSC_EXPIRER_SECOND_CHANCE: 72h         # eviction skips objects read within this time
+      OSC_EXPIRER_SAFETY_WALK_INTERVAL: 168h # how often it walks the store for files the journal doesn't list
+```
+
+- **Keep the budget near a tenth of the disk's baseline.** It is what keeps the cleaner from competing with cache reads for the disk; an unthrottled cleaner can take a cloud disk's whole IOPS allowance and stall every cache read on its shard. Raise it when you provision a faster disk, and on a `custom` cluster set it from your disk's numbers. The preset's budget is per pod, so it holds however many shards you run.
+- **The thresholds stay in `objectStorageCache.env`.** Each container gets only the settings its binary reads. The cleaner takes its own from `objectStorageCache.env` (the disk and inode thresholds `OSC_FS_DISK_FREE_*` / `OSC_FS_INODE_FREE_*`, and any `OSC_EXPIRER_*`), which the server then doesn't get, and the ones both read (`OSC_LOGLEVEL`, `OSC_MAX_TTL`, `OSC_APP_METADATA_RETENTION`, `OSC_MEMLIMIT_RATIO`, `OSC_SENTRY_*`) with the server's value. It gets no NATS, statsd (it sends none) or shard depth setting (it reads the depth from the store). A key under `expirer.env` wins, except `OSC_MAX_TTL` and `OSC_FS_STORAGE_PATH`, which the chart refuses there: the cleaner's safety walk and its hold on old purge rules follow the server's TTL, and it must clean the store the server writes. Set them in `objectStorageCache.env` and `objectStorageCache.storagePath`.
+- **Analysis results outlive the image.** What apps and [Detail AI](SIZING.md#imageengine-detail-ai) find out about an original is kept for seven days after its last use, also when the image has expired or was evicted. When the same image comes back, it isn't analyzed again. A purge removes the results. Change the time with `OSC_APP_METADATA_RETENTION` in `objectStorageCache.env` (for example `720h`); `0` removes the results with the image. Both containers of the pod get the same value.
+- **Don't mount the cache volume with `noatime`.** The second chance reads access times; `lazytime` on the StorageClass cuts their writes instead ([SIZING.md](SIZING.md#object-storage-cache-osc)).
+- `OSC_WALKERDELAY`, `OSC_DISK_FREE_CHECK_COUNT`, `OSC_EXPIRER_LOOP_DELAY` and `OSC_CLEANUP_MAX_TTL`, the settings of the cleaner before OSC 5, are gone. The chart refuses them at any value but the old chart default (`OSC_WALKERDELAY: 1ms`).
+
+## How do I tune the OSC server's limits?
+
+OSC 5 caps the object requests each shard serves at once and the size of an object, and syncs its expiry journal on an interval. The defaults are the binary's:
+
+```yaml
+objectStorageCache:
+  # Object requests (GET, POST and DELETE of objects, extensions, metadata
+  # patches) one shard serves at once; health and admin routes are exempt.
+  maxInflight: 256              # OSC_MAX_INFLIGHT; negative: no limit
+  # One more waits this long for a slot, then gets 503 overloaded with
+  # Retry-After: 1.
+  admissionWait: "1s"           # OSC_ADMISSION_WAIT
+  # The largest object content a put may store; a bigger put gets 413.
+  maxObjectBytes: 536870912     # OSC_MAX_OBJECT_BYTES (512 MiB)
+  # How often the expiry journal is synced to disk. A put doesn't wait for it.
+  journalSyncInterval: "1s"     # OSC_JOURNAL_SYNC_INTERVAL
+  # How long Kubernetes waits after SIGTERM: keep it above 60 (see below).
+  terminationGracePeriodSeconds: 75
+```
+
+- **`503 overloaded` from the cache** in the backend's or processor's logs means a shard had `maxInflight` requests in flight for longer than `admissionWait`. Check the shard's disk first (`imageengine_osc_admission_wait_seconds` and `imageengine_osc_admission_rejected_total`, [MONITORING.md](MONITORING.md)): a slow volume holds requests longer, and raising the cap then only queues more of them.
+- **`journalSyncInterval`** bounds what a kernel crash or power loss can lose of the journal (the records written since the last sync, not the objects). The cleaner then holds purge rules longer, and its weekly safety walk removes the objects whose records were lost once they are older than `OSC_MAX_TTL`. A crash of the server process alone loses nothing.
+- **Shutdown.** On SIGTERM the server stops taking connections, waits up to 60 s for the requests in flight, then syncs and closes the journal. The chart gives the pod 75 s. A pod killed before it closes the journal and then started on another node can't tell that from a crash, and keeps purge rules for an extra `OSC_MAX_TTL`. Both binaries run as their container's process, not under a shell, so each receives the SIGTERM.
+- **Purge rule snapshots and the ban floor** have their own settings under `objectStorageCache.env`, documented in `values.yaml`: `OSC_BAN_SAVE_WINDOW` (`50ms`, how long purges wait to share one write of the rule snapshot) and `OSC_BAN_FLOOR_POLL` (`10m`, how often old rules are dropped). The defaults suit every install we know of.
+- A key of the same name in `objectStorageCache.env` wins over these values.
 
 ## How do I tune Varnish storage?
 
@@ -169,6 +229,17 @@ varnish:
     # VARNISH_STORAGE_2: "file,/u/cache/varnish-tier2.bin,200G,8K"
     # VARNISH_STORAGE_3: "file,/u/cache/varnish-tier3.bin,100G,128K"
 ```
+
+Varnish creates the files at their full size when it starts. Set the pod's ephemeral-storage request to the sum of the file sizes plus a few GiB, so that Kubernetes places the pod on a node that has the space. Keep the limit (500 GiB by default) above it, because Kubernetes evicts a pod that uses more than its limit:
+
+```yaml
+varnish:
+  resources:
+    requests:
+      ephemeral-storage: "310Gi"   # for 200G + 100G
+```
+
+A size can also be a percentage, such as `50%`. That is a share of the disk space that is free on the node when the pod starts, whatever the pod requests. Use it only when each Varnish pod has a node's disk to itself: several such pods on one node fill its disk, and Kubernetes then evicts pods from that node, also pods of other applications.
 
 ### Which tier holds which images
 
@@ -257,6 +328,31 @@ edge:
 
 Both have sensible defaults; only touch them if you have a specific reason. The width cache lives in the edge's memory, about 106 bytes per entry of live data and twice that with the garbage collector's headroom, so raising `EDGE_WIDTH_CACHE_SIZE` means raising `edge.resources.limits.memory` too. [SIZING.md](SIZING.md#edge-memory-and-the-natural-width-store) has the formula and a table of sizes and limits.
 
+## How do I turn off the natural-width cache?
+
+Each edge learns the natural (original) width of the images it serves and stops asking for a resize wider than that. With [ImageEngine Apps](APPS.md) that change an image's size before it is transformed (an upscale, for example), the width an image is served at depends on the app and its settings. This release's Controller works that out from the engine's apps and gives the edge a width policy per engine (the NATS bucket `ie_width_policy`), so the edge learns the right width for each one.
+
+That only works when the edge's Controller knows the apps the backend runs. When it can't, for example a frontend-only release in front of another installation's backend whose apps it doesn't mirror, an edge would learn an origin's width and cap a request for the enlarged image at it. Turn the cache off on that frontend:
+
+```yaml
+edge:
+  naturalWidthCache:
+    enabled: false
+```
+
+- The chart sets the edge's `EDGE_WIDTH_CACHE_ENABLED` from this value, always; it refuses `EDGE_WIDTH_CACHE_ENABLED` under `edge.env`.
+- Off, every request is sized as for an image whose width the edge doesn't know. Images stay correct, and Varnish and the object storage cache still serve hits, but requests wider than an image can make separate cache entries for the same output and lower the hit rate. Turning it off leaves cached images in place.
+- The edge then keeps no width store: `EDGE_WIDTH_CACHE_SIZE` is ignored and the chart skips its memory check (the edge's memory limit no longer has to hold a full store). It doesn't share or load a store under [Edge Warm Start](#how-do-i-turn-on-edge-warm-start) either, whatever `edge.warmStart` says; the chart still renders Warm Start's Service, PodDisruptionBudget and NetworkPolicy when it is enabled. And the edge neither reads nor waits for the width policies in `ie_width_policy`.
+- Turn it off on every edge serving the engine before the two installations' apps differ. Before turning it back on, check that their apps and app settings match again.
+
+To stop learning for one engine only, keep the cache on and turn learning off for that engine in this release's Controller, which publishes it for the edge; other engines go on sharing the store:
+
+```bash
+kubectl -n imageengine exec deploy/<release>-imageengine-kube-controller -- ie-controller engines width off <engine>
+```
+
+`ie-controller engines width show <engine>` shows the engine's policy, including its geometry generation; compare the generation on both installations to see whether they match. Neither an engine setting nor an app can turn a disabled cache back on.
+
 ## How do I turn on Edge Warm Start?
 
 **Edge Warm Start** improves cache hit rates when you deploy new edge pods: each new edge starts with what the running edges already know about your images, instead of relearning it from cache misses. Running edges also share what they learn, so adding edges doesn't add cache misses. It is opt-in in this release (`edge.warmStart.enabled`), and planned to be on by default in a future one.
@@ -278,15 +374,15 @@ What the chart adds when it's enabled:
 
 - A headless Service, `<release>-edge-peers`, on the admin port (9464), through which the edges find each other.
 - An edge PodDisruptionBudget (`maxUnavailable: 1`), so a node drain never takes every edge at once. This only protects a release with two or more edges: with `edge.replicaCount: 1` (the default), a drain still evicts the only edge, its snapshot goes with the pod, and the replacement starts cold. With one replica, only rolls and container restarts come back warm.
-- A surge-only rollout (`maxUnavailable: 0`), so a roll always leaves a warm edge for the new one to copy from.
+- The edge always rolls out surge-only (`maxUnavailable: 0`, with or without Warm Start), so a roll always leaves a warm edge for the new one to copy from.
 - An `emptyDir` at `/var/cache/ie-edge` for the edge's own snapshot (`edge.warmStart.localSnapshotSizeLimit`, default 256Mi; the file is about 12 bytes per entry). The edge container's root filesystem is read-only, so this is the only place it writes.
 
 Before you enable it:
 
 - **Run at least two edges** (`edge.replicaCount: 2`), or there is no peer to copy from when a node drain or a pod eviction replaces the only one.
 - **Size the cache to fit memory** ([SIZING.md](SIZING.md#edge-memory-and-the-natural-width-store)). A new edge fills to its peers' size within seconds instead of over days, so an `EDGE_WIDTH_CACHE_SIZE` that doesn't fit `edge.resources.limits.memory` gets the pod `OOMKilled` right after it starts.
-- **Leave room for one extra edge pod** in any ResourceQuota on the namespace. A surge-only roll creates the new pod before it removes an old one; if the quota refuses it, the roll stalls (see [TROUBLESHOOTING.md](TROUBLESHOOTING.md#an-edge-roll-stalls-with-one-new-pod-missing)).
 - **The first roll that enables it starts cold**, because the edges it replaces don't share their caches yet. The benefit starts with the next roll or restart.
+- **It needs the natural-width cache**, which is on unless you [turned it off](#how-do-i-turn-off-the-natural-width-cache): with the cache off there is nothing to share.
 
 To restrict the admin port to the release's own edges and your metrics scraper, also enable the NetworkPolicy. Customer traffic on port 8080 stays open:
 
@@ -414,6 +510,8 @@ Leave the default `ecs` for new deployments; set `legacy` only if you already ha
 | `imageengine.uas.matched` | The engine settings applied to the request. |
 | `imageengine.cdn.*` | The CDN in front of ImageEngine (`input`), and `discovered: "true"` when the edge detected it from the request rather than from an `Imgeng-Inputcdn` header. |
 | `imageengine.waf` | The edge WAF's decision, when a rule matched. |
+| `imageengine.waf.profile.*` | The profile of forced directives that applied, for example to change the image for a robot: `id`, `mode` and `applied` (`false` in detect mode). |
+| `imageengine.robot_family` | The kind of robot, such as `AI Trainer`, `AI Assistant` or `Spider`. Empty for a person and for a robot without a family. It is what the client says about itself: a robot that pretends to be a browser isn't found. |
 | `imageengine.backend_status` | An error name from the backend, when it reports one. |
 | `imageengine.request_headers` | The other request headers, without `Cookie`, `Authorization`, `Host`, `Cache-Control`, `Pragma`, conditional and forwarding headers. |
 | `error.type`, `error.code`, `error.message` | Why a response of 400 or more failed (see below). |
@@ -431,6 +529,8 @@ Leave the default `ecs` for new deployments; set `legacy` only if you already ha
 | `origin` | `origin_http_error` | Your origin answered with an error; `error.code` is its status and `error.message` its reason. |
 | `origin` | `origin_timeout`, `origin_dns_error`, `client_error`, `origin_ip_not_valid`, `generic_error` | The fetch from your origin failed: timed out, its name did not resolve, the connection failed, it resolved to an address ImageEngine may not fetch from, or another fetch error. |
 | `edge` | `method_not_allowed`, `root_url`, `invalid_host`, `loop_detected`, `invalid_request`, `referrer_denied`, `over_quota`, `waf` | The edge refused the request: a method other than GET, HEAD or OPTIONS; `/`; an IP address as the host; a request from ImageEngine itself; a request it could not parse; hotlink protection; quota; a WAF rule (`error.code` is the rule). |
+| `edge` | `other_engine` | The URL names another engine than its own host. |
+| `edge` | `license_missing`, `license_invalid`, `license_expired`, `license_feature_disabled` | There is no valid [license](LICENSING.md), or the engine uses a feature that it doesn't include. |
 | `edge` | `fair_share`, `global_overload` | Admission control shed the request (one client's share, or the edge as a whole). |
 | `varnish` | `upstream_timeout`, `upstream_unavailable`, `no_shards`, `backend_fetch_failed` | The edge did not get an answer from Varnish in time, could not reach it, had no Varnish shard up, or Varnish could not reach the backend. |
 | `backend`, `fetch`, `process` | `backend_http_error`, `backend_timeout`, `no_origin_status`, `origin_queue_full`, `processor_error`, … | ImageEngine's backend tier failed; `error.code` is the status or fetcher code. |
@@ -450,29 +550,12 @@ and `IE_ORIGINFETCHER_FETCH_LOG_SCHEMA` (`ecs` | `legacy`, default `ecs`).
 
 ## How does the edge load engine settings?
 
-The edge loads every engine's settings (directives defaults, CORS, WAF settings
-and so on) from the ImageEngine API at start and every 5 minutes, and applies
-changes pushed over the emitter in between:
-
-```yaml
-edge:
-  uas:
-    source: api            # api | file
-    refreshInterval: 300s
-```
-
-For an air-gapped install, create a ConfigMap with the settings file ImageEngine
-provides under the key `uas.json`, and name it:
-
-```yaml
-edge:
-  uas:
-    fileConfigMap: my-engine-settings   # switches source to file
-```
-
-The edge rereads the mounted file on every refresh, so updating the ConfigMap
-takes effect without a restart (after the kubelet syncs it, usually within a
-minute or two).
+From the deployment's Controller. The Controller holds every engine's settings
+(directives defaults, CORS, WAF settings and so on) and origin configuration
+in the deployment's NATS. The edge loads them all at start and applies each
+change as it happens, with no polling. You set them in the Controller's web UI, through its REST API
+or MCP endpoint, or with a seed file. See
+[CONTROLLER.md](CONTROLLER.md#configuring-your-engines).
 
 ## How do I control the edge WAF?
 
@@ -497,9 +580,84 @@ log) without blocking, which is useful to check a new deployment's traffic.
 `off` disables the WAF. Lowering `EDGE_WAF_MAX_MODE` is the only way to relax
 the always-on rules, so keep it at `enforce` in production.
 
+Engines can also carry URL rewrites and redirects in their WAF settings, and
+URL compatibility: serving the image URLs of another image CDN. Each rewritten
+or converted URL is checked again against the always-on rules and must stay on
+the same engine, so neither can be used to get around the WAF. A third setting
+caps both, separately from the rules:
+
+```yaml
+edge:
+  env:
+    EDGE_WAF_REWRITE_MAX_MODE: enforce  # off | detect | enforce
+```
+
+`detect` reports what each rewrite or conversion would have done and changes
+nothing; `off` turns them all off. It also caps the profiles that change the
+image for some robots
+([below](#how-do-i-decide-what-robots-and-ai-may-do-with-my-images)). They run even when `EDGE_WAF_MAX_MODE` is
+`off`.
+
+**Long URLs.** URLs with more than 8,192 bytes, path and query together, are
+refused with `414` (rule `uri-too-long`). Each engine can have its own limit, from
+1,024 to 32,768 bytes: set "Longest URL" on the
+engine's WAF tab, or run
+
+```bash
+kubectl -n imageengine exec deploy/<release>-imageengine-kube-controller -- \
+  ie-controller engines waf rule images.example.com uri-too-long --set max_uri_length=16384
+```
+
 The built-in rules cost about 2 µs of CPU per request. The optional OWASP Core
 Rule Set pack, enabled per engine, costs far more; see
 [SIZING.md](SIZING.md#edge-waf-cpu) before enabling it on a busy engine.
+
+## How do I keep the image URLs of another image CDN?
+
+An engine can serve the URLs of Cloudflare, Cloudinary, Adobe Scene7, ImageKit, Akamai, Fastly or imgix, so a site can move to ImageEngine without changing its pages. The edge converts each URL into an ImageEngine one. One provider per engine can be on.
+
+In the Controller's web UI, open the engine and select the provider on the **Rewrites** tab. The tab shows how the URLs are converted, lists the parameters that have no ImageEngine equivalent (they are ignored), and tests your own URLs before you save.
+
+With the REST API, set `compat` in the engine's WAF section. A `PUT` replaces the whole section, so read it first and keep what is in it:
+
+```bash
+kubectl -n imageengine port-forward deploy/<release>-imageengine-kube-controller 8080:8080 &
+ENGINE=http://localhost:8080/api/v1/engines/<delivery-address>
+
+curl -s $ENGINE/waf
+curl -s -X PUT $ENGINE/waf -H 'Content-Type: application/json' -H 'If-Match: *' \
+  -d '{"compat": {"cloudinary": {"cloud_name": "<your-cloud-name>"}}}'
+```
+
+`EDGE_WAF_REWRITE_MAX_MODE` (above) caps it together with the URL rewrites.
+
+## How do I decide what robots and AI may do with my images?
+
+In the Controller's web UI, open the engine and its tab **Rights & Provenance**. Without these settings nothing changes.
+
+| Part | What it does | Stops a robot? |
+|---|---|---|
+| AI policy | Says whether AI systems may use your images, in the response headers, in `robots.txt` and in the image files | No, it asks them |
+| Copyright | Writes your notice, the creator and a link to your license into the images | No |
+| robots.txt | The file for your image host, with your AI policy and your own lines | No, it asks them |
+| Robots | For each kind of robot, such as AI trainers: allow, watch, change the image, or block | **Yes** |
+
+- Robots are found by what they say about themselves. One that pretends to be a browser isn't found.
+- A change of the AI policy or the copyright makes new images by itself. You don't need a purge, but the processor has more work until they are made.
+- With REST, the settings are `usage_policy` and `image_rights` of the engine. `GET /api/v1/engines/{engine}/rights` shows everything that robots are told.
+
+## How do I let visitors get originals or metadata?
+
+Anybody can write `/pass_true` into an image URL to ask for the original file, or `/meta_true` for the image with its metadata. ImageEngine ignores both unless you allow them, because an original can have the full size, no watermark, and the place where a photo was taken.
+
+In the Controller's web UI, each has a setting for the engine or for a path:
+
+- **Let visitors request originals** (`allow_pass`). The original has all of its metadata.
+- **Let visitors request metadata** (`allow_meta`).
+
+If you only want ImageEngine to deliver originals or keep the metadata for everybody, you need neither. Use **Deliver originals** (`pass`) or the setting for camera data and GPS positions (`meta`), with a path if it isn't for all images.
+
+When `/pass_true` or `/meta_true` is ignored, the visitor gets the normal image, and the response header `imgeng-warning` says so.
 
 ## How do I add a sidecar to the edge pod?
 
@@ -528,6 +686,10 @@ edge:
 
 A sidecar shares the edge pod's lifecycle, so it scales with `edge.replicaCount` and each copy sees exactly one edge. If the namespace has a ResourceQuota, give the sidecar requests and limits and grow the quota to match.
 
+## How do I use an existing ServiceAccount for the Controller?
+
+Set `controller.serviceAccount.name` to a ServiceAccount in the release namespace. Leave it empty to use the namespace default. Only the Controller Deployment uses this setting; the bootstrap Job keeps its own ServiceAccount. The chart grants no permissions to the supplied account, and the Controller still disables Kubernetes API token automounting.
+
 ## How do I give the fetcher a cloud identity?
 
 By default the fetcher pods run as the namespace's `default` ServiceAccount. To bind a cloud workload identity (EKS IRSA or Pod Identity, AKS Workload Identity, GKE Workload Identity) to the fetcher alone, give it its own ServiceAccount:
@@ -544,15 +706,143 @@ fetcher:
   extraVolumeMounts: []
 ```
 
-`podLabels` are added to the chart's own `app` and `tier` labels; setting `app` or `tier` there fails the install, because the Deployment selector depends on them. `extraVolumes` and `extraVolumeMounts` are standard Kubernetes `volumes` and `volumeMounts` entries.
+`podLabels` are added to the chart's own `app`, `tier` and `app.kubernetes.io/instance` labels; setting one of these there fails the install, because the Deployment selector and the NATS NetworkPolicy depend on them. `extraVolumes` and `extraVolumeMounts` are standard Kubernetes `volumes` and `volumeMounts` entries.
 
-What the fetcher does with the identity depends on the origin type:
+The origin fetcher of this chart version, 1.37.0, doesn't read origins with such an identity yet. Private buckets need keys: see the next question.
 
-| Origin | Credentials |
-| --- | --- |
-| `s3://` (Amazon S3) | Static keys from the `ie-kube-fetcher` Secret, or the pod's AWS identity (IRSA or EKS Pod Identity) when you opt in with `IE_ORIGINFETCHER_AWS_USE_DEFAULT_CREDENTIALS`. See [AWS](providers/AWS.md#private-s3-origins-with-irsa-or-pod-identity). |
-| `wasabi://` | Static keys from the `ie-kube-fetcher` Secret only. |
-| Azure Blob Storage, Google Cloud Storage | Not supported as private origins: the fetcher reads them only as plain HTTP(S) origins. |
+## How do I fetch images from a private bucket?
+
+Enter the bucket as the origin of an engine, `s3://<bucket>/<path>` or `wasabi://<bucket>/<path>`. Its keys go into a Secret with the name `ie-kube-fetcher`, in the namespace of the release, not into the Controller:
+
+```bash
+kubectl -n imageengine create secret generic ie-kube-fetcher \
+  --from-literal=AWS_KEY=<access-key-id> \
+  --from-literal=AWS_SECRET=<secret-access-key>
+```
+
+For Wasabi, the names are `WASABI_KEY` and `WASABI_SECRET`. The Secret can have all four.
+
+- The origin fetcher uses the Secret when it exists. There is nothing to set in your values.
+- It reads the keys when it starts. After you create or change the Secret, restart it: `kubectl -n imageengine rollout restart deploy/<release>-imageengine-kube-fetcher`.
+- **There is one pair of keys for all `s3://` origins, and one for all `wasabi://` origins,** whatever the engine. Give it read access (`s3:GetObject`) to your origin buckets and nothing else.
+- The fetcher reads Azure Blob Storage and Google Cloud Storage only through their web addresses (`https://`).
+
+## How do I serve private sites and private origins?
+
+ImageEngine Kube runs in your network, so neither the site nor its images have to be on the public internet. The two are independent of each other:
+
+- **A private site:** only your own network can reach the edge.
+- **A private origin:** the fetcher gets the original images from a server with a private address.
+
+### A private site
+
+Give the edge an address inside your network, and point the site's image hostname to it in your internal DNS. With `service.type: LoadBalancer`, ask your provider for an internal load balancer:
+
+```yaml
+service:
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-scheme: internal      # AWS
+    # service.beta.kubernetes.io/azure-load-balancer-internal: "true"  # Azure
+    # networking.gke.io/load-balancer-type: "Internal"                 # GKE
+```
+
+Or set `service.type: ClusterIP` and use an ingress controller or a Gateway that is internal. Nothing has to connect to the cluster from the internet. For a cluster without any internet access, see [Air-gapped install](AIR_GAPPED.md).
+
+### A private origin
+
+By default the fetcher refuses origins with a private or reserved address, such as `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`. Otherwise a redirect or a DNS record could lead it to services inside your network. Allow the addresses of your origins:
+
+```yaml
+fetcher:
+  env:
+    IE_ORIGINFETCHER_ALLOWED_PRIVATE_NETWORKS: "10.20.0.15/32,10.30.8.0/24"
+```
+
+- The value is a list of IP addresses and CIDR ranges, IPv4 or IPv6, separated by commas. For a single address, `10.20.0.15/32` and `10.20.0.15` mean the same. For IPv6 it is `/128`. Hostnames aren't accepted, and the fetcher doesn't start with an invalid entry.
+- **Allow as little as possible.** The list applies to every engine of the installation. Prefer single addresses to a whole network.
+- **An origin that the image URL names needs more.** When an engine lets a URL name another origin (`https://<engine>/https://media.internal/photo.jpg`), a private one must also be in the engine's list of allowed hosts, in the Controller under **Other origins**. A host there stands for the usual port: 80 for `http`, 443 for `https`. Add any other port, such as `media.internal:8443`. An empty list allows public origins only.
+- After you remove a host from that list, [purge](CONTROLLER.md#purges) its images. Those that are in a cache are delivered until they expire.
+- When the origin's hostname has several addresses, allow all of them. The fetcher refuses the origin if one is not allowed.
+- **For an origin in the same cluster, allow the ClusterIP of its Service,** not the addresses of its pods. The hostname resolves to the ClusterIP. For a headless Service, it resolves to the pods, so allow their range.
+- Public origins work as before, whatever the list says.
+- Some addresses are never an origin, also when the list has them: loopback and link-local addresses, and those of the cloud providers' metadata services, such as `169.254.169.254`.
+- The Services of this release are never an origin either. The chart gives the fetcher their names. To add others, such as your own apps, list them in `fetcher.env.IE_ORIGINFETCHER_INTERNAL_SERVICES`: `host`, `host:port`, an IP address or a CIDR range, separated by commas. Your list is added to the chart's.
+- Leave `IE_ORIGINFETCHER_IP_VALIDATION_ENABLED` on. Without it, the fetcher can reach nearly everything that its pod can reach.
+
+A refused origin is answered with `502` and `x-origin-status: 5`, and `x-origin-reason` names the address. For an origin that the URL names and the list of allowed hosts doesn't, the status is `6`, as for a hostname that doesn't exist. The fetcher's log has a line `origin refused` with the reason.
+
+### Restricting the fetcher with a NetworkPolicy
+
+The list is a check in the fetcher itself. A NetworkPolicy makes the cluster enforce the same limit, and also limits the ports. The fetcher is the only component that connects to origins, so one egress policy on its pods is enough. The chart doesn't create it, because only you know your origins. This example is for a release named `imageengine-kube` in the namespace `imageengine`:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: imageengine-kube-fetcher-egress
+  namespace: imageengine
+spec:
+  podSelector:
+    matchLabels:
+      app: imageengine-kube
+      tier: fetcher
+      app.kubernetes.io/instance: imageengine-kube
+  policyTypes: [Egress]
+  egress:
+    # DNS.
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    # This release's object storage cache and NATS. The fetcher needs both.
+    - to:
+        - podSelector:
+            matchLabels:
+              app: imageengine-kube
+              tier: object-storage
+              app.kubernetes.io/instance: imageengine-kube
+      ports:
+        - port: 8000
+    - to:
+        - podSelector:
+            matchLabels:
+              app: imageengine-kube
+              tier: nats
+              app.kubernetes.io/instance: imageengine-kube
+      ports:
+        - port: 4222
+    # Your private origins outside the cluster.
+    - to:
+        - ipBlock:
+            cidr: 10.20.0.15/32
+      ports:
+        - port: 443
+    # A private origin in this cluster: its pods, and the port of the pods.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: my-media-library
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: my-media-library
+      ports:
+        - port: 8080
+    # Public origins. Leave this out if all of yours are private.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
+      ports:
+        - port: 80
+        - port: 443
+```
+
+- **An origin needs both:** an entry in `IE_ORIGINFETCHER_ALLOWED_PRIVATE_NETWORKS` and a rule in the policy. An origin that only the policy blocks times out, and is answered with `502` and `x-origin-status: 1`.
+- **For an origin in the same cluster, the two differ:** the list has the ClusterIP of its Service, but the policy selects its pods.
+- **Restart the fetcher after you change the policy:** `kubectl -n imageengine rollout restart deploy/imageengine-kube-fetcher`. A connection that is already open can otherwise stay in use.
+- Add a rule for each other address that you have configured, such as an OpenTelemetry collector or an HTTP proxy. Add an `ipBlock` for `::/0`, with your private ranges under `except`, if the fetcher gets to origins over IPv6.
+- The cluster's network plugin has to support NetworkPolicies. Some ignore them without a warning, so test with an origin that must not be reachable.
 
 ## How do I split the frontend and backend across clusters?
 
@@ -573,7 +863,7 @@ varnish:
 ```
 
 ```yaml
-# Backend-only release (backend + fetcher + processor + OSC); publishes the backend
+# Backend-only release (backend + fetcher + processor + OSC + app worker); publishes the backend
 frontend:
   enabled: false
 backendStack:
@@ -585,9 +875,9 @@ backend:
       - 10.0.0.0/8
 ```
 
-At least one tier must be enabled. A backend `LoadBalancer` carries
-unauthenticated admin endpoints over plain HTTP, so it **must** be private or
-source-range restricted. The full story — the multi-region diagram, how
+At least one tier must be enabled. A backend `LoadBalancer` serves every
+engine's images without the edge's WAF and admission control, over plain HTTP,
+so it **must** be private or source-range restricted. The full story — the multi-region diagram, how
 `ieBackends` is resolved, health-check and failure behavior, the same-cluster
 two-release pattern, and ready-to-use example values files — is in
 [TOPOLOGIES.md](TOPOLOGIES.md).
@@ -779,6 +1069,12 @@ secrets:
 
 You're still responsible for creating the secret with `kubectl create secret docker-registry`. The chart only references it by name.
 
+If the cluster can pull every image without the shared Secret, including the
+bootstrap Job's image, set `secrets.imagePullSecretName` to `""`. The chart
+then omits `imagePullSecrets` from the pod specs. If you set
+`edge.extraImagePullSecrets`, the edge pod still lists those Secrets in order.
+Leaving `secrets.imagePullSecretName` out keeps the `ie-kube-image-pull` default.
+
 ## How do I tag traffic with my deployment identity?
 
 Set your deployment identity under `identity:`. These labels flow into stats, logs, traces, and Sentry (as ECS `service.*` / `cloud.*` / `host.*`) so you can slice telemetry by deployment:
@@ -805,6 +1101,7 @@ sentry:
   FETCHER_DSN: "https://...@sentry.example.com/3"
   PROCESSOR_DSN: "https://...@sentry.example.com/4"
   OSC_DSN: "https://...@sentry.example.com/5"
+  CONTROLLER_DSN: "https://...@sentry.example.com/6"
 ```
 
 Empty values disable Sentry reporting for that component.
@@ -825,7 +1122,7 @@ otel:
     OTEL_TRACES_SAMPLER_ARG: "0.05"
 ```
 
-This flips on the `*_OTEL_ENABLED` flag for all five Go components (edge, backend, fetcher, processor, OSC), so one client request stitches `edge → backend → {OSC, fetcher, processor}` into a single trace. Varnish is a pure cache and is not instrumented — it passes trace context through on a miss.
+This flips on the `*_OTEL_ENABLED` flag for the six Go components (edge, backend, fetcher, processor, OSC and the Controller), so one client request stitches `edge → backend → {OSC, fetcher, processor}` into a single trace. Varnish is a pure cache and is not instrumented — it passes trace context through on a miss.
 
 `deployment.environment` is set for you from `identity.environment`, so traces are tagged with your environment out of the box. Everything under `otel.env` is passed through verbatim as SDK-native `OTEL_*` vars (sampler, resource attributes, etc.); set your own `OTEL_RESOURCE_ATTRIBUTES` there to override the default. `otel.env` follows the same scalar-or-map convention as a component's `env` (see [Sourcing an env var from a Secret or ConfigMap](#sourcing-an-env-var-from-a-secret-or-configmap)), so a hosted collector's credential can come from a Secret rather than being inlined:
 
@@ -852,7 +1149,7 @@ otel:
     otlpPort: 4317   # OTLP/gRPC default
 ```
 
-**Only enable this in a cluster that already has default-deny egress** with separate policies for the pods' other traffic (origins, OSC, emitter, CoreAPI). Kubernetes egress policies are additive, but a pod flips to "deny everything else" the moment *any* egress policy selects it — so if this were the only egress policy on these pods it would break them. In a cluster with no NetworkPolicies at all, leave it disabled (the default).
+**Only enable this in a cluster that already has default-deny egress** with separate policies for the pods' other traffic (origins, OSC and NATS). The policy does not select NATS, which sends no traces. Kubernetes egress policies are additive, but a pod flips to "deny everything else" the moment *any* egress policy selects it — so if this were the only egress policy on these pods it would break them. In a cluster with no NetworkPolicies at all, leave it disabled (the default).
 
 ## How do I pin pods to specific nodes?
 
@@ -932,7 +1229,7 @@ backend:
     IE_BACKEND_LOGLEVEL: "INFO"
 ```
 
-The full set of supported env vars is documented in the inline comments of [`values.yaml`](https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/values.yaml) — there are far too many to list here.
+The inline comments of [`values.yaml`](https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/values.yaml) describe the env vars that you are most likely to need.
 
 ### Sourcing an env var from a Secret or ConfigMap
 
@@ -947,15 +1244,15 @@ edge:
     # Scalar -> value:
     EDGE_LOGLEVEL: "info"
     # Map -> valueFrom.secretKeyRef (pull a secret you created out-of-band)
-    EDGE_EMITTER_SERVER_KEY:
+    EDGE_SENTRY_DSN:
       secretKeyRef:
-        name: ie-kube-emitter
-        key: KEY
+        name: ie-kube-sentry
+        key: DSN
     # Map -> valueFrom.configMapKeyRef
-    EDGE_ORIGIN_CONF_REFRESH_INTERVAL:
+    EDGE_WAF_DEFAULT_MODE:
       configMapKeyRef:
         name: edge-tuning
-        key: refreshInterval
+        key: wafDefaultMode
     # Map -> valueFrom.fieldRef (Downward API)
     EDGE_POD_IP:
       fieldRef:
@@ -964,9 +1261,9 @@ edge:
 
 This is the mechanism behind the `<<SECRET: <secret-name>.<key>>` placeholders
 you'll see in the commented-out examples in [`values.yaml`](https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/values.yaml)
-(e.g. `EDGE_EMITTER_SERVER_KEY: "<<SECRET: ie-kube-emitter.KEY>>"`). To use one,
-replace the placeholder with a `secretKeyRef` map as shown above — `<<SECRET: ie-kube-emitter.KEY>>`
-means "the `KEY` key of the `ie-kube-emitter` Secret." The chart references these
+(e.g. `IE_ORIGINFETCHER_AWS_ACCESS_KEY_ID: "<<SECRET: ie-kube-fetcher.AWS_KEY>>"`). To use one,
+replace the placeholder with a `secretKeyRef` map as shown above — `<<SECRET: ie-kube-fetcher.AWS_KEY>>`
+means "the `AWS_KEY` key of the `ie-kube-fetcher` Secret." The chart references these
 Secrets by name; you are responsible for creating them in the install namespace
 (see [REQUIREMENTS.md](REQUIREMENTS.md)).
 
@@ -980,25 +1277,22 @@ Defining a variable in `env` that the chart also emits would produce a duplicate
 name, which breaks `helm upgrade`. Two classes of built-in therefore step aside
 when you define them yourself, so you can redefine them freely:
 
-- Anything the chart reads out of one of **its own Secrets** — the ImageEngine API
-  key and the fetcher's `ie-kube-fetcher` cloud-storage credentials. Override
-  these to keep the value in a Secret you name yourself.
+- Anything the chart reads out of one of **its own Secrets** — each component's NATS password, and the fetcher's
+  `ie-kube-fetcher` cloud-storage credentials. Override these to keep the value
+  in a Secret you name yourself.
 - Anything the chart **derives from a single values key** — `*_SENTRY_DSN`,
-  `*_SENTRY_ENV`, `*_EMITTER_SERVER`, `*_EMITTER_*_KEY`, `APP_ENV`, and
-  `OSC_FS_STORAGE_PATH`.
+  `*_SENTRY_ENV`, `*_NATS_URL`, `*_NATS_USER`, `*_CONTROLLER_URL`, `APP_ENV`,
+  `OSC_FS_STORAGE_PATH`, the OSC server's `OSC_MAX_INFLIGHT`,
+  `OSC_ADMISSION_WAIT`, `OSC_MAX_OBJECT_BYTES` and `OSC_JOURNAL_SYNC_INTERVAL`
+  (under `objectStorageCache.env`), and the OSC cache cleaner's
+  `OSC_EXPIRER_MAX_IOPS` and `OSC_EXPIRER_MAX_MIBPS` (under
+  `objectStorageCache.expirer.env`). The cleaner can't redefine `OSC_MAX_TTL`
+  or `OSC_FS_STORAGE_PATH`: it takes the server's.
 
 Everything else the chart computes **structurally** must not be redefined: in-cluster
 service URLs, bind addresses, the `OSC{N}_HOST` shard list, `COMPONENT`, the
 deployment identity vars (`ENVIRONMENT`, `PROVIDER`, `REGION`, `AZ`, `DEPLOY`,
 `PRODUCT`, `HOST_*`), and the OTel enable flags.
-
-> **Overriding the API key means owning emitter auth.** By default the emitter keys
-> are derived from the API key via `$(...)` interpolation, which Kubernetes only
-> resolves against a variable defined *earlier* in the container's env list. Your
-> own definitions render after the chart's, so if you set the API key
-> (`EDGE_API_KEY`, `IE_BACKEND_IMAGEENGINE_API_KEY`, or `IE_KUBE_API_KEY_RAW`) the
-> chart omits those derived emitter keys instead of emitting an unresolvable
-> reference. Set the corresponding `*_EMITTER_*_KEY` yourself in the same `env` block.
 
 ## Next
 

@@ -1,0 +1,6 @@
+# The cleaner cleans the store the server writes: the chart refuses
+# OSC_FS_STORAGE_PATH under objectStorageCache.expirer.env.
+objectStorageCache:
+  expirer:
+    env:
+      OSC_FS_STORAGE_PATH: /tmp/elsewhere

@@ -1,0 +1,6 @@
+# The server and its cache cleaner must agree on OSC_MAX_TTL: the chart
+# refuses it under objectStorageCache.expirer.env.
+objectStorageCache:
+  expirer:
+    env:
+      OSC_MAX_TTL: 720h

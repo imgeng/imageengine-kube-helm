@@ -1,0 +1,44 @@
+# The global Controller's NATS. Only the Controller connects to this
+# ClusterIP Service on 4222. Nothing outside the cluster needs it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "imageengine.fullname" . }}-nats
+  labels:
+    app: {{ include "imageengine.name" . }}
+    tier: nats
+spec:
+  type: ClusterIP
+  ports:
+    - name: client
+      port: 4222
+      targetPort: client
+  selector:
+    {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "nats") | nindent 4 }}
+---
+# Headless Service governing the NATS StatefulSet. It gives each node a stable
+# name for the cluster routes (nats.replicas: 3). Not-ready nodes are published
+# so that the nodes of a starting cluster can find each other.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "imageengine.fullname" . }}-nats-headless
+  labels:
+    app: {{ include "imageengine.name" . }}
+    tier: nats
+spec:
+  type: ClusterIP
+  clusterIP: None
+  publishNotReadyAddresses: true
+  ports:
+    - name: client
+      port: 4222
+      targetPort: client
+    - name: cluster
+      port: 6222
+      targetPort: cluster
+    - name: monitor
+      port: 8222
+      targetPort: monitor
+  selector:
+    {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "nats") | nindent 4 }}

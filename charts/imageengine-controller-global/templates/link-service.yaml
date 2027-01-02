@@ -1,0 +1,77 @@
+# The link listener: the one interface of the global Controller published
+# outside its pod. Registered clusters connect to it over HTTPS; the
+# Controller terminates TLS itself with the certificate in link.tls.secretName
+# (README.md, "TLS for the link"). The operator interfaces (REST API, web UI,
+# MCP) stay on the pod's loopback address; reach them with
+#   kubectl port-forward deploy/{{ include "imageengine.fullname" . }}-controller 8080:8080
+{{- $svc := .Values.link.service }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "imageengine.fullname" . }}-link
+  labels:
+    app: {{ include "imageengine.name" . }}
+    tier: controller
+  {{- with $svc.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $svc.type | default "ClusterIP" }}
+  {{- if eq ($svc.type | default "ClusterIP") "LoadBalancer" }}
+  {{- with $svc.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with $svc.externalTrafficPolicy }}
+  externalTrafficPolicy: {{ . }}
+  {{- end }}
+  {{- end }}
+  ports:
+    - name: link
+      port: {{ $svc.port | default 443 }}
+      targetPort: link
+      protocol: TCP
+  selector:
+    {{- include "imageengine.tierSelector" (dict "ctx" . "tier" "controller") | nindent 4 }}
+{{- $ing := .Values.link.ingress }}
+{{- if $ing.enabled }}
+---
+# Optional Ingress for the link. The ingress controller must either pass TLS
+# through to the Controller or re-encrypt to it (the Controller serves HTTPS
+# only); see README.md, "TLS for the link".
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "imageengine.fullname" . }}-link
+  labels:
+    app: {{ include "imageengine.name" . }}
+    tier: controller
+  {{- with $ing.annotations }}
+  annotations:
+    {{- range $k, $v := . }}
+    {{ $k }}: {{ $v | quote }}
+    {{- end }}
+  {{- end }}
+spec:
+  {{- with $ing.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with $ing.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - {{- with $ing.host }}
+      host: {{ . | quote }}
+      {{- end }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "imageengine.fullname" . }}-link
+                port:
+                  name: link
+{{- end }}

@@ -1,0 +1,3 @@
+controller:
+  env:
+    IE_CONTROLLER_LICENSE_FILE: /other/path

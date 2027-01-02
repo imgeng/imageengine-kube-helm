@@ -1,0 +1,55 @@
+# Example: install with your engines already in place, from a SEED FILE.
+#
+# The Controller reads the seed file once, at its first start. After that you
+# configure the deployment through its REST API, web UI or MCP endpoint. No
+# component connects outside the cluster for configuration, so this also suits
+# air-gapped clusters, together with the images in your own registry
+# (docs/AIR_GAPPED.md).
+#
+# seed.json is an export of a Controller, or a file that you write yourself
+# (docs/GETTING_STARTED.md, "Or install with a seed file").
+#
+#   kubectl -n ie create configmap ie-controller-seed --from-file=seed.json
+#   helm install ie imageengine/imageengine-kube -n ie -f values-seed-file.yaml
+#
+# Then reach the Controller with
+#   kubectl -n ie port-forward deploy/ie-imageengine-kube-controller 8080:8080
+# and open http://localhost:8080/. See docs/CONTROLLER.md.
+
+controller:
+  # No images are delivered without a license. Create this Secret from your file
+  # imageengine.jws first (docs/LICENSING.md). Never put the file in values.
+  licenseSecret: ie-license
+
+  # The seed file, read once at first start when the store is empty.
+  seed:
+    configMap: ie-controller-seed
+    key: seed.json
+
+  # Optional: existing Secrets that origin credentials may reference, so the
+  # seed file need not contain them. Mounted into the Controller only.
+  originCredentialSecrets: []
+  #  - origin-credentials-example
+
+  # Optional: narrow the operator interfaces. All listen on the pod's
+  # loopback address only.
+  interfaces:
+    ui:
+      enabled: true
+    mcp:
+      enabled: true
+      readOnly: true
+
+  # Optional: the Controller needs no egress beyond DNS, its NATS, the
+  # backend and your apps; this policy enforces that.
+  networkPolicy:
+    enabled: true
+    egress:
+      enabled: true
+
+nats:
+  networkPolicy:
+    enabled: true
+
+# With the images in your own registry, add examples/images.yaml: it has the
+# repository of every image (docs/AIR_GAPPED.md).

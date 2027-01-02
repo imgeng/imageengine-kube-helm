@@ -9,6 +9,16 @@
 #
 # See docs/TOPOLOGIES.md.
 
+# This release runs its own Controller and NATS (a 2 GiB volume), separate from
+# the backend release's. Configure the same engines in both, or register
+# both with a global Controller. See docs/TOPOLOGIES.md.
+
+# No images are delivered without a license. Both releases need this Secret, with
+# the same file (docs/LICENSING.md, "More than one release"). Omit this setting if
+# they get the license from a global Controller.
+controller:
+  licenseSecret: ie-license
+
 frontend:
   enabled: true
 backendStack:

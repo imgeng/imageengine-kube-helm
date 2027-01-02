@@ -1,0 +1,11 @@
+frontend:
+  enabled: false
+backendStack:
+  enabled: true
+nats:
+  networkPolicy:
+    enabled: true
+controller:
+  licenseSecret: ie-license
+  networkPolicy:
+    enabled: true

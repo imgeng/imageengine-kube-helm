@@ -1,0 +1,5 @@
+# A write timeout shorter than the job timeout (900s) cuts off the answer of a
+# job with apps.
+processor:
+  env:
+    IE_PROCESSOR_HTTP_WRITE_TIMEOUT: 5m

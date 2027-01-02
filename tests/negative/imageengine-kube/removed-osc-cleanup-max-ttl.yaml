@@ -1,0 +1,3 @@
+objectStorageCache:
+  env:
+    OSC_CLEANUP_MAX_TTL: 24h

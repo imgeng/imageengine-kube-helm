@@ -1,0 +1,6 @@
+# Turns on every optional image, so that scripts/verify-images.sh checks each
+# image this chart can deploy, and chart tests render it.
+nats:
+  metrics:
+    exporter:
+      enabled: true

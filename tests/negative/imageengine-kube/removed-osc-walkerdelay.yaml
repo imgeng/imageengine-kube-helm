@@ -1,0 +1,3 @@
+objectStorageCache:
+  env:
+    OSC_WALKERDELAY: 5ms

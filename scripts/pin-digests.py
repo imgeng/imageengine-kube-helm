@@ -8,6 +8,9 @@ nothing) if any image is unsigned or cannot be resolved.
 
     scripts/pin-digests.py [values.yaml]   (default: charts/imageengine-kube/values.yaml)
 
+Run it once per chart (charts/imageengine-kube/values.yaml and
+charts/imageengine-controller-global/values.yaml); both use the names below.
+
 Run it after bumping a tag in images:, and commit the result. A value that is
 already pinned is re-resolved from its tag, so re-running after a tag bump
 replaces the old digest. COSIGN_PUB as in verify-images.sh. Needs PyYAML,
@@ -34,6 +37,9 @@ REPOSITORY_OF = {
     "fetcher": ("fetcher", "image", "repository"),
     "processor": ("processor", "image", "repository"),
     "osc": ("objectStorageCache", "image", "repository"),
+    "controller": ("controller", "image", "repository"),
+    "nats": ("nats", "image", "repository"),
+    "natsExporter": ("nats", "metrics", "exporter", "image", "repository"),
 }
 
 

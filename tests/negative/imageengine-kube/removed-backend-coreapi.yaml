@@ -1,0 +1,3 @@
+backend:
+  env:
+    IE_BACKEND_COREAPI_CLIENT_ID: example

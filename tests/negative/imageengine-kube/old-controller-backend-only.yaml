@@ -1,0 +1,5 @@
+# A backend-only release has a Controller and a NATS of its own.
+images:
+  controller: "1.4.1"
+frontend:
+  enabled: false

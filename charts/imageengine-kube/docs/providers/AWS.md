@@ -4,7 +4,7 @@ ImageEngine Kube on Amazon EKS with `provider: aws`.
 
 > ## ⚠️ Required: a `gp3` StorageClass
 >
-> **`provider: aws` sets the OSC PersistentVolumeClaim to the `gp3` StorageClass, and a `gp3` StorageClass must exist in the cluster before you install — otherwise the OSC pod stays `Pending` and the deployment never becomes ready.**
+> **`provider: aws` puts the volumes of the OSC and of NATS on the `gp3` StorageClass, and a `gp3` StorageClass must exist in the cluster before you install — otherwise those pods stay `Pending` and the deployment never becomes ready.**
 >
 > **EKS does not create `gp3` for you.** A fresh cluster typically ships only a legacy `gp2` class, so you must create `gp3` yourself (or point the chart at an existing class). This is the single most common cause of a stuck first install.
 >
@@ -35,7 +35,7 @@ ImageEngine Kube on Amazon EKS with `provider: aws`.
 
 ## Recommended cluster
 
-- **EKS, Kubernetes 1.33+** (1.30 is the chart minimum; running on a still-supported upstream release saves you the EKS extended-support surcharge).
+- **EKS, Kubernetes 1.33+** (a release in standard support saves you the EKS extended-support surcharge).
 - Cluster mode: **EKS Standard** for full control, or **EKS Auto Mode** if you want AWS to manage node provisioning, scaling, and add-ons (Karpenter, AWS LB Controller, EBS CSI driver) for you.
 - Worker nodes: **arm64 (Graviton) is recommended.** It's fully supported and gives the best price/performance. The chart's images are multi-arch, so no extra configuration is needed.
   - `m7g.xlarge` (Graviton3, 4 vCPU / 16 GiB) as the default. Use `m8g.xlarge` (Graviton4) where it's available in your region.
@@ -43,6 +43,7 @@ ImageEngine Kube on Amazon EKS with `provider: aws`.
   - `t4g.large` for PoC clusters.
   - x86-64 is also fully supported if you need it: `m7i.xlarge` (Sapphire Rapids) as the default, `c7i.xlarge` for processor pools, `t3.large` for PoC.
 - At least 3 nodes in 3 AZs so the chart's topology-spread constraint is meaningful.
+- **Root volumes of at least 50 GiB.** Each Varnish pod requests 30 GiB of the node's own disk. A managed node group created without a disk size gets 20 GiB, where the pod stays `Pending`.
 - **Karpenter** is the standard cluster autoscaler in 2026 — install it (or use EKS Auto Mode, which embeds it) and let it provision nodes on demand based on pod requests.
 
 See [SIZING.md](../SIZING.md) for traffic-tier specific guidance — most importantly, OSC wants a fast disk and Varnish wants a lot of RAM.
@@ -53,6 +54,7 @@ See [SIZING.md](../SIZING.md) for traffic-tier specific guidance — most import
 - **Edge LoadBalancer scheme:** `internet-facing`. EKS (especially Auto Mode) provisions `type: LoadBalancer` Services as **internal** by default; the preset adds `service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing` so the edge gets a public address out of the box. Set it back to `internal` via `service.annotations` for private deployments.
 - **Ingress class:** `alb` (only used if you set `ingress.enabled: true`). EKS provides the ALB ingress controller natively in Auto Mode, or via the AWS Load Balancer Controller add-on on standard EKS. The preset also defaults the ALB to `internet-facing` with `target-type: ip`.
 - **External DNS provider:** `aws` (used by metric tagging only — the chart doesn't deploy ExternalDNS itself).
+- **OSC cache cleaner I/O budget:** 300 IOPS and 6 MiB/s per shard, about a tenth of a `gp3` volume's 3,000 IOPS and 125 MiB/s baseline, so expiry and eviction never compete with cache reads. Provision a `gp3` class with more IOPS (or `io2`) and raise `objectStorageCache.expirer.maxIOPS` / `maxMiBps` to match; see [SIZING.md](../SIZING.md#object-storage-cache-osc).
 
 You can override any of these explicitly — see [CUSTOMIZATIONS.md](../CUSTOMIZATIONS.md).
 
@@ -60,7 +62,7 @@ You can override any of these explicitly — see [CUSTOMIZATIONS.md](../CUSTOMIZ
 
 ## Storage
 
-`provider: aws` sets the storage class to **`gp3`** by default — SSD performance with provisionable IOPS/throughput, and the right answer for most deployments. The OSC PersistentVolumeClaim requests this class, so a `gp3` StorageClass must exist in the cluster or the OSC pod stays `Pending`.
+`provider: aws` sets the storage class to **`gp3`** by default — SSD performance with provisionable IOPS/throughput, and the right answer for most deployments. The OSC and NATS volumes request this class, so a `gp3` StorageClass must exist in the cluster or those pods stay `Pending`.
 
 > **EKS does not create a `gp3` StorageClass out of the box.** A fresh cluster typically only has a legacy `gp2` class, so you have to create `gp3` yourself (or override the chart to use an existing class). This catches most first-time deployments.
 
@@ -84,17 +86,21 @@ You can override any of these explicitly — see [CUSTOMIZATIONS.md](../CUSTOMIZ
 
 Apply it with `kubectl apply -f gp3-storageclass.yaml` before (or right after) `helm install`. Optionally make it the cluster default by adding the `storageclass.kubernetes.io/is-default-class: "true"` annotation.
 
-**Option B — reuse an existing class.** If you'd rather use the class your cluster already has (e.g. the default `gp2`), override the preset:
+**Option B — reuse an existing class.** If you'd rather use the class your cluster already has (e.g. the default `gp2`), override the preset for both volumes:
 
 ```yaml
 objectStorageCache:
+  persistence:
+    storageClass: gp2
+nats:
   persistence:
     storageClass: gp2
 ```
 
 **Other notes:**
 
-- For very high traffic deployments where OSC is the bottleneck, consider `io2` (provisioned IOPS) or instance-store-backed nodes for OSC pods.
+- For very high traffic deployments where OSC is the bottleneck, consider `io2` (provisioned IOPS) or instance-store-backed nodes for OSC pods, and raise the cache cleaner's I/O budget to about a tenth of what the disk sustains.
+- Optionally add `mountOptions: [lazytime]` to the StorageClass to cut the disk writes of access-time updates. Don't use `noatime`: the cache cleaner reads access times to spare recently read objects ([SIZING.md](../SIZING.md#object-storage-cache-osc)).
 - `WaitForFirstConsumer` binding (as above) is recommended so the volume is created in the same AZ as the pod that mounts it.
 
 ## Exposing the edge — two paths
@@ -191,13 +197,15 @@ EKS supports two IAM-for-pods mechanisms:
 - **EKS Pod Identity** — the modern, recommended path for new clusters. Associate an IAM role with a namespace and ServiceAccount through the EKS API (`aws eks create-pod-identity-association`); no annotations or OIDC trust dance required. Needs the EKS Pod Identity Agent add-on.
 - **IAM Roles for Service Accounts (IRSA)** — the older mechanism, still fully supported. Uses the cluster's OIDC provider and an `eks.amazonaws.com/role-arn` annotation on the ServiceAccount.
 
-Both work for ExternalDNS and cert-manager. Prefer Pod Identity on greenfield clusters. The fetcher can use either for private `s3://` origins, as described next.
+Both work for ExternalDNS and cert-manager. Prefer Pod Identity on greenfield clusters. For private `s3://` origins, see next.
 
 ### Private S3 origins with IRSA or Pod Identity
 
-The fetcher reads private `s3://` origins with static keys from the optional `ie-kube-fetcher` Secret (`AWS_KEY`, `AWS_SECRET`; see [REQUIREMENTS.md](../REQUIREMENTS.md)). It can use the pod's AWS identity instead, given all of:
+> **Use keys with this chart version.** Its origin fetcher, 1.37.0, doesn't support an IAM role yet and ignores the setting below. See [How do I fetch images from a private bucket?](../CUSTOMIZATIONS.md#how-do-i-fetch-images-from-a-private-bucket).
 
-- a fetcher image that supports `IE_ORIGINFETCHER_AWS_USE_DEFAULT_CREDENTIALS`. Older images ignore the variable and use only static keys.
+The fetcher reads private `s3://` origins with static keys from the optional `ie-kube-fetcher` Secret. A later fetcher can use the pod's AWS identity instead, given all of:
+
+- a fetcher image that supports `IE_ORIGINFETCHER_AWS_USE_DEFAULT_CREDENTIALS`. Others ignore the variable and use only static keys.
 - `IE_ORIGINFETCHER_AWS_USE_DEFAULT_CREDENTIALS: true` in `fetcher.env`. It is off by default, so the fetcher never picks up a node's instance role on its own.
 - no AWS keys in `ie-kube-fetcher`: when keys are set, they win.
 - a fetcher ServiceAccount the role is bound to (`fetcher.serviceAccount`, see [CUSTOMIZATIONS.md](../CUSTOMIZATIONS.md#how-do-i-give-the-fetcher-a-cloud-identity)).

@@ -1,0 +1,3 @@
+link:
+  ingress:
+    enabled: true

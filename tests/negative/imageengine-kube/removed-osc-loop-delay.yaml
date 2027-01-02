@@ -1,0 +1,3 @@
+objectStorageCache:
+  env:
+    OSC_EXPIRER_LOOP_DELAY: 5m

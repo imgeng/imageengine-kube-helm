@@ -1,0 +1,33 @@
+# A seed file, origin-credential Secrets, the web UI
+# off, MCP read-only, a Secret with keys of apps, both generated Secrets supplied by the operator, so no
+# bootstrap Job is rendered, Controller egress to apps narrowed to one
+# namespace and port, and one more destination of the Controller.
+controller:
+  interfaces:
+    ui:
+      enabled: false
+    mcp:
+      readOnly: true
+  seed:
+    configMap: ie-seed
+  originCredentialSecrets:
+    - origin-a
+    - origin-b
+  licenseSecret: my-license
+  appCredentialsSecret: my-app-keys
+  existingSecrets:
+    natsAuth: my-nats-auth
+    credentialKeys: my-credential-keys
+  networkPolicy:
+    enabled: true
+    egress:
+      enabled: true
+      to:
+        - ipBlock:
+            cidr: 203.0.113.0/24
+      apps:
+        to:
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: imageengine-apps
+        ports: [8080]

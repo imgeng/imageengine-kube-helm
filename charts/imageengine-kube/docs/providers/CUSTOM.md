@@ -4,9 +4,10 @@ For Kubernetes clusters you run yourself: bare metal, on-premise, hybrid, self-m
 
 `provider: custom` is the chart's default. With it, the chart applies no cloud-specific presets and falls back to:
 
-- `storageClass: standard`
+- The storage class `standard`, for the volumes of the object storage cache **and** of NATS. Most self-managed clusters have no class with this name, so set both (see [ImageEngine values](#imageengine-values))
 - No ingress class: the cluster's default IngressClass serves the Ingress
 - No extra Service or ingress annotations
+- The OSC cache cleaner's I/O budget at 100 IOPS and 4 MiB/s per shard, safe on a slow disk. Set `objectStorageCache.expirer.maxIOPS` / `maxMiBps` to about a tenth of what your disk sustains (see [SIZING.md](../SIZING.md#object-storage-cache-osc))
 
 You're responsible for telling the chart what storage class to actually use, what ingress class is actually installed, and so on. This doc walks you through the typical baseline.
 
@@ -17,7 +18,7 @@ Both arm64 (e.g. Ampere-based servers) and x86-64 nodes are fully supported, and
 A self-managed cluster usually doesn't ship with the cloud niceties that the managed offerings bundle. Most likely you'll need:
 
 1. **A LoadBalancer implementation** (only if you use the chart's default `service.type: LoadBalancer`). On bare metal there's no cloud controller to satisfy a `Service type: LoadBalancer`, so the service sits in `<pending>` forever. The standard answer is **MetalLB**. Alternatively, set `service.type: ClusterIP` and front the chart with your own ingress (see Path B below) — no LB controller required.
-2. **A storage CSI driver.** The chart needs a `StorageClass` with dynamic provisioning and `ReadWriteOnce` for the OSC PVC. For single-node testing, use **local-path-provisioner**. For a real multi-node deployment, use a real CSI like **Longhorn**, **Rook-Ceph**, **OpenEBS Mayastor**, or your storage vendor's CSI.
+2. **A storage CSI driver.** The chart needs a `StorageClass` with dynamic provisioning and `ReadWriteOnce` for the volumes of the OSC and of NATS. For single-node testing, use **local-path-provisioner**. For a real multi-node deployment, use a real CSI like **Longhorn**, **Rook-Ceph**, **OpenEBS Mayastor**, or your storage vendor's CSI.
 3. **(Optional) An ingress controller or Gateway.** Only needed if you want hostname-based routing or TLS at the ingress layer instead of just exposing the LB IP. **Traefik** is a common choice (k3s ships it already). A Gateway API implementation, such as Envoy Gateway or Cilium, works too, through the chart's `httpRoute` (see [How do I route through a Gateway?](../CUSTOMIZATIONS.md#how-do-i-route-through-a-gateway-gateway-api)). Don't start a new cluster on ingress-nginx: it was retired upstream in March 2026.
 
 The rest of this doc covers two common deployment shapes built on these.
@@ -86,6 +87,9 @@ For multi-node production, install one of:
 ```yaml
 provider: custom
 
+controller:
+  licenseSecret: ie-license         # see GETTING_STARTED.md
+
 # service.type defaults to LoadBalancer; MetalLB will assign an IP
 
 objectStorageCache:
@@ -93,10 +97,16 @@ objectStorageCache:
     storageClass: local-path        # or your real CSI's class
     size: 100Gi
 
+nats:
+  persistence:
+    storageClass: local-path        # NATS has a volume, too
+
 # ingress is off by default — the LB IP is your entry point
 ```
 
-`helm install`. Once MetalLB hands an IP to the edge Service, point your DNS at it.
+**Set the storage class twice,** as above. `kubectl get storageclass` lists the classes of your cluster. Without `nats.persistence.storageClass`, the volume of NATS asks for the class `standard`. If your cluster has none, the pod of NATS stays `Pending`, and the Controller, the edge and the backend never become ready. A volume's class can't be changed later: to correct it, uninstall, [delete the volume claims](../BACKUP.md#uninstall), and install again.
+
+Then [install the chart](../GETTING_STARTED.md). Once MetalLB hands an IP to the edge Service, point your DNS at it.
 
 ## Path B — MetalLB + an Ingress controller (recommended for production)
 
@@ -145,10 +155,17 @@ ingress:
   #     hosts:
   #       - images.example.com
 
+controller:
+  licenseSecret: ie-license         # see GETTING_STARTED.md
+
 objectStorageCache:
   persistence:
     storageClass: local-path        # or your real CSI's class
     size: 500Gi
+
+nats:
+  persistence:
+    storageClass: local-path        # NATS has a volume, too
 ```
 
 By setting `service.type: ClusterIP`, the chart's edge Service won't try to grab a MetalLB IP — only the Ingress controller does. Cleaner setup.
@@ -157,8 +174,9 @@ By setting `service.type: ClusterIP`, the chart's edge Service won't try to grab
 
 ## Storage gotchas
 
-- The OSC PVC is `ReadWriteOnce` — pods are pinned to whichever node owns the underlying volume. With **local-path-provisioner**, that means OSC effectively pins to a single node and won't reschedule if that node dies. For production durability use a CSI that replicates across nodes (Longhorn, Rook-Ceph, OpenEBS Mayastor) or accept the single-node failure mode.
+- The OSC and NATS volumes are `ReadWriteOnce` — pods are pinned to whichever node owns the underlying volume. With **local-path-provisioner**, that means each pod stays on one node and won't start elsewhere if that node dies. For NATS, whose volume has the only copy of your configuration, [export it regularly](../BACKUP.md). For production durability use a CSI that replicates across nodes (Longhorn, Rook-Ceph, OpenEBS Mayastor) or accept the single-node failure mode.
 - See [SIZING.md](../SIZING.md) for OSC and Varnish sizing — both want significant disk and RAM at non-PoC traffic levels.
+- Don't mount the OSC volumes with `noatime`: the cache cleaner reads access times to spare recently read objects under disk pressure. `lazytime` in the StorageClass's `mountOptions` cuts access-time writes instead.
 
 ## TLS
 
@@ -172,16 +190,17 @@ cert-manager works the same on a self-managed cluster as anywhere else:
 Worker nodes need outbound access to:
 
 - `docker.scientiamobile.com` (image pull).
-- `https://control-api.imageengine.io` (origin config API).
-- `wss://emitter.eleven45.net:443` (config and purge emitter).
 - Your image origins (whatever the fetcher will pull from).
 
-If you're behind a strict firewall or HTTP proxy, allow-list those before installing.
+If you're behind a strict firewall or HTTP proxy, allow-list those before installing. For a cluster without internet access, see [Air-gapped install](../AIR_GAPPED.md).
 
 ## Sample minimal values
 
 ```yaml
 provider: custom
+
+controller:
+  licenseSecret: ie-license
 
 service:
   type: ClusterIP
@@ -196,6 +215,10 @@ objectStorageCache:
   persistence:
     storageClass: local-path
     size: "500Gi"
+
+nats:
+  persistence:
+    storageClass: local-path
 
 processor:
   autoscaling:

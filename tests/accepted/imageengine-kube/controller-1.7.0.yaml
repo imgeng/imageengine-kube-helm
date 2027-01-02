@@ -1,0 +1,3 @@
+# The first Controller that hands the license to the edge and the backend.
+images:
+  controller: "1.7.0"
