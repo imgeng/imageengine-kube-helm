@@ -676,7 +676,7 @@
     lines.push('# Without a valid license, no images are delivered. Create this Secret first:');
     lines.push('# https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/docs/CONTROLLER.md#download-and-install');
     lines.push('controller:');
-    lines.push('  licenseSecret: ie-offline-license');
+    lines.push('  licenseSecret: ie-license');
     lines.push('');
 
     if (inputs.environment !== DEFAULTS.environment) {

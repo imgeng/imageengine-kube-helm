@@ -92,8 +92,8 @@ kubectl create secret docker-registry ie-kube-image-pull -n imageengine \
   --docker-email=<span class="ph">&lt;your-email&gt;</span>
 
 # imageengine.jws: download it in the Control Panel,
-# under Subscription → License
-kubectl create secret generic ie-offline-license \
+# on the overview of your subscription
+kubectl create secret generic ie-license \
   -n imageengine --from-file=license=./imageengine.jws \
   --dry-run=client -o yaml |
   kubectl -n imageengine apply --server-side \
@@ -124,7 +124,7 @@ helm repo update</pre>
           </div>
           <pre class="code-body">helm install imageengine-kube imageengine/imageengine-kube \
   -n imageengine --set provider=<span id="install-provider" class="code-value">aws</span> \
-  --set controller.licenseSecret=ie-offline-license</pre>
+  --set controller.licenseSecret=ie-license</pre>
         </div>
 
         <div class="callout">
@@ -451,7 +451,7 @@ cosign verify --key cosign.pub \
     digitalocean: 'DOKS attaches a DigitalOcean Load Balancer to the edge service. Reuse an existing LB with the do-loadbalancer-id annotation.',
     gke:          'GKE exposes the edge via an external TCP Load Balancer. Use a VPC-native cluster for container-native (NEG) load balancing.',
     linode:       'LKE provisions a Linode NodeBalancer. Control region and protocol with the linode-loadbalancer service annotations.',
-    custom:       'Self-managed / bare-metal clusters have no cloud LB — front the edge service with MetalLB, or set it to NodePort and route traffic yourself.'
+    custom:       'Self-managed / bare-metal clusters have no cloud LB — front the edge service with MetalLB, or set it to NodePort and route traffic yourself. If your cluster has no storage class named "standard", also set objectStorageCache.persistence.storageClass and nats.persistence.storageClass.'
   };
 
   var current = 'aws';
@@ -484,8 +484,8 @@ cosign verify --key cosign.pub \
       '  --docker-password=<your-api-key> \\\n' +
       '  --docker-email=<your-email>\n\n' +
       '# imageengine.jws: download it in the Control Panel,\n' +
-      '# under Subscription → License\n' +
-      'kubectl create secret generic ie-offline-license \\\n' +
+      '# on the overview of your subscription\n' +
+      'kubectl create secret generic ie-license \\\n' +
       '  -n imageengine --from-file=license=./imageengine.jws \\\n' +
       '  --dry-run=client -o yaml |\n' +
       '  kubectl -n imageengine apply --server-side \\\n' +
@@ -499,7 +499,7 @@ cosign verify --key cosign.pub \
   function installText() {
     return 'helm install imageengine-kube imageengine/imageengine-kube \\\n' +
       '  -n imageengine --set provider=' + current + ' \\\n' +
-      '  --set controller.licenseSecret=ie-offline-license';
+      '  --set controller.licenseSecret=ie-license';
   }
 
   function gpgText() {
