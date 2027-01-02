@@ -531,10 +531,10 @@ What else changes on upgrade:
   it's another one, such as `images.example.com:8443`. An origin with a private
   address has to be in that list, also with
   `IE_ORIGINFETCHER_ALLOWED_PRIVATE_NETWORKS`.
-- **Component images.** This chart version needs edge 5.6.0, Varnish 9.1.1-3,
+- **Component images.** This chart version needs edge 5.7.0, Varnish 9.1.1-3,
   backend 3.6.0, origin fetcher 1.37.0, processor 3.39.0, object storage cache
-  5.2.0 and Controller 1.7.0 or later. It pins them, and they belong together.
-  An earlier Controller can't hand out the license, so the chart refuses it. With an
+  5.2.0 and Controller 1.8.0 or later. It pins them, and they belong together.
+  A Controller before 1.7.0 can't hand out the license, so the chart refuses it. With an
   earlier version of another component, its status is missing in the Controller,
   and depending on the version it gets no configuration and no purges. The edge,
   the backend and the object storage cache exit at start without their NATS

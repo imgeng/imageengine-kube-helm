@@ -222,8 +222,10 @@ storage). Useful ones:
 #### The Controller's own view
 
 The Controller's web UI shows whether every component runs, and a few numbers for each:
-requests, errors, response times, CPU and memory. It needs no Prometheus, so
-it is a good first look at a new installation.
+requests, errors, response times, CPU and memory. It also shows what the web
+application firewall blocked or only detected, by rule, and how many requests came
+from robots, by kind, for all engines together. It needs no Prometheus, so it is a
+good first look at a new installation.
 
 **It doesn't replace Prometheus:**
 
