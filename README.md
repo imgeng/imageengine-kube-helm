@@ -1,8 +1,7 @@
 # imageengine-kube-helm
 
 Helm chart repository for [ImageEngine](https://imageengine.io) Kube — the
-self-hosted, Kubernetes-native image optimization and delivery platform from
-[ScientiaMobile](https://www.scientiamobile.com).
+self-hosted, Kubernetes-native image optimization and delivery platform.
 
 The chart is published to **`https://kube.imageengine.io`** via GitHub
 Pages, and a copy of the index is also reachable at
@@ -10,17 +9,19 @@ Pages, and a copy of the index is also reachable at
 
 ## Install
 
-The pinned images predate runtime licensing. Enforcing images require a
-[signed `imageengine.jws`](charts/imageengine-kube/docs/CONTROLLER.md#license)
-separate from the registry credentials below. For upgrades, verify the license on the
-Controller before rolling out the enforcing backend and edge.
+You need an ImageEngine Kube trial, Developer license or subscription. Sign up at
+[imageengine.io](https://imageengine.io). In the
+[Control Panel](https://control.imageengine.io/), create an API key, which your cluster pulls
+the images with, and download your
+[license](charts/imageengine-kube/docs/LICENSING.md), `imageengine.jws`. Without the
+license, no images are delivered.
 
 ```bash
 helm repo add imageengine https://kube.imageengine.io
 helm repo update
 
-# Everything lives in its own namespace. Create it up front so the secret
-# below lands in the same place the chart installs into.
+# Everything lives in its own namespace. Create it up front so the secrets
+# below land in the same place the chart installs into.
 kubectl create namespace imageengine
 
 # Create the required secret for pulling the images — the chart does NOT create
@@ -31,19 +32,29 @@ kubectl create secret docker-registry ie-kube-image-pull -n imageengine \
   --docker-password=<your-api-key> \
   --docker-email=<your-email>
 
+# The license. The same command updates it later.
+kubectl -n imageengine create secret generic ie-license \
+  --from-file=license=./imageengine.jws --dry-run=client -o yaml |
+  kubectl -n imageengine apply --server-side --field-manager=imageengine-license -f -
+
+cat > imageengine-values.yaml <<'YAML'
+provider: aws                 # or azure, digitalocean, gke, linode, custom
+controller:
+  licenseSecret: ie-license
+YAML
+
 helm install imageengine-kube imageengine/imageengine-kube \
   --namespace imageengine \
   -f imageengine-values.yaml
 ```
 
-> An active ImageEngine Kube trial or subscription is required — the chart
-> pulls images from `docker.scientiamobile.com` using your ImageEngine API key.
-> Sign up at [imageengine.io](https://imageengine.io).
-
 A new install has no engines. Add the first one in the web UI of its
 Controller; the chart's
-[Quick start](charts/imageengine-kube/README.md#quick-start) shows how, with a
-minimal values file.
+[Quick start](charts/imageengine-kube/README.md#quick-start) shows how. With
+`provider: custom`, also set
+[your storage class](charts/imageengine-kube/docs/providers/CUSTOM.md#imageengine-values).
+For a cluster without internet access, see
+[Air-gapped install](charts/imageengine-kube/docs/AIR_GAPPED.md).
 
 The repository also publishes **`imageengine/imageengine-controller-global`**, a
 global Controller that configures many ImageEngine Kube clusters from one place;
@@ -108,6 +119,7 @@ Every image a chart release deploys must be pinned by digest and cosign-signed:
    the renders with kubeconform, checks the chart's security invariants
    (`scripts/check-render.py`) and compares them with the golden renders in `tests/golden/`.
    The value sets in `tests/negative/` must be refused, and those in `tests/accepted/` must not.
+   Each file in the chart's `examples/` must render, and `examples/images.yaml` must name every image.
    After an intended change, `make golden` rewrites the golden renders; review their diff.
    The "Chart tests" workflow runs the same on every pull request.
 

@@ -25,8 +25,8 @@ Controller has started:
 
 No images are delivered without a license, and controller.licenseSecret is
 empty. Unless a global Controller hands it out, upload your license file on the
-License page of the web UI, or set a Secret: see {{ $docs }}/CONTROLLER.md
-("License").
+License page of the web UI, or set a Secret: see
+{{ $docs }}/LICENSING.md.
 {{- end }}
 
 {{- $ifaces := default (dict) .Values.controller.interfaces }}
@@ -69,7 +69,7 @@ helm uninstall.
 Back up {{ include "imageengine.credentialKeysSecret" . }} and export the
 configuration regularly: without that Secret, a restored NATS volume has lost
 its origin credentials and the keys of apps.
-See {{ $docs }}/CONTROLLER.md.
+See {{ $docs }}/BACKUP.md.
 
 {{- if and .Values.backendStack.enabled (gt (int .Values.objectStorageCache.replicaCount) 1) }}
 
@@ -202,8 +202,14 @@ Docs for the version you just installed ({{ .Chart.Name }}-{{ .Chart.Version }})
 
   Getting started (adding an engine in step 6, a test request in step 7):
     {{ $docs }}/GETTING_STARTED.md
-  The ImageEngine Controller (interfaces, license, backups):
+  The ImageEngine Controller (interfaces, seed files, purges):
     {{ $docs }}/CONTROLLER.md
+  The license (install, check and update it):
+    {{ $docs }}/LICENSING.md
+  Backup, restore, rollback and uninstall:
+    {{ $docs }}/BACKUP.md
+  Clusters without internet access:
+    {{ $docs }}/AIR_GAPPED.md
   Deployment topologies (full / frontend-only / backend-only):
     {{ $docs }}/TOPOLOGIES.md
   Requirements / prerequisites:

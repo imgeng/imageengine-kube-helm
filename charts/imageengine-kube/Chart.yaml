@@ -26,7 +26,11 @@ annotations:
     url: https://kube.imageengine.io/pubkey.asc
   artifacthub.io/changes: |
     - kind: added
-      description: "A license is required: ImageEngine delivers images only with a valid license file, which the edge and the backend check inside your cluster, without a connection to ImageEngine. Create a Secret from it before you install or upgrade, and set its name in controller.licenseSecret. Every engine counts as a production engine unless you mark it as one for development, QA or staging. See docs/CONTROLLER.md, License."
+      description: "A license is required: ImageEngine delivers images only with a valid license file, which the edge and the backend check inside your cluster, without a connection to ImageEngine. Create a Secret from it before you install or upgrade, and set its name in controller.licenseSecret. Every engine counts as a production engine unless you mark it as one for development, QA or staging. See docs/LICENSING.md."
+    - kind: added
+      description: "New docs: docs/LICENSING.md (install, check and update the license, and what happens when it ends), docs/AIR_GAPPED.md (an install without internet access from start to end, with examples/images.yaml for your own registry) and docs/BACKUP.md (backup, restore, rollback and uninstall)."
+    - kind: fixed
+      description: "Docs: private s3:// and wasabi:// buckets take their keys from the Secret ie-kube-fetcher, not from the Controller. Clusters without a provider preset need a storage class for NATS, too (nats.persistence.storageClass). cosign copy does not keep the signatures of the images; docs/AIR_GAPPED.md has commands that do."
     - kind: added
       description: "Each engine has a tab Rights & Provenance in the Controller's web UI: say once what AI systems may do with your images, and ImageEngine tells them in response headers, in robots.txt and in the image files. Write your copyright into the images. Allow, watch or block robots by their kind, or give them a changed image. Without these settings nothing changes."
     - kind: changed

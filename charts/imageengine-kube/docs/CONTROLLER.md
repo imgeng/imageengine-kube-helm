@@ -52,132 +52,24 @@ many clusters from one place. See the
 
 ## License
 
-Since chart 1.13.0, ImageEngine delivers images only with a valid license. The
-license is a signed file, separate from the registry password. The Controller
-hands it to the edge and the backend, which check it themselves. Nothing
-connects to ImageEngine for it. **Install the license before you install or
-upgrade the chart.**
+Since chart 1.13.0, ImageEngine delivers images only with a valid license.
+**[The license](LICENSING.md) explains how to install, check and update it,** and
+what happens when it ends. In short: put the file into a Secret before you
+install or upgrade the chart, and name that Secret in
+`controller.licenseSecret`.
 
-### Download and install
+How it works:
 
-Once your license is issued, sign in to the [Control Panel](https://control.imageengine.io/)
-and choose **Subscription → License → Download License**. The notification
-email links to that page, never to the file itself. Downloading `imageengine.jws`
-again returns the same file and does not extend its term. The panel shows
-what was issued, not what is installed. Keep the file out of Git, Helm values,
-logs and command-line arguments.
-
-Create a dedicated, mutable Secret in the release namespace from the
-unmodified file. For an air-gapped installation, transfer it securely to your
-administration machine first. Use this command for both initial installation and rotation:
-
-```bash
-kubectl -n imageengine create secret generic ie-license \
-  --from-file=license=./imageengine.jws --dry-run=client -o yaml |
-  kubectl -n imageengine apply --server-side --field-manager=imageengine-license -f -
-```
-
-Set only the Secret's name in the release values:
-
-```yaml
-controller:
-  licenseSecret: ie-license
-```
-
-- **[Split deployment](TOPOLOGIES.md):** the license must allow `split_topology`.
-  Install and rotate the same file in both release namespaces.
-- **[Fleet](../../imageengine-controller-global/README.md#license):**
-  install and rotate the file on the Global Controller instead. It requires
-  `global_controller` and, for split releases, `split_topology`. Leave
-  `controller.licenseSecret` empty on linked clusters. Each local Controller
-  receives the license over the TLS link and writes it to its own NATS.
-- **Operator upload:** `controller.licenseSecret: ""` (the default) omits the
-  mount and variable. A standalone Controller can then accept the file via
-  its enabled UI or `PUT /api/v1/license` with a JSON `token` field. A configured
-  Secret or global management takes precedence; uploads then return `409`.
-  A missing Secret or key does not block startup, authorize traffic or enable
-  upload fallback.
-
-### Production engines
-
-A license limits the number of production engines. **Every engine counts as a
-production engine unless you mark it as non-production.** Non-production
-engines are unlimited. They are for development, QA and staging.
-
-To mark an engine as non-production:
-
-- **Web UI:** "How you use this engine", on the engine.
-- **REST API:** `"production": false` beside `params` in
-  `PUT /api/v1/engines/{engine}/params`.
-- **Import or seed file:** `engines.<engine>.params.production: false`.
-
-Over the limit, the Controller refuses the license, or the change that would
-exceed it. The License page and `problem` in `GET /api/v1/license` say why.
-
-With a Developer license, every engine is a non-production engine.
-
-The edge sends `Imgeng-License: non-production` with every response of a
-non-production engine, and the web UI shows a notice on it. Nothing is slowed
-down or refused.
-
-### Installing and upgrading with a license
-
-1. Create the Secret, and set its name in `controller.licenseSecret`. For a
-   fleet, upgrade the Global Controller first, with the license, and then its
-   clusters.
-2. If you load engines from a seed file, mark those that are
-   [not for production](#production-engines) in it, so that the others fit the
-   license.
-3. Install or upgrade the chart. The Controller reads the Secret when it starts
-   and hands the license to the edge and the backend.
-4. Check the license ID, state, features and dates on the **License** page of
-   the web UI, or with `GET /api/v1/license` on the
-   [operator REST interface](#reaching-the-operator-interfaces). The response
-   omits the token. In a split deployment or a fleet, check it in every release.
-   Then request an image.
-
-**Ready pods don't prove that images are delivered.** The health checks don't
-depend on the license, so `helm upgrade --wait` also succeeds without one.
-
-**With an upload instead of a Secret, no images are delivered until you have
-uploaded the file.** For an upgrade in place, use a Secret. Or install the new
-version as a second release in its own namespace, upload the license there, and
-then move your traffic to it.
-
-If you upgrade the images one by one, start with the NATS permissions and the
-Controller. When the license is there, go on with the backend, and then with the
-origin fetcher, the processor and the edge.
-
-### Renewal and expiry
-
-On renewal or a change of rights, download the new `imageengine.jws`. Check
-that the current configuration fits its features and limits on production
-engines and enabled Apps before switching. Repeat the command above to update
-the `license` key **in the same Secret** (or update its GitOps source).
-Kubernetes projects just that key into a read-only directory on the Controller,
-without `subPath`. Allow for projection time, then up to 60 seconds for the
-leader to re-read `IE_CONTROLLER_LICENSE_FILE` at `/etc/imageengine/license/license`,
-independent of `controller.reloadInterval`. No Helm upgrade or pod restart
-is needed. Verify the new license ID and dates on every affected Controller.
-
-If the new file is damaged or doesn't fit your configuration, the license
-before it stays in effect, and the License page says why the new one was
-refused. **Deleting the Secret or its `license` key removes the license, and
-delivery stops.**
-
-The edge checks the license before Varnish, including hits; the backend also
-checks direct requests. Traffic continues through paid grace (normally 60
-days). If the license is missing, invalid or has reached `grace_until`, image
-requests return `403` with `Cache-Control: no-store`, and `/robots.txt` returns
-`503`. Health probes are
-unaffected and enabled operator interfaces remain available for renewal.
-[MONITORING.md](MONITORING.md#the-license) has the metrics to alert on.
-
-Trial and Developer include all released features and have no grace.
-Developer is renewable annually and for non-production use only. Above
-10 requests per second averaged over a **full minute** (more than 600
-requests), the local Controller warns only. The advisory never delays or
-rejects traffic, even if telemetry is incomplete.
+- **The Controller** reads the Secret's key `license`, mounted read-only at
+  `/etc/imageengine/license/license`, every 60 seconds. A changed Secret also
+  takes the kubelet about a minute to update. The Controller checks the license,
+  stores it in [NATS](#nats), and hands it to the edge and the backend.
+- **The edge and the backend** check it themselves: the edge for every request,
+  also for images that are in the cache, and the backend for the requests that
+  reach it directly. Their health checks don't depend on it.
+- **If you upgrade the images one by one,** start with the NATS permissions and
+  the Controller. When the license is there, go on with the backend, and then
+  with the origin fetcher, the processor and the edge.
 
 ## Reaching the operator interfaces
 
@@ -299,8 +191,10 @@ controller:
   appCredentialsSecret: imageengine-app-keys   # optional: keys of apps (docs/APPS.md)
 ```
 
-- **Air-gapped.** The deployment needs no connection out of the cluster for its
-  configuration. The [license](#license) needs no connection either.
+- **Air-gapped.** [Air-gapped install](AIR_GAPPED.md) is the guide from start to
+  end: the download, your own registry, the Secrets, the install and later
+  updates. Neither the configuration nor the [license](LICENSING.md) needs a
+  connection out of the cluster.
 - **Seed file.** `controller.seed.configMap` names an existing ConfigMap that
   holds a Controller export document. The Controller reads it when its store
   is empty, which is at the first install. Later changes to the ConfigMap are
@@ -310,23 +204,24 @@ controller:
   `IE_CONTROLLER_SEED_FILE: s3://bucket/key` under `controller.env`.
 - **Export and import.** The REST API and the web UI export the whole
   configuration as one document and import such a document. Export regularly:
-  the NATS volume holds the only copy of your configuration.
-- **Origin credentials** (access keys an origin needs) can be stored in the
+  the NATS volume holds the only copy of your configuration. See
+  [Backup and restore](BACKUP.md).
+- **Origin credentials** (the header, the user and password, or the query string
+  that an `http` or `https` origin needs) can be stored in the
   Controller, which encrypts them with the credential key. They can also
-  reference a Kubernetes Secret listed in `controller.originCredentialSecrets`.
+  reference a Kubernetes Secret listed in `controller.originCredentialSecrets`:
+  create the engine without authentication, and then set them on its **Origin** tab.
   Such a Secret is mounted into the Controller only, at
   `/etc/imageengine/origin-credential-secrets/<name>`, so a seed file or an
-  export need not contain the credentials themselves.
-- Images: mirror the chart's images to your registry, as listed in
-  [SECURITY.md](SECURITY.md), and point each `*.image.repository` at it. The
-  model of ImageEngine Detail AI is in the processor image, so there is nothing
-  else to download.
+  export need not contain the credentials themselves. The keys of `s3://` and
+  `wasabi://` origins don't go into the Controller: see
+  [private buckets](CUSTOMIZATIONS.md#how-do-i-fetch-images-from-a-private-bucket).
 
 ## The generated Secrets
 
-You supply `ie-kube-image-pull` and any
-[license Secret](#license). The chart generates two other
-Secrets:
+You supply `ie-kube-image-pull` and the [license](LICENSING.md)'s Secret
+(see [Pre-existing secrets](REQUIREMENTS.md#pre-existing-secrets)). The chart
+generates two other Secrets:
 
 | Secret | Keys | Mounted into |
 |---|---|---|
@@ -344,8 +239,8 @@ command with a ServiceAccount and Role that are deleted when it succeeds.
   configuration names.
 - The Secrets are **not part of the Helm release**. `helm uninstall` leaves
   them. A reinstall then uses the same passwords and can still read a kept
-  NATS volume's origin credentials. Delete them yourself after an uninstall if
-  you are removing the deployment for good, together with the NATS volumes.
+  NATS volume's origin credentials. To remove the deployment for good, see
+  [Uninstall](BACKUP.md#uninstall).
 - They carry the labels `app.kubernetes.io/instance=<release>` and
   `app.kubernetes.io/managed-by=ie-controller-bootstrap`.
 - Passwords are 32 random letters and digits, the first always a letter. A
@@ -380,14 +275,8 @@ kubectl -n imageengine patch secret my-nats-auth --type merge -p "{\"stringData\
 ### Backing up the credential key
 
 The credential key encrypts the origin credentials and the keys of apps stored in
-NATS. A NATS volume restored without it has lost them; they must then be entered again. Back up
-`<fullname>-credential-keys` together with the NATS volume, for example:
-
-```bash
-kubectl -n imageengine get secret <fullname>-credential-keys -o yaml > credential-keys.yaml
-```
-
-Keep that file as safe as the credentials themselves.
+NATS. A NATS volume restored without it has lost them; they must then be entered again. So back up
+`<fullname>-credential-keys`, too. [Backup and restore](BACKUP.md) has the commands.
 
 ### Rotating
 
@@ -427,8 +316,9 @@ Keep that file as safe as the credentials themselves.
 
 - **One node or three, decided at install.** Moving between 1 and 3 nodes in
   place is not supported: the volumes, the bucket replicas and the cluster
-  name change. Export the configuration, reinstall with the new value, and
-  import it.
+  name change. [Export the configuration](BACKUP.md#1-export-the-configuration),
+  [uninstall](BACKUP.md#uninstall) and delete the NATS volumes, reinstall with the
+  new value, and import it.
 - NATS runs as a non-root user with a read-only root filesystem. Its
   configuration (`<fullname>-nats-config`) holds no secret. Passwords come
   from environment variables.
@@ -608,7 +498,7 @@ it.
 | `EDGE_UAS_SOURCE`, `EDGE_UAS_FILE_1/2`, `edge.uas.source`, `edge.uas.fileConfigMap`, `EDGE_ORIGIN_CONF_SOURCE`, `EDGE_ORIGIN_CONF_FILE_1/2`, `IE_BACKEND_ORIGINCONFFILE_USE_API`, `IE_BACKEND_ORIGINCONFFILE_1/2` | Configure the engines in the Controller, or load them with a seed file. |
 | `EDGE_UAS_REFRESH_INTERVAL`, `edge.uas.refreshInterval`, `EDGE_ORIGIN_CONF_REFRESH_INTERVAL`, `COREDATA_REFRESH_INTERVAL` | Gone; remove them. A change reaches every component within moments. |
 | `EDGE_COREAPI_CLIENT_ID`, `EDGE_COREAPI_CLIENT_SECRET`, `EDGE_COREAPI_HOST`, `IE_BACKEND_COREAPI_CLIENT_ID`, `IE_BACKEND_COREAPI_CLIENT_SECRET`, `CORE_API_HOST` | Gone; remove them. |
-| `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` of the edge, `IE_BACKEND_AWS_ACCESS_KEY_ID`, `IE_BACKEND_AWS_SECRET_ACCESS_KEY` | They read configuration files from S3. Remove them. The credentials of an S3 origin belong to the engine, in the Controller. |
+| `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` of the edge, `IE_BACKEND_AWS_ACCESS_KEY_ID`, `IE_BACKEND_AWS_SECRET_ACCESS_KEY` | They read configuration files from S3. Remove them. The keys of an `s3://` origin stay in the Secret `ie-kube-fetcher`: see [private buckets](CUSTOMIZATIONS.md#how-do-i-fetch-images-from-a-private-bucket). |
 | `EDGE_API_TIMEOUT`, `EDGE_API_MAX_RETRIES`, `EDGE_COREAPI_SCOPE`, `IE_BACKEND_IMAGEENGINE_API_TIMEOUT`, `COREDATA_CACHESIZE`, and `HOST` of the object storage cache | Gone; remove them. |
 | The edge's old names for all of the above: `IEE_UAS_*`, `IEE_ORIGINCONF*`, `IE_ORIGIN_CONF_*`, `IE_API_*`, `IEE_EMITTER_*` | Gone; remove them. |
 
@@ -630,7 +520,7 @@ What else changes on upgrade:
 - **The Secret `ie-kube-api-key`** is not used any more. Delete it once you no
   longer need to roll back.
 - **A license.** Without a valid one, no images are delivered. Create its Secret
-  before the upgrade; see [License](#license).
+  before the upgrade; see [Install the license](LICENSING.md#install-the-license).
 - **Originals and metadata.** Visitors can no longer get the original file with
   `/pass_true` in a URL, or the camera data and GPS position with `/meta_true`. To
   allow it, turn on "Let visitors request originals" or "Let visitors request
@@ -668,7 +558,8 @@ What else changes on upgrade:
 ### What you see during the upgrade
 
 The upgrade from 1.12 is one `helm upgrade`. Create the
-[license Secret](#license) first.
+[license Secret](LICENSING.md#install-the-license) first. How to go back is in
+[Roll back an upgrade](BACKUP.md#roll-back-an-upgrade).
 
 **Plan it for a quiet time. For about a minute, images that Varnish does not
 have are answered with 503.** The old backend and the new origin fetcher do not

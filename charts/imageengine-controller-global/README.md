@@ -31,7 +31,7 @@ configuration. It runs no edge, backend or cache.
 
 ## Requirements
 
-- Kubernetes 1.30 or later, and Helm 3.
+- Kubernetes and Helm [as for the imageengine-kube chart](../imageengine-kube/docs/REQUIREMENTS.md#kubernetes).
 - A volume for NATS: 2 GiB by default, 4 GiB with `provider: gke` (`nats.persistence`).
 - The image-pull Secret `ie-kube-image-pull`, created as for the
   imageengine-kube chart. To use another Secret, set `secrets.imagePullSecretName`
@@ -53,12 +53,18 @@ kubectl create secret docker-registry ie-kube-image-pull -n ie-global \
   --docker-password=<your-api-key> \
   --docker-email=<your-email>
 
+# The license, for all clusters (see "License").
+kubectl -n ie-global create secret generic ie-fleet-license \
+  --from-file=license=./imageengine.jws --dry-run=client -o yaml |
+  kubectl -n ie-global apply --server-side --field-manager=imageengine-license -f -
+
 # The link certificate, for controller.example.com (see "TLS for the link").
 kubectl create secret tls global-controller-link-tls -n ie-global \
   --cert=tls.crt --key=tls.key
 
 helm install global-controller imageengine/imageengine-controller-global \
   --namespace ie-global \
+  --set controller.licenseSecret=ie-fleet-license \
   --set link.tls.secretName=global-controller-link-tls \
   --set link.service.type=LoadBalancer
 ```
@@ -84,35 +90,25 @@ leaves the cluster to fetch configuration.
 ## License
 
 The clusters deliver images only with a valid license, which they get from the
-global Controller. Sign in to the [Control Panel](https://control.imageengine.io/)
-and choose **Subscription → License → Download License**. The license must allow `global_controller`
-and, for split releases, `split_topology`.
+global Controller. Sign in to the [Control Panel](https://control.imageengine.io/),
+open your subscription, and choose **License details → Download license**. The
+license must include **Global Controller** and, for split releases, **Split topology**.
 
-Before installing or upgrading the global Controller, create a dedicated
-Secret in its namespace. For renewal, download the new `imageengine.jws`
-and repeat the same command:
-
-```bash
-kubectl -n ie-global create secret generic ie-fleet-license \
-  --from-file=license=./imageengine.jws --dry-run=client -o yaml |
-  kubectl -n ie-global apply --server-side --field-manager=imageengine-license -f -
-```
-
-Add `--set controller.licenseSecret=ie-fleet-license` to the global chart's
-Helm command, never the token. Only the Controller mounts the `license` key,
-read-only at `/etc/imageengine/license/license`. It checks the file every 60
-seconds after Kubernetes projects changes. Keep the Secret mutable and its
-name unchanged to rotate without a restart.
+[Install](#install) shows the command that creates the Secret, and
+`controller.licenseSecret` names it. To update the license, run the same command
+with the new file. The global Controller reads it within two minutes, without a
+restart. [The license](../imageengine-kube/docs/LICENSING.md) explains the kinds of
+license, its states, and what happens when it ends.
 
 Upgrade the global Controller first, then each cluster's NATS permissions
 and Controller. Leave `controller.licenseSecret` empty on the linked clusters:
 they receive the license over the existing TLS link, not through shared NATS.
-Verify the ID and dates on each cluster's `GET /api/v1/license` after rotation
-and **before** you move traffic to a new or upgraded cluster. See the cluster
-chart's [license procedure](../imageengine-kube/docs/CONTROLLER.md#license).
+[Check the license](../imageengine-kube/docs/LICENSING.md#check-the-license) of each
+cluster after an update, and **before** you move traffic to a new or upgraded
+cluster.
 
 Every engine counts as a production engine unless you mark it as
-non-production: see [Production engines](../imageengine-kube/docs/CONTROLLER.md#production-engines).
+non-production: see [Production engines](../imageengine-kube/docs/LICENSING.md#production-engines).
 
 ## Joining a cluster
 
@@ -221,6 +217,9 @@ them yourself, create them with the keys above and name them in
 
 **Back up the credential-key Secret and export the configuration.** The
 NATS volume holds the only copy of the fleet's configuration, and that volume without the credential key has lost its origin credentials.
+[Backup and restore](../imageengine-kube/docs/BACKUP.md) has the commands. Here
+the Secret is `<release fullname>-credential-keys` and the volume claim
+`nats-data-<release fullname>-nats-0`, and there is no object storage cache.
 
 ## Network policies
 

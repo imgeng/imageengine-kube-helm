@@ -14,7 +14,7 @@ The chart is published to the Helm repository at `https://kube.imageengine.io`. 
 
 > **Active trial or subscription required.** The chart's container images are pulled from `docker.scientiamobile.com` with your ImageEngine API key. See [imageengine.io](https://imageengine.io) to get your key.
 
-> **A license is required, too.** Since chart 1.13.0, ImageEngine delivers images only with a valid license file. Sign in to the [Control Panel](https://control.imageengine.io/) and choose **Subscription → License → Download License**. It is checked inside your cluster, without a connection to ImageEngine. See [License](docs/CONTROLLER.md#license).
+> **A license is required, too.** Since chart 1.13.0, ImageEngine delivers images only with a valid license file. Sign in to the [Control Panel](https://control.imageengine.io/), open your subscription, and choose **License details → Download license**. The license is checked inside your cluster, without a connection to ImageEngine. See [docs/LICENSING.md](docs/LICENSING.md).
 
 For anything beyond the quick-start below, see the docs linked in [Where to next](#where-to-next) at the bottom of this page.
 
@@ -38,7 +38,7 @@ For anything beyond the quick-start below, see the docs linked in [Where to next
    ```
    The password is your ImageEngine API key. You need an **active** ImageEngine Kube trial or subscription to create it. The chart generates its own internal secrets (NATS passwords, the origin-credential key) during the install.
 
-3. **Create the license Secret** from the file `imageengine.jws` that you downloaded. The same command renews it:
+3. **Create the license Secret** from the file `imageengine.jws` that you downloaded. The same command updates it later:
    ```bash
    kubectl -n imageengine create secret generic ie-license \
      --from-file=license=./imageengine.jws --dry-run=client -o yaml |
@@ -51,6 +51,8 @@ For anything beyond the quick-start below, see the docs linked in [Where to next
    controller:
      licenseSecret: ie-license   # the name of the Secret, never the license itself
    ```
+   On a cluster without a preset (`provider: custom`), also set [your storage class](docs/providers/CUSTOM.md#imageengine-values), for both volumes.
+
    Prefer hostname routing through an Ingress or a Gateway API `HTTPRoute` instead? See your provider doc for the
    right `service.type` / `ingress` / `httpRoute` combination (e.g. [AWS](docs/providers/AWS.md)).
 
@@ -67,15 +69,15 @@ For anything beyond the quick-start below, see the docs linked in [Where to next
    kubectl get svc -n imageengine -l 'app=imageengine-kube,tier=edge'
    ```
 
-6. **Add your first engine** — a new install has none. Open the Controller's web UI:
+7. **Add your first engine** — a new install has none. Open the Controller's web UI:
    ```bash
    kubectl port-forward -n imageengine deploy/imageengine-kube-controller 8080:8080
    ```
    Go to `http://localhost:8080`, choose **Engines → New engine**, and enter the hostname that your image URLs will use (such as `images.example.com`) and the URL of your origin (such as `https://origin.example.com/`).
 
-   To install with your engines already in place, use a [seed file](docs/CONTROLLER.md#seed-file-and-air-gapped-installs) instead.
+   To install with your engines already in place, use a [seed file](docs/GETTING_STARTED.md#or-install-with-a-seed-file) instead.
 
-7. **Request an image** — use the address from step 5 and the hostname of your engine:
+8. **Request an image** — use the address from step 6 and the hostname of your engine:
    ```bash
    curl -sS -o /dev/null -D - -H "Host: images.example.com" \
      "http://<edge-address>/path/to/your/image.jpg?imgeng=/w_100"
@@ -142,7 +144,9 @@ Setting `provider:` auto-configures the right storage class for that platform, t
 
 ## Upgrading
 
-**From a version before 1.13.0,** create the [license Secret](docs/CONTROLLER.md#license) first, and read [Moving from an earlier chart version](docs/CONTROLLER.md#moving-from-an-earlier-chart-version).
+**From a version before 1.13.0,** create the [license Secret](docs/LICENSING.md#install-the-license) first, and read [Moving from an earlier chart version](docs/CONTROLLER.md#moving-from-an-earlier-chart-version).
+
+[Export your configuration](docs/BACKUP.md#1-export-the-configuration) before an upgrade. How to go back is in [Roll back an upgrade](docs/BACKUP.md#roll-back-an-upgrade).
 
 ```bash
 helm repo update
@@ -157,9 +161,12 @@ To pin a specific chart version: `helm upgrade ... --version 1.2.3 -f imageengin
 
 - [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) — full first-deployment walkthrough.
 - [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) — Kubernetes version, CPU architecture (arm64 / x86-64), storage, network, and compute minimums.
+- [docs/LICENSING.md](docs/LICENSING.md) — the license: trial, Developer and paid, install, update, and what happens at its end.
+- [docs/AIR_GAPPED.md](docs/AIR_GAPPED.md) — install and update in a cluster without internet access, with the images in your own registry.
+- [docs/BACKUP.md](docs/BACKUP.md) — backup, restore, rollback and uninstall.
 - [docs/SIZING.md](docs/SIZING.md) — recommended footprints for low / medium / high traffic, and what Detail AI needs.
 - [docs/CUSTOMIZATIONS.md](docs/CUSTOMIZATIONS.md) — Edge Warm Start, replicas, autoscaling, ingress, Gateway API, TLS, HTTP/3, OSC sizing, Varnish tuning, OpenTelemetry tracing, and the rest.
-- [docs/CONTROLLER.md](docs/CONTROLLER.md) — the Controller and NATS: reaching the REST API / web UI / MCP endpoint, seed files and air-gapped installs, the license, the generated Secrets, and upgrading from earlier versions.
+- [docs/CONTROLLER.md](docs/CONTROLLER.md) — the Controller and NATS: reaching the REST API / web UI / MCP endpoint, seed files, the generated Secrets, and upgrading from earlier versions.
 - [docs/APPS.md](docs/APPS.md) — apps: your own containers that ImageEngine calls while it processes images (a watermark, a background remover, a classifier). Deploying, registering and enabling one, URL directives, uploads, time limits and network policies.
 - [docs/TOPOLOGIES.md](docs/TOPOLOGIES.md) — running the full pipeline (default) vs. splitting it into frontend-only / backend-only tiers across clusters or regions.
 - [docs/MONITORING.md](docs/MONITORING.md) — scraping the Prometheus metrics, what to watch, example dashboard and alerts.

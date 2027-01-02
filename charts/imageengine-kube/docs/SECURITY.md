@@ -41,21 +41,18 @@ below), so verifying the chart's GPG signature also tells you exactly which imag
 
 ### Mirroring the images
 
-To run the images from your own registry, copy them in a way that keeps their digests and
-their signatures, then point each component's `image.repository` at your registry:
+To run the images from your own registry, copy them with their digests and their signatures,
+and point each component's `image.repository` at your registry. The commands are in
+[Air-gapped install](AIR_GAPPED.md#1-download), and they also work for a cluster with internet
+access. [examples/images.yaml](../examples/images.yaml) has the repository of every image.
 
-```bash
-cosign copy docker.scientiamobile.com/iekube/imageengine-frontend.edge:<tag> \
-  registry.example.com/imageengine/imageengine-frontend.edge:<tag>
-```
-
-`cosign copy` copies the multi-arch index as it is, so the chart's pinned digests match your
-copy, and it copies the signature with it, so `cosign verify` with our key still works there.
-`crane copy` and `skopeo copy --all` keep the digest but not the signature: cosign stores it
-under a separate tag, `sha256-<digest>`, in the same repository, so copy that tag too (or
-run `scripts/verify-images.sh` against the mirror to see what is missing). Tools that rebuild
-the index, such as `docker pull` and `docker push` per platform, change its digest: then set
-plain tags in `images:` instead, or your own digests.
+- **The digest has to stay the same,** because the chart pulls each image by its digest. Copy the
+  multi-arch index as it is, with `crane` or `skopeo copy --all`. Tools that rebuild it, such as
+  `docker pull` and `docker push`, change its digest: then set plain tags in `images:` instead,
+  or your own digests.
+- **The signature is a second object** in the same repository, with the tag `sha256-<digest>`. Copy
+  that tag, too. `cosign copy` and `cosign save` of cosign 3.1 don't copy it in a way that
+  `cosign verify` accepts.
 
 The layers of the processor image are compressed with zstd, which makes it faster to pull. Every
 container runtime of a supported Kubernetes version reads them. To copy or run the image with Docker,

@@ -8,10 +8,10 @@ If you just want a one-page reference, the chart [README.md](../README.md) has a
 
 You need:
 
-- A Kubernetes cluster you can install into (**1.30+ required** by chart `kubeVersion`; 1.33+ recommended as of October 2026). See [REQUIREMENTS.md](REQUIREMENTS.md) for hard minimums.
+- A Kubernetes cluster you can install into. [REQUIREMENTS.md](REQUIREMENTS.md) has the supported versions and the other minimums.
 - `kubectl` configured for that cluster.
 - `helm` 3.x.
-- An **active** ImageEngine Kube subscription or trial. Without it you cannot create the API key for step 2.
+- An **active** ImageEngine Kube subscription or trial. Without it you cannot create the API key and download the license for step 2.
 
 ## Step 1 — Pick your provider
 
@@ -26,9 +26,11 @@ ImageEngine Kube ships with presets for the major managed Kubernetes services. S
 
 Your provider doc will note any platform-specific prep (LB controller, storage CSI, etc.) that you should do before continuing.
 
+Does your cluster have no internet access? Follow [Air-gapped install](AIR_GAPPED.md) instead. It comes back here for step 6.
+
 ## Step 2 — Create the namespace and supply credentials
 
-These examples install everything into a dedicated `imageengine` namespace. Create it first so the secret lands in the same place the chart installs into:
+These examples install everything into a dedicated `imageengine` namespace. Create it first so the secrets land in the same place the chart installs into:
 
 ```bash
 kubectl create namespace imageengine
@@ -39,7 +41,7 @@ kubectl create namespace imageengine
 > and not by release. To run a second one, for example for staging, install it
 > into a namespace of its own.
 
-Create the following Secret before the install. The chart generates its own
+Create the following two Secrets before the install. The chart generates its own
 [internal Secrets](CONTROLLER.md#the-generated-secrets).
 
 ### `ie-kube-image-pull` (Docker registry credentials)
@@ -63,8 +65,8 @@ image, you can skip this Secret by setting `secrets.imagePullSecretName` to
 
 ImageEngine delivers images only with a valid license. The registry credentials
 above don't include it. Sign in to the [Control Panel](https://control.imageengine.io/),
-choose **Subscription → License → Download License**, and create the Secret
-from the file:
+open your subscription, and choose **License details → Download license**. Then
+create the Secret from the file `imageengine.jws`:
 
 ```bash
 kubectl -n imageengine create secret generic ie-license \
@@ -72,11 +74,8 @@ kubectl -n imageengine create secret generic ie-license \
   kubectl -n imageengine apply --server-side --field-manager=imageengine-license -f -
 ```
 
-The same command renews it. The check needs no connection to ImageEngine. See
-[License](CONTROLLER.md#license).
-
-Every engine counts as a production engine unless you mark it
-as non-production. See [Production engines](CONTROLLER.md#production-engines).
+The same command updates it later. See [The license](LICENSING.md) for the kinds of
+license and what happens when one ends.
 
 ## Step 3 — Add the Helm repository
 
@@ -102,6 +101,8 @@ controller:
 ```
 
 That's it: the edge gets a public LoadBalancer from your cloud, with no Ingress controller or Gateway to install. To route hostnames through an Ingress controller or a Gateway you already run instead, see [How do I add an Ingress in front of the Service?](CUSTOMIZATIONS.md#how-do-i-add-an-ingress-in-front-of-the-service) and [How do I route through a Gateway?](CUSTOMIZATIONS.md#how-do-i-route-through-a-gateway-gateway-api). Other settings have **compact evaluation defaults**, not production capacity guarantees. The current chart starts with one edge, three Varnish shards and four OSC shards; advanced HPA, tracing, monitoring and Edge Warm Start are opt-in. Before production, use [SIZING.md](SIZING.md) and [CUSTOMIZATIONS.md](CUSTOMIZATIONS.md) to size and instrument the pipeline.
+
+**With `provider: custom`,** also set the name of your storage class, for both volumes: see [providers/CUSTOM.md](providers/CUSTOM.md#imageengine-values).
 
 ## Step 5 — Install
 
@@ -143,8 +144,9 @@ Open `http://localhost:8080` in your browser. If `kubectl` runs on another compu
 
 1. Choose **Engines**, then **New engine**.
 2. **Hostname**: the hostname that your image URLs will use, such as `images.example.com`.
-3. **Origin URL**: where your images are, such as `https://origin.example.com/` or `s3://bucket/path`. If the origin needs credentials, enter them in the same form.
-4. Choose **Create engine**.
+3. **How you use this engine**: a license limits the number of [production engines](LICENSING.md#production-engines), so choose the other option for development, QA and staging.
+4. **Origin URL**: where your images are, such as `https://origin.example.com/` or `s3://bucket/path`. If a web address needs a header, a password or a query string, choose it under **How ImageEngine authenticates**. The keys of a private bucket don't go into this form: see [private buckets](CUSTOMIZATIONS.md#how-do-i-fetch-images-from-a-private-bucket).
+5. Choose **Create engine**.
 
 The edge and the backend have the engine within seconds. The same works through the REST API and the MCP endpoint: see [CONTROLLER.md](CONTROLLER.md).
 
@@ -231,7 +233,9 @@ When it works, point the DNS of your engine's hostname at the edge address, and 
 - [REQUIREMENTS.md](REQUIREMENTS.md) — confirm your cluster meets the hard minimums.
 - [SIZING.md](SIZING.md) — pick a sensible footprint for your traffic volume.
 - [CUSTOMIZATIONS.md](CUSTOMIZATIONS.md) — replicas, autoscaling, ingress, Gateway API, TLS, OSC sizing, and so on.
-- [CONTROLLER.md](CONTROLLER.md) — the Controller's interfaces, seed files, air-gapped installs, the license, and backing up its key.
+- [BACKUP.md](BACKUP.md) — back up your configuration, which has its only copy in your cluster. Also restore, rollback and uninstall.
+- [LICENSING.md](LICENSING.md) — check and update the license.
+- [CONTROLLER.md](CONTROLLER.md) — the Controller's interfaces, seed files and network policies.
 - Running two or more edges? Turn on [Edge Warm Start](CUSTOMIZATIONS.md#how-do-i-turn-on-edge-warm-start) so deploys, scale-ups and restarts don't cost you cache hits.
 - [TROUBLESHOOTING.md](TROUBLESHOOTING.md) — when something doesn't work.
 

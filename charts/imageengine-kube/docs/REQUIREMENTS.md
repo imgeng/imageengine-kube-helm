@@ -4,7 +4,7 @@ The hard minimums for running ImageEngine Kube. If your environment doesn't meet
 
 ## Kubernetes
 
-- **Kubernetes 1.30 or newer** (the chart's `kubeVersion` constraint will reject older clusters at install time). **1.33+ is recommended** — as of April 2026, 1.30 / 1.31 / 1.32 are all upstream-EOL. Cloud providers offer paid extended-support tiers for older versions, but new deployments should land on a still-active release.
+- **Kubernetes 1.30 or newer** (the chart's `kubeVersion` constraint will reject older clusters at install time). **Use a version that the Kubernetes project still supports:** see [its releases](https://kubernetes.io/releases/). Cloud providers offer paid extended support for older ones. Some features of a provider need a newer version, as your [provider doc](#next) says.
 - **Helm 3.x.** Helm 2 is not supported.
 
 ## CPU architecture
@@ -38,19 +38,20 @@ Worker nodes need outbound network access to:
 - `https://docker.scientiamobile.com` (image pull for all components).
 - The server(s) that ImageEngine Kube will pull your images from (the fetcher).
 
-Nothing else leaves the cluster: you configure the deployment in its own [Controller](CONTROLLER.md). With mirrored images, the install needs no egress beyond your origins. That includes Detail AI: its model is in the processor image.
+Nothing else leaves the cluster: you configure the deployment in its own [Controller](CONTROLLER.md). The [license](LICENSING.md) is checked inside the cluster, and the model of Detail AI is in the processor image. With the images in your own registry, the install needs no egress beyond your origins: see [Air-gapped install](AIR_GAPPED.md).
 
 If your cluster sits behind an egress proxy or strict firewall, allow-list those hosts before installing.
 
 ## Pre-existing secrets
 
-By default the chart references one Kubernetes Secret by name and **does not create it for you**. It must exist in the install namespace before `helm install` runs:
+The chart needs two Kubernetes Secrets that it **does not create for you**. They must exist in the install namespace before `helm install` runs:
 
 - `ie-kube-image-pull` — `kubernetes.io/dockerconfigjson` for `docker.scientiamobile.com`, with your ImageEngine API key as the password. If the cluster can pull the images without this Secret, [set `secrets.imagePullSecretName` to `""`](CUSTOMIZATIONS.md#how-do-i-use-my-own-image-pull-secret-name).
+- `ie-license` — your license file under the key `license`. Name it in `controller.licenseSecret`. The pods start without it, but no images are delivered. [LICENSING.md](LICENSING.md) also has the alternatives: an upload in the Controller, and a global Controller.
 
-The exact `kubectl create secret` command is in [GETTING_STARTED.md](GETTING_STARTED.md). The chart generates two further Secrets itself, the NATS passwords and the origin-credential key, with a hook Job that needs permission to create Secrets in the namespace; see [CONTROLLER.md](CONTROLLER.md#the-generated-secrets). The image-pull secret name can be overridden via `secrets.imagePullSecretName` if you'd rather use a name that fits your existing convention.
+The exact commands are in [GETTING_STARTED.md](GETTING_STARTED.md#step-2--create-the-namespace-and-supply-credentials). The chart generates two further Secrets itself, the NATS passwords and the origin-credential key, with a hook Job that needs permission to create Secrets in the namespace; see [CONTROLLER.md](CONTROLLER.md#the-generated-secrets). The image-pull secret name can be overridden via `secrets.imagePullSecretName` if you'd rather use a name that fits your existing convention.
 
-An optional secret, `ie-kube-fetcher`, is referenced in [`values.yaml`](https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/values.yaml) as a place to store cloud-storage credentials (AWS / Wasabi keys) for the fetcher when your origins live in private buckets. It's only needed if you uncomment the corresponding env vars. On EKS, private S3 origins can use an IAM role instead of keys; see [AWS](providers/AWS.md#private-s3-origins-with-irsa-or-pod-identity).
+An optional one, `ie-kube-fetcher`, has the keys of private `s3://` and `wasabi://` buckets. The origin fetcher uses it when it exists, without any setting: see [How do I fetch images from a private bucket?](CUSTOMIZATIONS.md#how-do-i-fetch-images-from-a-private-bucket).
 
 ## Compute footprint
 

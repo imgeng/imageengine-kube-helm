@@ -378,10 +378,9 @@ when an account that worked is suddenly unavailable.
 
 ### What to back up
 
-The accounts are in NATS only, and an export never has their keys. Keep
-`<fullname>-credential-keys` with a backup of the NATS volume
-([CONTROLLER.md](CONTROLLER.md#backing-up-the-credential-key)), or use keys from a Secret,
-which you keep yourself.
+The accounts are in NATS only, and no export has them. Keep the keys yourself, for
+example in a Secret as above, or back up the NATS volume together with
+`<fullname>-credential-keys`. See [BACKUP.md](BACKUP.md#what-to-back-up).
 
 ## Using it in a URL
 

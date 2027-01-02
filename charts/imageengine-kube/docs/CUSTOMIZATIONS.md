@@ -530,7 +530,7 @@ Leave the default `ecs` for new deployments; set `legacy` only if you already ha
 | `origin` | `origin_timeout`, `origin_dns_error`, `client_error`, `origin_ip_not_valid`, `generic_error` | The fetch from your origin failed: timed out, its name did not resolve, the connection failed, it resolved to an address ImageEngine may not fetch from, or another fetch error. |
 | `edge` | `method_not_allowed`, `root_url`, `invalid_host`, `loop_detected`, `invalid_request`, `referrer_denied`, `over_quota`, `waf` | The edge refused the request: a method other than GET, HEAD or OPTIONS; `/`; an IP address as the host; a request from ImageEngine itself; a request it could not parse; hotlink protection; quota; a WAF rule (`error.code` is the rule). |
 | `edge` | `other_engine` | The URL names another engine than its own host. |
-| `edge` | `license_missing`, `license_invalid`, `license_expired`, `license_feature_disabled` | There is no valid [license](CONTROLLER.md#license), or the engine uses a feature that it doesn't include. |
+| `edge` | `license_missing`, `license_invalid`, `license_expired`, `license_feature_disabled` | There is no valid [license](LICENSING.md), or the engine uses a feature that it doesn't include. |
 | `edge` | `fair_share`, `global_overload` | Admission control shed the request (one client's share, or the edge as a whole). |
 | `varnish` | `upstream_timeout`, `upstream_unavailable`, `no_shards`, `backend_fetch_failed` | The edge did not get an answer from Varnish in time, could not reach it, had no Varnish shard up, or Varnish could not reach the backend. |
 | `backend`, `fetch`, `process` | `backend_http_error`, `backend_timeout`, `no_origin_status`, `origin_queue_full`, `processor_error`, … | ImageEngine's backend tier failed; `error.code` is the status or fetcher code. |
@@ -708,13 +708,24 @@ fetcher:
 
 `podLabels` are added to the chart's own `app`, `tier` and `app.kubernetes.io/instance` labels; setting one of these there fails the install, because the Deployment selector and the NATS NetworkPolicy depend on them. `extraVolumes` and `extraVolumeMounts` are standard Kubernetes `volumes` and `volumeMounts` entries.
 
-What the fetcher does with the identity depends on the origin type:
+The origin fetcher of this chart version, 1.37.0, doesn't read origins with such an identity yet. Private buckets need keys: see the next question.
 
-| Origin | Credentials |
-| --- | --- |
-| `s3://` (Amazon S3) | Static keys from the `ie-kube-fetcher` Secret, or the pod's AWS identity (IRSA or EKS Pod Identity) when you opt in with `IE_ORIGINFETCHER_AWS_USE_DEFAULT_CREDENTIALS`. See [AWS](providers/AWS.md#private-s3-origins-with-irsa-or-pod-identity). |
-| `wasabi://` | Static keys from the `ie-kube-fetcher` Secret only. |
-| Azure Blob Storage, Google Cloud Storage | Not supported as private origins: the fetcher reads them only as plain HTTP(S) origins. |
+## How do I fetch images from a private bucket?
+
+Enter the bucket as the origin of an engine, `s3://<bucket>/<path>` or `wasabi://<bucket>/<path>`. Its keys go into a Secret with the name `ie-kube-fetcher`, in the namespace of the release, not into the Controller:
+
+```bash
+kubectl -n imageengine create secret generic ie-kube-fetcher \
+  --from-literal=AWS_KEY=<access-key-id> \
+  --from-literal=AWS_SECRET=<secret-access-key>
+```
+
+For Wasabi, the names are `WASABI_KEY` and `WASABI_SECRET`. The Secret can have all four.
+
+- The origin fetcher uses the Secret when it exists. There is nothing to set in your values.
+- It reads the keys when it starts. After you create or change the Secret, restart it: `kubectl -n imageengine rollout restart deploy/<release>-imageengine-kube-fetcher`.
+- **There is one pair of keys for all `s3://` origins, and one for all `wasabi://` origins,** whatever the engine. Give it read access (`s3:GetObject`) to your origin buckets and nothing else.
+- The fetcher reads Azure Blob Storage and Google Cloud Storage only through their web addresses (`https://`).
 
 ## How do I serve private sites and private origins?
 
@@ -735,7 +746,7 @@ service:
     # networking.gke.io/load-balancer-type: "Internal"                 # GKE
 ```
 
-Or set `service.type: ClusterIP` and use an ingress controller or a Gateway that is internal. Nothing has to connect to the cluster from the internet. For a cluster without any internet access, see [Seed file and air-gapped installs](CONTROLLER.md#seed-file-and-air-gapped-installs).
+Or set `service.type: ClusterIP` and use an ingress controller or a Gateway that is internal. Nothing has to connect to the cluster from the internet. For a cluster without any internet access, see [Air-gapped install](AIR_GAPPED.md).
 
 ### A private origin
 
@@ -1218,7 +1229,7 @@ backend:
     IE_BACKEND_LOGLEVEL: "INFO"
 ```
 
-The full set of supported env vars is documented in the inline comments of [`values.yaml`](https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/values.yaml) — there are far too many to list here.
+The inline comments of [`values.yaml`](https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/values.yaml) describe the env vars that you are most likely to need.
 
 ### Sourcing an env var from a Secret or ConfigMap
 
@@ -1250,9 +1261,9 @@ edge:
 
 This is the mechanism behind the `<<SECRET: <secret-name>.<key>>` placeholders
 you'll see in the commented-out examples in [`values.yaml`](https://github.com/imgeng/imageengine-kube-helm/blob/main/charts/imageengine-kube/values.yaml)
-(e.g. `IE_ORIGINFETCHER_AWS_ACCESS_KEY_ID: "<<SECRET: ie-kube-fetcher.AWS_ACCESS_KEY_ID>>"`). To use one,
-replace the placeholder with a `secretKeyRef` map as shown above — `<<SECRET: ie-kube-fetcher.AWS_ACCESS_KEY_ID>>`
-means "the `AWS_ACCESS_KEY_ID` key of the `ie-kube-fetcher` Secret." The chart references these
+(e.g. `IE_ORIGINFETCHER_AWS_ACCESS_KEY_ID: "<<SECRET: ie-kube-fetcher.AWS_KEY>>"`). To use one,
+replace the placeholder with a `secretKeyRef` map as shown above — `<<SECRET: ie-kube-fetcher.AWS_KEY>>`
+means "the `AWS_KEY` key of the `ie-kube-fetcher` Secret." The chart references these
 Secrets by name; you are responsible for creating them in the install namespace
 (see [REQUIREMENTS.md](REQUIREMENTS.md)).
 

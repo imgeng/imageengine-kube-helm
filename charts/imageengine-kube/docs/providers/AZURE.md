@@ -31,7 +31,7 @@ ImageEngine Kube on Azure Kubernetes Service with `provider: azure`.
 
 ## Recommended cluster
 
-- **AKS, Kubernetes 1.35+**, which creates the Premium SSD v2 StorageClass the chart uses. AKS deprecated 1.32 in early 2026, and the chart minimum is 1.30; before 1.35, create the class yourself (see the callout above).
+- **AKS, Kubernetes 1.35+**, which creates the Premium SSD v2 StorageClass the chart uses. Before 1.35, create the class yourself (see the callout above).
 - Worker nodes: **arm64 (Cobalt) is recommended where your region offers it.** It's fully supported and gives the best price/performance. The chart's images are multi-arch, so no extra configuration is needed.
   - `Standard_D4ps_v6` (Cobalt 100, 4 vCPU / 16 GiB) as the default.
   - `Standard_D2ps_v6` for PoC clusters.

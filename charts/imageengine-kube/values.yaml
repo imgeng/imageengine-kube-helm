@@ -10,8 +10,7 @@ imagePullPolicy: Always
 #
 # To run another version, set a plain tag (for example edge: "5.0.1"); it is
 # pulled by tag. If you mirror the images to your own registry, copy them so
-# their digests are kept (docs/SECURITY.md, "Mirroring the images"), or set
-# plain tags.
+# their digests are kept (docs/AIR_GAPPED.md), or set plain tags.
 images:
   # Pin new tags with scripts/pin-digests.py. This chart needs these versions or
   # later: edge 5.6.0, varnish 9.1.1-3, backend 3.6.0, fetcher 1.37.0,
@@ -477,7 +476,7 @@ controller:
   # Optional name of an existing Secret in this namespace. Its `license` key
   # holds the signed license. Only the Controller mounts it, re-reading
   # it every 60s. When it is empty, no images are delivered until you upload
-  # the license in the Controller. Never put the token in values. See docs/CONTROLLER.md, "License".
+  # the license in the Controller. Never put the token in values. See docs/LICENSING.md.
   licenseSecret: ""
   # Existing Secrets that origin credentials may reference instead
   # of holding a value, so a seed file holds no secrets. Each is mounted into
@@ -1214,9 +1213,11 @@ fetcher:
     # AWS
     # IE_ORIGINFETCHER_AWS_ACCESS_KEY_ID: "<<SECRET: ie-kube-fetcher.AWS_KEY>>"
     # IE_ORIGINFETCHER_AWS_SECRET_ACCESS_KEY: "<<SECRET: ie-kube-fetcher.AWS_SECRET>>"
+    # The chart reads these from the Secret ie-kube-fetcher when it exists; see
+    # docs/CUSTOMIZATIONS.md, "How do I fetch images from a private bucket?".
     # Opt-in: with no AWS keys set, use the pod's AWS identity (IRSA or EKS Pod
-    # Identity via fetcher.serviceAccount) for s3:// origins. Needs a fetcher
-    # image that supports it; see docs/providers/AWS.md.
+    # Identity via fetcher.serviceAccount) for s3:// origins. Needs a later
+    # fetcher image than 1.37.0, which ignores it; see docs/providers/AWS.md.
     # IE_ORIGINFETCHER_AWS_USE_DEFAULT_CREDENTIALS: true
     # WASABI
     # IE_ORIGINFETCHER_WASABI_ACCESS_KEY_ID: "<<SECRET: ie-kube-fetcher.WASABI_KEY>>"

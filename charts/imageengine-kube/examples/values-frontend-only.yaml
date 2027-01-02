@@ -13,9 +13,9 @@
 # the backend release's. Configure the same engines in both, or register
 # both with a global Controller. See docs/TOPOLOGIES.md.
 
-# No images are delivered without a license. Install and rotate the same imageengine.jws (with
-# split_topology) as key `license` in each release's namespace. Omit this
-# setting if both releases receive the license from a Global Controller.
+# No images are delivered without a license. Both releases need this Secret, with
+# the same file (docs/LICENSING.md, "More than one release"). Omit this setting if
+# they get the license from a global Controller.
 controller:
   licenseSecret: ie-license
 

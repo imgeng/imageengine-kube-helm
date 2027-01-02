@@ -22,7 +22,7 @@ LoadBalancer -> edge -> varnish -> backend -> fetcher  -> origin
                                            -> osc
 ```
 
-Each component emits its own structured JSON logs to stdout/stderr (ADR 0009) — collect them
+Each component emits its own structured JSON logs to stdout/stderr — collect them
 with your cluster's own node agent (Fluent Bit, Vector, Grafana Alloy, Datadog, or an
 OpenTelemetry Collector); the chart no longer bundles a syslog aggregator.
 
@@ -276,7 +276,7 @@ If the disk-pressure cleaner is firing regularly in your metrics, you're undersi
 
 ### Logging
 
-**What changed (ADR 0009):** this chart no longer bundles a syslog aggregator. The edge's access log (ADR 0008) and the origin fetcher's fetch log both default to structured JSON on **stdout**; backend, fetcher, processor, and OSC diagnostics are also structured JSON, on stderr. Collect all of it with your cluster's own node-level agent (Fluent Bit, Vector, Grafana Alloy, Datadog, or an OpenTelemetry Collector) — no ImageEngine-specific sizing to plan for here.
+This chart no longer bundles a syslog aggregator. The edge's access log and the origin fetcher's fetch log both default to structured JSON on **stdout**; backend, fetcher, processor, and OSC diagnostics are also structured JSON, on stderr. Collect all of it with your cluster's own node-level agent (Fluent Bit, Vector, Grafana Alloy, Datadog, or an OpenTelemetry Collector) — no ImageEngine-specific sizing to plan for here.
 
 StatsD emission on backend, fetcher, processor, and OSC is still disabled by default (`*_STATSD_ENABLE: false`). To turn it on, set the relevant `*_STATSD_ENABLE` to `true` and point `*_STATSD_SYSLOG_ADDRESS` at your own syslog-speaking StatsD/metrics receiver — the chart no longer provides one.
 

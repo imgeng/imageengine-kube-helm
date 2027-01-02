@@ -3,8 +3,8 @@
 # The Controller reads the seed file once, at its first start. After that you
 # configure the deployment through its REST API, web UI or MCP endpoint. No
 # component connects outside the cluster for configuration, so this also suits
-# air-gapped clusters, together with images mirrored to your own registry
-# (docs/SECURITY.md, "Mirroring the images").
+# air-gapped clusters, together with the images in your own registry
+# (docs/AIR_GAPPED.md).
 #
 # seed.json is an export of a Controller, or a file that you write yourself
 # (docs/GETTING_STARTED.md, "Or install with a seed file").
@@ -17,9 +17,8 @@
 # and open http://localhost:8080/. See docs/CONTROLLER.md.
 
 controller:
-  # No images are delivered without a license. Transfer imageengine.jws
-  # securely, and install it under the key `license` first. Rotate in place; see
-  # docs/CONTROLLER.md, "License". Never put the file in values.
+  # No images are delivered without a license. Create this Secret from your file
+  # imageengine.jws first (docs/LICENSING.md). Never put the file in values.
   licenseSecret: ie-license
 
   # The seed file, read once at first start when the store is empty.
@@ -52,15 +51,5 @@ nats:
   networkPolicy:
     enabled: true
 
-# With mirrored images, point every repository at your registry, e.g.:
-# controller:
-#   image:
-#     repository: registry.example.com/imageengine/imageengine-controller.server
-# nats:
-#   image:
-#     repository: registry.example.com/imageengine/nats
-# edge:
-#   image:
-#     repository: registry.example.com/imageengine/imageengine-frontend.edge
-# ... and the same for varnish, backend, fetcher, processor and
-# objectStorageCache.
+# With the images in your own registry, add examples/images.yaml: it has the
+# repository of every image (docs/AIR_GAPPED.md).

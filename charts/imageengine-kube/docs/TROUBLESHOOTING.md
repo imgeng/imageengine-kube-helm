@@ -164,7 +164,7 @@ directory is empty.
 **Symptom:** All pods are ready, but every image gets `403`, and `/robots.txt`
 gets `503`.
 
-ImageEngine delivers images only with a valid [license](CONTROLLER.md#license).
+ImageEngine delivers images only with a valid [license](LICENSING.md).
 Look at the reason in the edge's metric `imageengine_edge_reject_total`, or as
 `error.type` in its access log:
 
@@ -172,7 +172,7 @@ Look at the reason in the edge's metric `imageengine_edge_reject_total`, or as
 |---|---|
 | `license_missing` | The edge has no license. Check that the Secret exists in the release's namespace with the key `license`, and that `controller.licenseSecret` has its name. Then open the **License** page of the Controller's web UI |
 | `license_invalid` | The file isn't a license that this version accepts. Download it again and don't change it |
-| `license_expired` | The license and its grace period have ended. [Install the new file](CONTROLLER.md#renewal-and-expiry) |
+| `license_expired` | The license and its grace period have ended. [Update the license](LICENSING.md#update-the-license) |
 | `license_feature_disabled` | Only this engine is affected: it uses a feature that the license doesn't include, such as custom WAF rules. Turn the feature off for the engine, or ask for a license that has it |
 
 An edge that can't reach NATS keeps the license it has. A new one needs NATS or

@@ -48,13 +48,10 @@ component and not by release, so the two releases would mix their traffic. Give
 each installation a namespace of its own. One frontend-only and one backend-only
 release can share a namespace.
 
-With a [license](CONTROLLER.md#license), **both** releases
-need `split_topology` in the signed license. Set `controller.licenseSecret`
-in each release and install and rotate the same `imageengine.jws` in each
-namespace. Alternatively, if the license also allows `global_controller`,
-join both releases to the same Global Controller and manage the license
-there instead. Verify the license on each local Controller before you send
-traffic to its release. Neither verifier reads the other release's NATS.
+**Each release needs the [license](LICENSING.md),** and the license must include
+**Split topology**. Install and update the same file in both, or only on a
+global Controller that both have joined. See
+[More than one release](LICENSING.md#more-than-one-release).
 
 ## The multi-region split
 
@@ -240,6 +237,4 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8000/api/v1/health
 
 ## Reference
 
-- ADR 0021 (architecture repo) — the decision and rationale behind split
-  topology.
 - [CUSTOMIZATIONS.md](CUSTOMIZATIONS.md) — everything else you can tune.

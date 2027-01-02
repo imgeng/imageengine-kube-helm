@@ -4,7 +4,7 @@ ImageEngine Kube on Google Kubernetes Engine with `provider: gke`.
 
 ## Recommended cluster
 
-- **GKE Standard, Kubernetes 1.34+** (chart minimum is 1.30). GKE Autopilot also works but constrains pod resource shapes — verify the chart's defaults pass Autopilot validation before committing to it.
+- **GKE Standard, Kubernetes 1.34+.** GKE Autopilot also works but constrains pod resource shapes — verify the chart's defaults pass Autopilot validation before committing to it.
 - Worker nodes: **arm64 (Axion) is recommended where your region offers it.** It's fully supported and gives the best price/performance. The chart's images are multi-arch.
   - `c4a-standard-4` (Axion, 4 vCPU / 16 GiB) as the default. C4A supports only Hyperdisk, which the default storage class handles (see [Storage](#storage) below).
   - `t2a-standard-4` (Ampere Altra) in regions without C4A. It uses Balanced PD.
